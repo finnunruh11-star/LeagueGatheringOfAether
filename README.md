@@ -6,11 +6,22 @@ drop a folder with a JSON file (and optional sprites) into `characters/` and it'
 Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
 
 ## Run it
+- Double-click **Play.bat** (needs Godot: `winget install GodotEngine.GodotEngine`), or
 - Open the folder in Godot 4.7 and press **F5**, or
-- `godot --path C:\Users\FinnU\Desktop\CusOba`
+- `godot --path .` from this folder
 
 **Practice** starts an offline lobby: add bots to either team, pick a map, start.
 The *Training Arena* map has dummies that show your DPS.
+
+## Share with other devices
+Double-click **Share.bat**. It creates two files in `export/`:
+- **CusOba-portable.zip** - the whole game with all characters *and* Godot. Unzip it anywhere
+  and double-click `Play.bat`. Nothing needs to be installed.
+- **characters.zip** - only the `characters/` folder, for a device that already has this game
+  version. Unzip it over that copy's `characters/` folder and press **Reload content**.
+
+Characters can use engine features newer than an old copy of the game, so the portable zip is
+the safe choice. When you host, joining friends get your characters automatically either way.
 
 ## Controls
 | | |
@@ -72,6 +83,8 @@ traps, knockbacks, beams, zones...), passives and sprites. The six example chara
 - **Clorinde** - Genshin Impact's duelist: a recast ability (Night Vigil turns her sword into piercing
   pistol shots, recast to lunge), Bond of Life (healing debt that heal bonuses turn into huge heals),
   a parry that stuns if it blocked a champion, and adaptive AD/AP damage
+- **G.** - axe bruiser who grows stronger with every kill and empowers abilities of his choice
+  at 50/100/150/200 stacks
 
 Ember and Clorinde show explicit per-rank numbers (`[70, 105, 140, 175, 210]`); the others scale automatically.
 
