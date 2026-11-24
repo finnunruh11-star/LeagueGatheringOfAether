@@ -108,6 +108,15 @@ expressions can use `rank`: `"amount": "[60, 95, 130][rank - 1] + 0.7 * ap"`.
 Abilities that use no lists and no `rank` get stronger automatically instead: +25% damage/heal/shield
 per rank (+50% for R) and slightly shorter cooldowns. Set `"auto_rank": false` to turn that off.
 
+#### Empowered abilities
+An ability can have an `"empowered": { ... }` version: the same ability with only the listed keys
+replaced (e.g. `name`, `description`, `cooldown`, `range`, `effects`, `recast`). Give empower points
+with the `empower_point` effect; the player spends one with **Alt+Q/W/E/R** (or the **UP** button)
+to switch that ability to its empowered version for the rest of the game. Expressions can check
+`empowered('r')`, and the `empower` trigger fires afterwards (`slot`). See `g/`.
+
+A passive can show a number on its icon with `"display": "counter('stacks')"`.
+
 ## Effects
 
 Every effect is `{"type": "...", ...}`. Effects nest: projectiles, areas, zones, traps,
@@ -194,6 +203,7 @@ completely fires the `bond_cleared` trigger.
 |---|---|
 | `gold` | `amount` - gives you gold (floating text for you) |
 | `counter` | permanent number on your champion (stacks like Mejai's): `id`, `add`, `set`, `mult`, `max`, `min`. Read with `counter('id')` |
+| `empower_point` | gives you `amount` (1) empower points to spend on an ability's `empowered` version |
 | `cooldown` | `slot` "q"/"w"/"e"/"r"/"basic" (q+w+e)/"all", `amount` seconds (or fraction of the remaining time with `"percent": true`), or `"reset": true` |
 | `item_cooldown` | `item` id or "all", `amount` / `reset`; or `set`: put this item's active on that cooldown |
 | `passive_cooldown` | puts the running trigger (or this item's passive number `passive`) on cooldown `amount` - the item slot shows it |
@@ -211,7 +221,7 @@ completely fires the `bond_cleared` trigger.
 ### Spawners
 | type | keys |
 |---|---|
-| `projectile` | `speed` 900, `range` (ability range), `radius` 12, `color`, `sprite`, `count` 1, `spread` (degrees, 360 = ring), `pierce` false/true/number, `homing`, `returns` (boomerang), `through_walls`, `affects` "enemies"/"allies"/"all", `hits_structures`, `on_hit` [...], `on_end` [... when it stops] |
+| `projectile` | `speed` 900, `range` (ability range), `radius` 12, `color`, `sprite`, `count` 1, `spread` (degrees, 360 = ring), `pierce` false/true/number, `stop_on_champion` (pierce, but stop at the first champion), `hit_radius` (collision radius if wider than the visual `radius`), `homing`, `returns` (boomerang), `through_walls`, `affects` "enemies"/"allies"/"all", `hits_structures`, `on_hit` [...], `on_end` [... when it stops] |
 | `area` | instant explosion. `at` "pos" (default) / "self" / "target", `radius` 150, `delay` (shows a warning circle first), `scatter` (random offset), `angle` (cone toward the aim, e.g. 70), `affects`, `hits_structures`, `color`, `show` (false = no blast visual, for auras), `filter` "champions"/"minions"/"summons"/"non_champions", `offset` (move the center forward along your aim), `exclude_target`, `exclude_self`, `sort` "nearest"/"farthest"/"lowest_hp"/"lowest_hp_percent"/"champions_first"/"champions_lowest_hp"/"random", `max_targets`, `wards` (also hit wards - normally abilities ignore them), `effects` [... per unit inside] |
 | `beam` | instant line from you. `length` (ability range), `width` 70, `delay`, `affects`, `effects` [...] |
 | `zone` | lingering circle. `radius` 160, `duration` 4, `interval` 0.5, `follow` (true = aura around you), `affects`, `effects` [... each tick], `on_expire` [...] |

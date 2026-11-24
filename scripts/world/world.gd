@@ -827,7 +827,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R: slot = "r"
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6: slot = "i%d" % (k.keycode - KEY_1)
 		if slot != "":
-			if k.pressed and (k.ctrl_pressed or k.alt_pressed) and not slot.begins_with("i"):
+			if k.pressed and k.alt_pressed and not slot.begins_with("i"):
+				send_command("empower", [slot])
+				return
+			if k.pressed and k.ctrl_pressed and not slot.begins_with("i"):
 				send_command("rank_up", [slot])
 				return
 			if k.pressed:

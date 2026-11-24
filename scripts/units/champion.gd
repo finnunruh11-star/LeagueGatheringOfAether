@@ -23,6 +23,9 @@ var recast_left := {"q": 0.0, "w": 0.0, "e": 0.0, "r": 0.0}     # seconds the re
 var recast_charges := {"q": 0, "w": 0, "e": 0, "r": 0}         # recasts left, -1 = unlimited (replicated)
 var ranks := {"q": 0, "w": 0, "e": 0, "r": 0}
 var skill_points := 1
+var empower_points := 0
+var empowered := {"q": false, "w": false, "e": false, "r": false}
+var passive_display := 0.0
 var level := 1
 var xp := 0.0
 var xp_frac := 0.0
@@ -100,6 +103,10 @@ func command(cmd: String, args: Array) -> void:
 			if args.size() > 0 and args[0] is String:
 				rank_up(args[0])
 			return
+		"empower":
+			if args.size() > 0 and args[0] is String:
+				empower(args[0])
+			return
 		"buy":
 			if args.size() > 0 and args[0] is String:
 				var err := buy(args[0])
@@ -171,7 +178,7 @@ func cast(slot: String, aim: Vector2, tid: int) -> bool:
 	var ab = active_ability(slot)
 	if ab == null or int(ranks.get(slot, 0)) <= 0 or dead or cooldowns.get(slot, 0.0) > 0.0 or not can_cast() or casting != null:
 		return false
-	var is_recast := recasts.has(slot) and not is_same(ab, def.abilities.get(slot))
+	var is_recast := recasts.has(slot) and not is_same(ab, base_ability(slot))
 	var ctx := _make_ctx(ab, aim, tid)
 	if ctx.is_empty():
 		return false
@@ -249,9 +256,17 @@ func _execute(ab: Dictionary, ctx: Dictionary) -> void:
 
 ## The ability a slot casts right now: its "recast" while that is available.
 func active_ability(slot: String):
-	var ab = def.abilities.get(slot)
+	var ab = base_ability(slot)
 	if ab != null and ab.get("recast") is Dictionary and float(recast_left.get(slot, 0.0)) > 0.0:
 		return ab.recast
+	return ab
+
+
+## The slot's ability, or its empowered version once it has been empowered.
+func base_ability(slot: String):
+	var ab = def.abilities.get(slot)
+	if ab != null and empowered.get(slot, false) and ab.get("empowered") is Dictionary:
+		return ab.empowered
 	return ab
 
 
@@ -297,7 +312,7 @@ func _close_recast(slot: String) -> void:
 	recasts.erase(slot)
 	recast_left[slot] = 0.0
 	recast_charges[slot] = 0
-	var ab = def.abilities.get(slot)
+	var ab = base_ability(slot)
 	if ab != null:
 		var cd := ability_cooldown(ab)
 		cooldowns[slot] = cd
@@ -402,6 +417,31 @@ func max_ranks() -> void:
 		if ab != null:
 			ranks[s] = int(ab.max_rank)
 	skill_points = 0
+
+
+# ---------------------------------------------------------------- empower ---
+
+func add_empower_points(n: int) -> void:
+	empower_points = maxi(empower_points + n, 0)
+
+
+## Abilities with an "empowered" version can be switched to it (for good) by spending an
+## empower point (Alt+Q/W/E/R).
+func can_empower(slot: String) -> bool:
+	var ab = def.abilities.get(slot)
+	return empower_points > 0 and ab != null and ab.get("empowered") is Dictionary and not empowered.get(slot, false)
+
+
+func empower(slot: String) -> bool:
+	if not can_empower(slot):
+		return false
+	empower_points -= 1
+	empowered[slot] = true
+	world.fx("rankup", {"v": net_id, "s": slot})
+	world.fx("text", {"pos": global_position + Vector2(0, -90), "text": "%s empowered!" % def.abilities[slot].empowered.name,
+		"color": Color(1, 0.8, 0.3), "size": 24})
+	trigger("empower", self, null, {"cast_slot": slot})
+	return true
 
 
 # ---------------------------------------------------------------- passive ---
@@ -1041,6 +1081,10 @@ func net_state() -> PackedFloat32Array:
 		s.append(v)
 	for k in SLOTS:
 		s.append_array([recast_left[k], recast_charges[k]])
+	s.append(empower_points)
+	for k in SLOTS:
+		s.append(1.0 if empowered[k] else 0.0)
+	s.append(passive_display)
 	return s
 
 
@@ -1118,6 +1162,12 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 		for i in 4:
 			recast_left[SLOTS[i]] = s[o + i * 2]
 			recast_charges[SLOTS[i]] = int(s[o + i * 2 + 1])
+	o += 8
+	if o + 6 <= s.size():
+		empower_points = int(s[o])
+		for i in 4:
+			empowered[SLOTS[i]] = s[o + 1 + i] > 0.5
+		passive_display = s[o + 5]
 	if changed:
 		_rebuild_triggers()
 
@@ -1126,6 +1176,9 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if not puppet:
 		xp_frac = xp / xp_to_next()
+		var pd = def.passive.get("display")
+		if pd != null:
+			passive_display = Effects.num(pd, {"caster": self, "target": self, "rank": level}, 0.0)
 		if recall_timer > 0.0:
 			flags |= F_RECALL
 		if energy >= 100.0 and trig_by_event.has("energized"):
@@ -1239,6 +1292,9 @@ func _bot_think(delta: float) -> void:
 
 
 func _bot_level_up() -> void:
+	for s in ["r", "q", "e", "w"]:
+		if can_empower(s):
+			empower(s)
 	var guard := 0
 	while skill_points > 0 and guard < 8:
 		guard += 1

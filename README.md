@@ -18,6 +18,7 @@ The *Training Arena* map has dummies that show your DPS.
 | Right mouse | move / attack (hold to keep moving) |
 | Q W E R | hold to aim (shows range), release to cast. Left click also casts, right click cancels |
 | Ctrl + Q W E R | spend a skill point (or click the **+** above an ability) |
+| Alt + Q W E R | spend an empower point, for characters that have them (or click **UP**) |
 | 1 - 6 | use item actives (aimed ones work like abilities) |
 | P | shop (in your fountain or while dead; anywhere in Practice). Click an item for details, right-click or double-click to buy, search box + category filters; click one of your items to sell it, drag to reorder |
 | A + left click | attack-move |

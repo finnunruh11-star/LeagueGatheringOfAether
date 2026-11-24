@@ -55,6 +55,7 @@ var _prev_cd := {}
 var _ready_flash := {}
 var _recast_total := {}   # slot -> longest recast time seen in the current window (for the timer bar)
 const RECAST_COLOR := Color(0.95, 0.5, 1.0)
+const EMPOWER_COLOR := Color(1.0, 0.72, 0.2)
 
 const DESAT_SHADER := """
 shader_type canvas_item;
@@ -137,7 +138,12 @@ func _ready() -> void:
 			b.size = Vector2(32, 26)
 			b.focus_mode = Control.FOCUS_NONE
 			b.tooltip_text = "Level up (Ctrl+%s)" % key.to_upper()
-			b.pressed.connect(func(): world.send_command("rank_up", [key]))
+			b.pressed.connect(func():
+				var ch := world.local_champion
+				if is_instance_valid(ch) and not ch.can_rank_up(key) and ch.can_empower(key):
+					world.send_command("empower", [key])
+				else:
+					world.send_command("rank_up", [key]))
 			b.visible = false
 			bar.add_child(b)
 			plus_buttons[key] = b
@@ -394,8 +400,13 @@ func _process(_delta: float) -> void:
 
 func _update_rank_ui(ch: Champion) -> void:
 	for slot in plus_buttons:
-		plus_buttons[slot].visible = ch.can_rank_up(slot)
-	var key := "%s|%s|%d" % [str(ch.ranks), str(ch.level), int(ch.stats.ability_haste)]
+		var b: Button = plus_buttons[slot]
+		var emp := not ch.can_rank_up(slot) and ch.can_empower(slot)
+		b.visible = ch.can_rank_up(slot) or emp
+		b.text = "UP" if emp else "+"
+		b.add_theme_font_size_override("font_size", 12 if emp else 18)
+		b.tooltip_text = ("Empower (Alt+%s)" if emp else "Level up (Ctrl+%s)") % slot.to_upper()
+	var key := "%s|%s|%d|%s|%d" % [str(ch.ranks), str(ch.level), int(ch.stats.ability_haste), str(ch.empowered), ch.empower_points]
 	if key != _tooltip_key:
 		_tooltip_key = key
 		_build_tooltips(ch)
@@ -436,14 +447,14 @@ func _build_tooltips(ch: Champion) -> void:
 	var p: Dictionary = ch.def.passive
 	slot_boxes.p.tooltip_text = "Passive - %s\n%s" % [p.name, p.description]
 	for slot in ["q", "w", "e", "r"]:
-		var ab = ch.def.abilities.get(slot)
+		var ab = ch.base_ability(slot)
 		if ab == null:
 			slot_boxes[slot].tooltip_text = "(no ability)"
 			continue
 		var r := int(ch.ranks.get(slot, 0))
 		var cost := ch.ability_cost(ab)
 		var lines := PackedStringArray()
-		lines.append("%s - %s   (rank %d/%d)" % [slot.to_upper(), ab.name, r, int(ab.max_rank)])
+		lines.append("%s - %s   (rank %d/%d)%s" % [slot.to_upper(), ab.name, r, int(ab.max_rank), "   EMPOWERED" if ch.empowered.get(slot, false) else ""])
 		var meta := "Cooldown: %.1fs" % ch.ability_cooldown(ab)
 		if cost > 0.0:
 			meta += "   Cost: %d %s" % [int(cost), "health" if ab.cost_type == "health" else "mana"]
@@ -454,6 +465,10 @@ func _build_tooltips(ch: Champion) -> void:
 		if rc is Dictionary:
 			lines.append("Recast - %s   (cooldown %.1fs)" % [rc.name, ch.ability_cooldown(rc)])
 			lines.append(str(rc.description))
+		var emp = ch.def.abilities[slot].get("empowered")
+		if emp is Dictionary and not ch.empowered.get(slot, false):
+			lines.append("Empowered - %s%s" % [emp.name, "   (Alt+%s to empower now)" % slot.to_upper() if ch.can_empower(slot) else ""])
+			lines.append(str(emp.description))
 		if r == 0:
 			lines.append("Not learned yet: press Ctrl+%s or the + button when you have a skill point." % slot.to_upper())
 		elif ab.get("auto_rank", false) and r < int(ab.max_rank):
@@ -679,7 +694,15 @@ func _draw_slot(c: Control, slot: String) -> void:
 		border = RECAST_COLOR.lerp(Color.WHITE, 0.25 + 0.25 * sin(Time.get_ticks_msec() / 110.0))
 	elif slot != "p" and cd <= 0.0 and learned and ch.def.abilities.has(slot):
 		border = Color(0.85, 0.75, 0.45).lerp(Color.WHITE, fl)
+	if slot == "p" and ch.empower_points > 0:
+		border = EMPOWER_COLOR.lerp(Color.WHITE, 0.3 + 0.3 * sin(Time.get_ticks_msec() / 110.0))
 	c.draw_rect(r, border, false, 2.0 + 2.0 * fl)
+	if slot != "p" and ch.empowered.get(slot, false):
+		c.draw_colored_polygon(PackedVector2Array([Vector2(c.size.x - 16, 2), Vector2(c.size.x - 2, 2), Vector2(c.size.x - 2, 16)]), EMPOWER_COLOR)
+	if slot == "p" and ch.def.passive.get("display") != null:
+		var txt := str(int(ch.passive_display))
+		c.draw_string_outline(font, Vector2(0, c.size.y - 4), txt, HORIZONTAL_ALIGNMENT_RIGHT, c.size.x - 4, 14, 3, Color.BLACK)
+		c.draw_string(font, Vector2(0, c.size.y - 4), txt, HORIZONTAL_ALIGNMENT_RIGHT, c.size.x - 4, 14, EMPOWER_COLOR.lightened(0.4))
 	c.draw_rect(Rect2(2, 2, 18, 17), Color(0, 0, 0, 0.6))
 	c.draw_string(font, Vector2(2, 15), slot.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 18, 13, Color(1, 0.95, 0.8))
 

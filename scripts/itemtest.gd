@@ -25,6 +25,7 @@ extends Node
 ##   far:D          put the enemy D units away    move:D   A walks D units right    wait:S    stats
 ##   buy:id         A buys id with infinite gold  sell:N   A sells slot N  combat_reset   A leaves combat
 ##   home           teleport A to its fountain     back     teleport A back to the test spot
+##   feed:N         A gets credit for N minion kills (kill triggers)   empower:q   A spends an empower point on q
 
 var world: World
 var a: Champion
@@ -227,6 +228,15 @@ func _ready() -> void:
 			"back":
 				a.teleport(spot)
 				b.teleport(spot + Vector2(150, 0))
+			"feed":
+				var fm = world.spawn("minion", {"team": 1, "lane": 0, "type": "melee", "pos": a.global_position + Vector2(0, 300), "scale": 1.0})
+				for k in maxi(int(v), 1):
+					a.on_kill(fm)
+				world.despawn(fm)
+				await _wait(0.1)
+				print("[itemtest] fed %d kills: counters=%s empower_points=%d" % [int(v), str(a.counters), a.empower_points])
+			"empower":
+				print("[itemtest] empower %s -> %s (points left %d)" % [arg, str(a.empower(arg)), a.empower_points])
 			_:
 				print("[itemtest] UNKNOWN STEP ", what)
 	print("[itemtest] done")

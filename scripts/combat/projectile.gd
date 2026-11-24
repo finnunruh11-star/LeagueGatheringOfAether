@@ -25,6 +25,8 @@ var max_dist := 800.0
 var traveled := 0.0
 var hit_ids := {}
 var pierce := 0
+var hit_radius := -1.0       # collision radius if different from the visual radius
+var stop_on_champion := false
 var returning := false
 var affects := "enemies"
 var hits_structures := false
@@ -78,6 +80,8 @@ func init_ability(e: Dictionary, c: Dictionary, d: Vector2, homing_target) -> vo
 	affects = str(e.get("affects", "enemies"))
 	hits_structures = bool(e.get("hits_structures", false))
 	through_walls = bool(e.get("through_walls", false))
+	hit_radius = Effects.num(e.get("hit_radius"), c, -1.0)
+	stop_on_champion = bool(e.get("stop_on_champion", false))
 	target = homing_target
 
 
@@ -118,14 +122,14 @@ func _physics_process(delta: float) -> void:
 	if not through_walls and world.map.is_wall(global_position):
 		_finish()
 		return
-	for u in world.query(global_position, radius, team, affects, hits_structures):
+	for u in world.query(global_position, hit_radius if hit_radius >= 0.0 else radius, team, affects, hits_structures):
 		if u == ctx.get("caster") or hit_ids.has(u.net_id):
 			continue
 		hit_ids[u.net_id] = true
 		_hit(u)
 		if done:
 			return
-		if pierce == 0:
+		if pierce == 0 or (stop_on_champion and u.is_champion):
 			_finish()
 			return
 		if pierce > 0:

@@ -60,6 +60,7 @@ const EFFECT_TYPES := [
 	"mana", "gold", "mark", "remove", "counter", "stasis", "stealth", "spellshield", "grievous",
 	"untargetable", "modify_damage", "transform", "vfx", "attack_reset", "item_cooldown",
 	"shield_break", "fire_event", "passive_cooldown", "reveal", "level_up", "xp", "bond_of_life",
+	"empower_point",
 ]
 const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).
@@ -350,6 +351,7 @@ static func build_character(pack: Dictionary, errors: PackedStringArray):
 			"description": str(passive.get("description", "")),
 			"triggers": [],
 			"icon": null,
+			"display": passive.get("display"),
 		}
 		var trig = passive.get("triggers", [])
 		if trig is Dictionary:
@@ -448,6 +450,15 @@ static func _ability(a: Dictionary, slot: String, def: Dictionary, errors: Packe
 		ab.recast = rc
 	elif a.has("recast"):
 		errors.append("%s %s: \"recast\" must be an ability { ... } on q, w, e or r" % [def.id, slot])
+	# An empowered version: the same ability with the keys listed under "empowered" replaced.
+	ab.erase("empowered")
+	if a.get("empowered") is Dictionary and slot in SLOTS:
+		var merged := a.duplicate(true)
+		merged.erase("empowered")
+		merged.merge(a.empowered.duplicate(true), true)
+		ab.empowered = _ability(merged, slot, def, errors)
+	elif a.has("empowered"):
+		errors.append("%s %s: \"empowered\" must be an object { ... } on q, w, e or r" % [def.id, slot])
 	return ab
 
 
@@ -480,7 +491,7 @@ static func _indicator(list) -> Dictionary:
 		match str(e.get("type", "")):
 			"projectile":
 				var count := int(_n(e.get("count"), 1.0))
-				return {"shape": "line", "width": _n(e.get("radius"), 12.0) * 2.0, "count": count,
+				return {"shape": "line", "width": _n(e.get("hit_radius", e.get("radius")), 12.0) * 2.0, "count": count,
 					"spread": _n(e.get("spread"), 0.0 if count == 1 else 30.0)}
 			"beam":
 				return {"shape": "line", "width": _n(e.get("width"), 70.0), "count": 1, "spread": 0.0}

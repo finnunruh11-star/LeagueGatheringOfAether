@@ -59,6 +59,10 @@ class Env extends RefCounted:
 		var c := _u("caster")
 		return float(c.counters.get(id, 0.0)) if c is Champion else 0.0
 
+	func empowered(slot: String) -> bool:
+		var c := _u("caster")
+		return c is Champion and bool(c.empowered.get(slot, false))
+
 	func stat(n: String) -> float:
 		var c := _u("caster")
 		return float(c.stats.get(n, 0.0)) if c != null else 0.0
@@ -608,6 +612,10 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			var who = ctx.get("target") if str(e.get("target", "self")) == "target" else ctx.get("caster")
 			if is_instance_valid(who) and who is Champion:
 				who.change_counter(str(e.get("id", "counter")), e, ctx)
+		"empower_point":
+			var ch := _champ(ctx)
+			if ch:
+				ch.add_empower_points(int(num(e.get("amount"), ctx, 1.0)))
 		"mana":
 			var u := _unit(e, ctx)
 			if u:
