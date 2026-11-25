@@ -282,7 +282,7 @@ lime, c2 red, c3 violet, c4 orange, c5 cyan), and `none`. They come from `assets
 | `repeat` | `count` 3, `interval` 0.25, `effects` [...] |
 | `random` | `options`: [effect or [effects], ...] - one is picked |
 | `text` | floating text: `text`, `color`, `size` 28, `at` "target" |
-| `vfx` | a visual only: `kind` "ring" (`at`, `radius`) / "blast" (`at`, `radius`, `vfx`) / "line" or "beam" (`from`, `to`, `width`) / "telegraph" (a warning both teams see for `dur` seconds: circle, or a cone with `angle` toward the aim and its edge beyond `inner` marked; good in `start_effects`) |
+| `vfx` | a visual only: `kind` "ring" (`at`, `radius`) / "blast" (`at`, `radius`, `vfx`) / "line" or "beam" (`from`, `to`, `width`) / "telegraph" (a warning both teams see for `dur` seconds: circle, or a cone with `angle` toward the aim and its edge beyond `inner` marked; good in `start_effects`) / "particles" (`at`, `radius`, `style`: "sparks", "embers", "debris" or several joined with "+"). Any `vfx` / `hit_vfx` style can also get those bursts on top, e.g. `"slash2_c2+sparks+embers"` |
 | `sound` | `file` (.wav/.ogg in your folder), `volume` (dB), `at` "self" |
 | `animation` | replays one of the caster's sprite animations: `action` "attack" / "cast" / "cast_q" ... "cast_r" / "cast_r_recast", `windup` 0 |
 | `camera` | points the caster's camera at the target (`focus` "target", or "self") for `duration` 1 second |

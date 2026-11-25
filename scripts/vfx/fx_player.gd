@@ -21,6 +21,7 @@ static func play(w: World, kind: String, d: Dictionary) -> bool:
 		"blink": blink(w, d)
 		"blast": blast(w, d)
 		"kill": kill(w, d)
+		"particles": particles(w, d)
 		_: return Kits.play_fx(w, kind, d)   # fx kinds a character kit added
 	return true
 
@@ -64,6 +65,29 @@ static func sprite(w: World, style: String, pos: Vector2, ang: float, scale: flo
 		Vfx.play(w.fx_layer, style, pos, randf() * TAU, scale, tint)
 
 
+## Particle bursts that can be added to any vfx style with "+", e.g. "slash2_c2+sparks+embers".
+## `k` scales the amount and reach; `spread` is in degrees around `ang`.
+static func extra(lay: Node, kind: String, pos: Vector2, ang: float, k: float, col: Color, spread := 60.0) -> void:
+	var dir := Vector2.from_angle(ang)
+	match kind:
+		"sparks":
+			Vfx.particles(lay, pos, Color(1.0, 0.86, 0.5), int(22 * k), 620.0 * k, 0.35, 3.0, Vector2(0, 520), dir, spread, true)
+			Vfx.particles(lay, pos, Color(1.0, 0.5, 0.2), int(12 * k), 380.0 * k, 0.45, 2.5, Vector2(0, 420), dir, spread * 1.4, true)
+		"embers":
+			Vfx.particles(lay, pos, col.lightened(0.3), int(18 * k), 240.0 * k, 1.0, 3.5, Vector2(0, -150), Vector2.UP, 180.0, true)
+			Vfx.particles(lay, pos, Color(1.0, 0.7, 0.3), int(10 * k), 160.0 * k, 1.2, 2.5, Vector2(0, -110), Vector2.UP, 180.0, true)
+		"debris":
+			Vfx.particles(lay, pos, Color(0.42, 0.37, 0.33), int(16 * k), 460.0 * k, 0.7, 5.0, Vector2(0, 820), Vector2.UP, 75.0)
+			Vfx.particles(lay, pos, Color(0.6, 0.55, 0.5, 0.6), int(10 * k), 300.0 * k, 0.6, 7.0, Vector2.ZERO, dir, 180.0)
+
+
+## A "particles" vfx effect: only the extra bursts, no sprite.
+static func particles(w: World, d: Dictionary) -> void:
+	var k := clampf(float(d.get("radius", 80.0)) / 120.0, 0.5, 3.5)
+	for s in str(d.get("style", "sparks")).split("+"):
+		extra(w.fx_layer, s, d.pos, -PI / 2.0, k, d.get("color", Color.WHITE), 180.0)
+
+
 static func hit(w: World, d: Dictionary) -> void:
 	var victim = _unit(w, d)
 	var pos: Vector2 = victim.global_position if victim else d.p
@@ -71,10 +95,13 @@ static func hit(w: World, d: Dictionary) -> void:
 	var col: Color = d.get("c", Color.WHITE)
 	var ang: float = d.get("r", 0.0)
 	var amt: float = d.get("a", 0.0)
-	var style := str(d.get("x", "spark"))
+	var parts := str(d.get("x", "spark")).split("+")
+	var style := parts[0]
 	var lay := w.fx_layer
 	var sc := clampf(rad / 24.0, 0.7, 2.2) * 1.5
 	var at := pos + Vector2(randf_range(-0.3, 0.3), randf_range(-0.6, 0.0)) * rad
+	for i in range(1, parts.size()):
+		extra(lay, parts[i], at, ang, sc / 1.5, col)
 	match style:
 		"slash":
 			Vfx.play(lay, Vfx.slash_for(col), at, ang, sc * 0.7)
@@ -202,11 +229,15 @@ static func blast(w: World, d: Dictionary) -> void:
 	var col: Color = d.get("color", Color.WHITE)
 	var angle: float = d.get("angle", 360.0)
 	var dir: Vector2 = d.get("dir", Vector2.RIGHT)
-	var style := str(d.get("vfx", ""))
+	var parts := str(d.get("vfx", "")).split("+")
+	var style := parts[0]
 	var lay := w.fx_layer
 	var f := Fx.new()
 	f.setup("blast", d)
 	lay.add_child(f)
+	for i in range(1, parts.size()):
+		extra(lay, parts[i], pos, dir.angle() if angle < 359.0 else -PI / 2.0, clampf(r / 120.0, 0.5, 3.5), col,
+			angle * 0.5 if angle < 359.0 else 180.0)
 	if angle >= 359.0:
 		Vfx.flash(lay, pos, Color(col.lightened(0.3), 0.7), r * 0.9, 0.3)
 		Vfx.flash(lay, pos, Color(col.lightened(0.4), 0.9), r, 0.4, Vfx.ring(), 1.25)

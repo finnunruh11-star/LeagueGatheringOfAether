@@ -15,7 +15,10 @@ SPRITE_LIB = True
 _src = open(os.path.join(HERE, "..", "ava_sprites", "ava_blender.py"), encoding="utf-8").read()
 exec(compile(_src, "ava_blender.py", "exec"))    # scene, materials, parts, easing, render helpers
 
+import random  # noqa: E402
+
 import bpy  # noqa: E402
+from mathutils import Euler, Matrix  # noqa: E402
 
 OUT = argv[0] if argv else os.path.join(os.environ.get("TEMP", "/tmp"), "g_render")
 WHAT = argv[1] if len(argv) > 1 else "preview"
@@ -34,7 +37,8 @@ BASE.update({
     "thigh_L": (-3.0, -7.0, 0.0), "knee_L": (6.0, 0.0, 0.0), "ankle_L": (-3.0, 0.0, 0.0),
     "thigh_R": (3.0, 7.0, 0.0), "knee_R": (6.0, 0.0, 0.0), "ankle_R": (-9.0, 0.0, 0.0),
     "cape1": (12.0, 0.0, 0.0), "cape2": (5.0, 0.0, 0.0), "cape3": (4.0, 0.0, 0.0),
-    "axe": (-82.0, 0.0, -12.0), "axe_s": 1.0,
+    "axe": (-82.0, 0.0, -12.0), "axe_s": 1.0, "axe_twist": 0.0,
+    "sparks": 0.0, "debris": 0.0, "fx_t": 0.0,
     "hips_z": 0.0, "hips_y": 0.0, "root_x": 0.0, "root_y": 0.0, "root_z": 0.0, "spin": 0.0,
     "rage": 0.0, "trail": 0.0, "trail_rot": 0.0, "trail_tilt": 0.0, "burst": 0.0, "shield": 0.0,
     "thrown": 0.0,
@@ -179,6 +183,67 @@ def build_g():
     FX["shield"] = part("sphere", "wshield", (1.3, 1.3, 1.6), (0, 0, 1.0), root, mat("g_shield", (0.9, 0.2, 0.1), 0.0, 0.2,
                         emit=(1.0, 0.15, 0.05), strength=0.35, alpha=0.14))
 
+    # Particle pools: each particle has fixed random seeds; apply_g places them every frame.
+    rnd = random.Random(7)
+    spark_m = mat("g_spark", (1.0, 0.6, 0.25), 0.0, 0.4, emit=(1.0, 0.5, 0.12), strength=3.0)
+    rock = mat("g_rock", (0.16, 0.14, 0.13), 0.0, 0.9)
+    PS["sparks"] = [(part("sphere", "spk%d" % i, (0.03, 0.03, 0.03), (0, 0, 0), tr, spark_m if i % 3 else ember, verts=8),
+                     [rnd.random() for _ in range(5)]) for i in range(130)]
+    PS["embers"] = [(part("sphere", "emb%d" % i, (0.03, 0.03, 0.03), (0, 0, 0), root, ember if i % 3 else spark_m, verts=8),
+                     [rnd.random() for _ in range(5)]) for i in range(80)]
+    PS["debris"] = [(part("cube", "deb%d" % i, (0.06, 0.06, 0.06), (0, 0, 0), root, ember if i % 4 == 0 else rock),
+                     [rnd.random() for _ in range(5)]) for i in range(60)]
+
+
+PS = {}
+
+
+def apply_particles(p):
+    t = p["fx_t"]
+    # Sparks fly off the swing trail (and the spin).
+    spk = min(p["trail"] + p["sparks"], 1.4)
+    pool = PS["sparks"]
+    n = int(len(pool) * spk / 1.4) if spk > 0.05 else 0
+    for i, (o, r) in enumerate(pool):
+        o.hide_render = i >= n
+        if i >= n:
+            continue
+        a = R(-75.0 + 150.0 * r[0])
+        fly = (r[1] + 2.0 * t) % 1.0
+        rad = 0.55 + 0.6 * r[2] + 0.5 * fly
+        o.location = (math.cos(a) * rad, math.sin(a) * rad, (r[3] - 0.5) * 0.4 + 0.25 * fly * (r[4] - 0.3))
+        s = (0.045 + 0.06 * r[4]) * (1.15 - fly)
+        o.scale = (s * 2.6, s, s)
+        o.rotation_euler = (0, 0, a + R(25.0))
+    # Embers rise around him while he burns (the loop closes at t = 1).
+    rage = p["rage"]
+    pool = PS["embers"]
+    n = int(len(pool) * min(rage, 1.0)) if rage > 0.15 else 0
+    for i, (o, r) in enumerate(pool):
+        o.hide_render = i >= n
+        if i >= n:
+            continue
+        h = (r[0] + t * (1 + i % 2)) % 1.0
+        a = TAU * r[1] + 1.6 * h * (1 if i % 2 else -1)
+        rad = 0.3 + 0.65 * r[2] + 0.25 * h
+        o.location = (math.cos(a) * rad, math.sin(a) * rad, 0.15 + 2.3 * h)
+        s = (0.055 + 0.065 * r[3]) * (1.0 - h) ** 0.6
+        o.scale = (s, s, s * 1.6)
+    # Debris thrown up by slams: "debris" runs 0 -> 1 over the flight.
+    d = p["debris"]
+    pool = PS["debris"]
+    show = 0.02 < d < 0.97
+    for i, (o, r) in enumerate(pool):
+        o.hide_render = not show
+        if not show:
+            continue
+        a = TAU * r[0]
+        rad = (0.35 + 1.5 * d) * (0.45 + 0.55 * r[1])
+        o.location = (math.cos(a) * rad, math.sin(a) * rad, 0.03 + (0.3 + 0.9 * r[2]) * 4.0 * d * (1.0 - d))
+        s = (0.07 + 0.1 * r[3]) * (1.0 - 0.5 * d)
+        o.scale = (s, s * (0.6 + 0.6 * r[4]), s * 0.8)
+        o.rotation_euler = (R(720.0 * d * r[4]), R(500.0 * d * r[3]), a)
+
 
 def apply_g(p, yaw):
     root = J["root"]
@@ -189,7 +254,10 @@ def apply_g(p, yaw):
         if k in J and isinstance(v, tuple):
             J[k].rotation_euler = (R(v[0]), R(v[1]), R(v[2]))
     ax = FX["axe"]
-    ax.rotation_euler = tuple(R(a) for a in p["axe"])
+    # axe_twist turns the axe around its own haft (so the edge, not the flat, leads a chop).
+    m = Euler(tuple(R(a) for a in p["axe"]), "XYZ").to_matrix() @ Matrix.Rotation(R(p["axe_twist"]), 3, "Y")
+    ax.rotation_euler = m.to_euler("XYZ")
+    apply_particles(p)
     hide_axe = p["thrown"] > 0.5
     for c in ax.children:
         c.hide_render = hide_axe
@@ -273,33 +341,33 @@ def a_attack(t):
              shoulder_L=(-70.0, 30.0, 0), elbow_L=(-60.0, 0, 0), head=(4.0, 0, 18.0), thigh_R=(16.0, 9.0, 0), knee_R=(20.0, 0, 0))
     hit = P(shoulder_R=(-80.0, -30.0, 0), elbow_R=(-10.0, 0, 0), axe=(80.0, 0, 30.0), chest=(6.0, 0, 34.0), hips=(0, 0, 12.0),
             spine=(14.0, 0, 0), shoulder_L=(-60.0, -40.0, 0), elbow_L=(-30.0, 0, 0), thigh_L=(-22.0, -9.0, 0), knee_L=(24.0, 0, 0),
-            hips_z=-0.05, trail=0.6, trail_rot=20.0)
+            hips_z=-0.05, trail=0.6, trail_rot=-120.0)
     after = dict(hit)
-    after.update(chest=(6.0, 0, 44.0), trail=0.0, axe=(80.0, 0, 40.0))
+    after.update(chest=(6.0, 0, 44.0), trail=0.0, axe=(80.0, 0, 40.0), sparks=0.6)
     return keyed(t, [(0.0, P()), (0.32, wind), (0.47, hit), (0.6, after), (1.0, P())])
 
 
 def a_attack2(t):
     # Overhead chop.
     up = P(shoulder_R=(-170.0, 10.0, 0), elbow_R=(-40.0, 0, 0), axe=(-30.0, 0, 0.0), shoulder_L=(-160.0, -10.0, 0),
-           elbow_L=(-40.0, 0, 0), spine=(-8.0, 0, 0), head=(-10.0, 0, 0), chest=(0, 0, -8.0))
+           elbow_L=(-40.0, 0, 0), spine=(-8.0, 0, 0), head=(-10.0, 0, 0), chest=(0, 0, -8.0), axe_twist=90.0)
     hit = P(shoulder_R=(-70.0, 6.0, 0), elbow_R=(-5.0, 0, 0), axe=(60.0, 0, 0.0), shoulder_L=(-65.0, -6.0, 0), elbow_L=(-10.0, 0, 0),
             spine=(26.0, 0, 0), head=(14.0, 0, 0), hips_z=-0.08, thigh_L=(-26.0, -8.0, 0), knee_L=(30.0, 0, 0),
-            trail=0.5, trail_rot=90.0, trail_tilt=80.0)
+            trail=0.5, trail_rot=-90.0, trail_tilt=80.0, axe_twist=90.0, sparks=0.5)
     after = dict(hit)
-    after.update(trail=0.0)
+    after.update(trail=0.0, sparks=0.6)
     return keyed(t, [(0.0, P()), (0.32, up), (0.47, hit), (0.62, after), (1.0, P())])
 
 
 # Q: a smooth, quick heavy blow; empowered: a leap and an enormous burning overhead smash.
 def a_cast_q(t):
     wind = P(shoulder_R=(-130.0, 40.0, 0), elbow_R=(-60.0, 0, 0), axe=(10.0, 0, -50.0), chest=(0, 0, -24.0), spine=(0.0, 0, 0),
-             shoulder_L=(-110.0, 10.0, 0), elbow_L=(-50.0, 0, 0))
+             shoulder_L=(-110.0, 10.0, 0), elbow_L=(-50.0, 0, 0), axe_twist=90.0)
     hit = P(shoulder_R=(-60.0, -10.0, 0), elbow_R=(-6.0, 0, 0), axe=(70.0, 0, 15.0), chest=(6.0, 0, 20.0), spine=(22.0, 0, 0),
             shoulder_L=(-55.0, -20.0, 0), elbow_L=(-20.0, 0, 0), thigh_L=(-26.0, -9.0, 0), knee_L=(28.0, 0, 0), hips_z=-0.08,
-            hips_y=-0.05, trail=0.55, trail_rot=45.0, trail_tilt=50.0)
+            hips_y=-0.05, trail=0.55, trail_rot=-90.0, trail_tilt=60.0, axe_twist=90.0, sparks=0.5)
     after = dict(hit)
-    after.update(trail=0.0)
+    after.update(trail=0.0, sparks=0.6)
     return keyed(t, [(0.0, P()), (0.3, wind), (0.45, hit), (0.6, after), (1.0, P())])
 
 
@@ -309,13 +377,14 @@ def a_cast_q_emp(t):
                axe=(110.0, 0, -20.0), shoulder_L=(10.0, -20.0, 0), rage=0.6)
     air = P(root_z=0.65, shoulder_R=(-185.0, 10.0, 0), elbow_R=(-50.0, 0, 0), axe=(-40.0, 0, 0), shoulder_L=(-175.0, -10.0, 0),
             elbow_L=(-50.0, 0, 0), spine=(-14.0, 0, 0), head=(-16.0, 0, 0), thigh_L=(-60.0, -9.0, 0), knee_L=(90.0, 0, 0),
-            thigh_R=(10.0, 9.0, 0), knee_R=(80.0, 0, 0), rage=1.0, cape1=(70.0, 0, 0), cape2=(30.0, 0, 0))
+            thigh_R=(10.0, 9.0, 0), knee_R=(80.0, 0, 0), rage=1.0, cape1=(70.0, 0, 0), cape2=(30.0, 0, 0), axe_twist=90.0)
     smash = P(shoulder_R=(-50.0, 6.0, 0), elbow_R=(-4.0, 0, 0), axe=(85.0, 0, 0.0), shoulder_L=(-45.0, -6.0, 0), elbow_L=(-10.0, 0, 0),
               spine=(38.0, 0, 0), head=(20.0, 0, 0), hips_z=-0.3, thigh_L=(-60.0, -9.0, 0), knee_L=(80.0, 0, 0), ankle_L=(-20.0, 0, 0),
-              thigh_R=(30.0, 9.0, 0), knee_R=(70.0, 0, 0), rage=1.0, trail=1.0, trail_rot=90.0, trail_tilt=85.0, burst=0.6)
+              thigh_R=(30.0, 9.0, 0), knee_R=(70.0, 0, 0), rage=1.0, trail=1.0, trail_rot=-90.0, trail_tilt=85.0, burst=0.6,
+              axe_twist=90.0, sparks=0.4, debris=0.05)
     quake = dict(smash)
-    quake.update(trail=0.0, burst=1.0)
-    return keyed(t, [(0.0, P()), (0.2, crouch), (0.42, air), (0.55, smash), (0.7, quake), (1.0, P(rage=0.2))])
+    quake.update(trail=0.0, burst=1.0, sparks=1.0, debris=0.6)
+    return keyed(t, [(0.0, P()), (0.2, crouch), (0.42, air), (0.55, smash), (0.7, quake), (1.0, P(rage=0.2, debris=1.0))])
 
 
 # W: shield flash and a shoulder-first dash; empowered: a roar with a burning shell first.
@@ -361,7 +430,7 @@ def a_cast_e_emp(t):
 # R: the channel (axe raised and gathering), then the spin forms loop.
 SPIN = P(shoulder_R=(-90.0, 70.0, 0), elbow_R=(-5.0, 0, 0), axe=(90.0, 0, 0.0), shoulder_L=(-80.0, -40.0, 0), elbow_L=(-30.0, 0, 0),
          spine=(14.0, 0, 0), hips_z=-0.08, thigh_L=(-14.0, -12.0, 0), thigh_R=(14.0, 12.0, 0), knee_L=(20.0, 0, 0), knee_R=(20.0, 0, 0),
-         cape1=(70.0, 0, 0), cape2=(30.0, 0, 0), cape3=(15.0, 0, 0))
+         cape1=(70.0, 0, 0), cape2=(30.0, 0, 0), cape3=(15.0, 0, 0), trail_rot=-20.0)
 
 
 def a_cast_r(t):
@@ -372,21 +441,23 @@ def a_cast_r(t):
 
 def a_cast_r_emp(t):
     gather = P(shoulder_R=(-180.0, 30.0, 0), elbow_R=(-20.0, 0, 0), axe=(-20.0, 0, 0.0), shoulder_L=(-170.0, -20.0, 0),
-               elbow_L=(-30.0, 0, 0), spine=(-16.0, 0, 0), head=(-22.0, 0, 0), hips_z=-0.04, rage=1.0, root_z=0.12)
+               elbow_L=(-30.0, 0, 0), spine=(-16.0, 0, 0), head=(-22.0, 0, 0), hips_z=-0.04, rage=1.0, root_z=0.12, axe_twist=90.0)
     slam = P(shoulder_R=(-40.0, 6.0, 0), elbow_R=(-4.0, 0, 0), axe=(95.0, 0, 0.0), spine=(40.0, 0, 0), hips_z=-0.28,
-             thigh_L=(-55.0, -9.0, 0), knee_L=(80.0, 0, 0), thigh_R=(30.0, 9.0, 0), knee_R=(70.0, 0, 0), rage=1.0, burst=1.0)
-    return keyed(t, [(0.0, P()), (0.4, gather), (0.62, slam), (0.8, dict(slam, burst=0.3)), (1.0, dict(SPIN, rage=1.0, trail=1.0))])
+             thigh_L=(-55.0, -9.0, 0), knee_L=(80.0, 0, 0), thigh_R=(30.0, 9.0, 0), knee_R=(70.0, 0, 0), rage=1.0, burst=1.0,
+             axe_twist=90.0, sparks=1.0, debris=0.05)
+    return keyed(t, [(0.0, P()), (0.4, gather), (0.62, slam), (0.8, dict(slam, burst=0.3, debris=0.6)),
+                     (1.0, dict(SPIN, rage=1.0, trail=1.0, debris=1.0))])
 
 
 def a_spin(t):
     p = dict(SPIN)
-    p.update(spin=-360.0 * t, trail=0.85, trail_rot=-360.0 * t + 90.0, hips_z=-0.08 + 0.02 * math.sin(t * TAU * 2))
+    p.update(spin=-360.0 * t, trail=0.85, hips_z=-0.08 + 0.02 * math.sin(t * TAU * 2))
     return p
 
 
 def a_spin_emp(t):
     p = dict(SPIN)
-    p.update(spin=-360.0 * t, trail=1.3, trail_rot=-360.0 * t + 90.0, rage=1.0, hips_z=-0.1 + 0.03 * math.sin(t * TAU * 2),
+    p.update(spin=-360.0 * t, trail=1.3, rage=1.0, hips_z=-0.1 + 0.03 * math.sin(t * TAU * 2),
              burst=0.4 + 0.2 * math.sin(t * TAU))
     return p
 
@@ -456,7 +527,7 @@ def gmain():
         for name, t in (("idle", 0.0), ("run", 0.25), ("attack", 0.47), ("cast_q_emp", 0.55), ("cast_w_emp", 0.35),
                         ("cast_e", 0.5), ("spin", 0.2), ("spin_emp", 0.4)):
             for d in (1, 6):
-                apply_g(G_ANIMS[name][1](t), yaw(d))
+                apply_g(dict(G_ANIMS[name][1](t), fx_t=t), yaw(d))
                 render_to(os.path.join(OUT, "preview", "%s_d%d.png" % (name, d)))
         return
     if WHAT == "portrait":
@@ -482,7 +553,7 @@ def gmain():
         for d in range(DIRS):
             for f in range(n):
                 t = f / n if loop else f / max(n - 1, 1)
-                apply_g(fn(t), yaw(d))
+                apply_g(dict(fn(t), fx_t=t), yaw(d))
                 render_to(os.path.join(d_out, "d%d_f%02d.png" % (d, f)))
         print("RENDERED g", name, n, "frames x", DIRS)
 

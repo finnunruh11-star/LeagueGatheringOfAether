@@ -926,7 +926,7 @@ static func _cc_time(u: Unit, e: Dictionary, ctx: Dictionary, def: float) -> flo
 
 static func _cc_event(type: String, u: Unit, ctx: Dictionary) -> void:
 	var c := _caster(ctx)
-	if c and u.is_champion and u.team != c.team:
+	if c and u.is_champion and u.team != c.team and not u.crowd_control_immune():
 		c.trigger("cc_applied", u, null, {"cc": type})
 		u.trigger("cc_received", c, null, {"cc": type})
 
@@ -994,6 +994,10 @@ static func _vfx(e: Dictionary, ctx: Dictionary) -> void:
 		"blast":
 			w.fx("blast", {"pos": _pos(e.get("at", "target"), ctx), "radius": num(e.get("radius"), ctx, 100.0), "color": col,
 				"angle": 360.0, "dir": Vector2.RIGHT, "vfx": str(e.get("vfx", "")), "team": int(ctx.get("team", 0))})
+		"particles":
+			# Particle bursts only: "style" is "sparks", "embers", "debris" or several joined with "+".
+			w.fx("particles", {"pos": _pos(e.get("at", "self"), ctx), "radius": num(e.get("radius"), ctx, 80.0), "color": col,
+				"style": str(e.get("style", "sparks")), "team": int(ctx.get("team", 0))})
 		"telegraph":
 			# A warning both teams see: circle, or cone with "angle" (plus an "inner" ring), for "dur" seconds.
 			w.fx("telegraph", {"pos": _pos(e.get("at", "self"), ctx), "radius": num(e.get("radius"), ctx, 100.0), "color": col,

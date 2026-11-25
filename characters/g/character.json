@@ -20,12 +20,12 @@
         {"sheet": "sprites/attack.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 22, "hit": 7},
         {"sheet": "sprites/attack2.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 22, "hit": 7}
       ],
-      "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 154, "frame_height": 160, "frames": 15, "fps": 26},
+      "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 158, "frame_height": 160, "frames": 15, "fps": 26},
       "cast_q_emp": {"sheet": "sprites/cast_q_emp.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 22},
       "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 114, "frame_height": 124, "frames": 13, "fps": 22},
-      "cast_w_emp": {"sheet": "sprites/cast_w_emp.webp", "frame_width": 124, "frame_height": 156, "frames": 15, "fps": 20},
+      "cast_w_emp": {"sheet": "sprites/cast_w_emp.webp", "frame_width": 122, "frame_height": 160, "frames": 15, "fps": 20},
       "cast_e": {"sheet": "sprites/cast_e.webp", "frame_width": 144, "frame_height": 160, "frames": 15, "fps": 20, "hit": 8},
-      "cast_e_emp": {"sheet": "sprites/cast_e_emp.webp", "frame_width": 140, "frame_height": 152, "frames": 15, "fps": 20, "hit": 8},
+      "cast_e_emp": {"sheet": "sprites/cast_e_emp.webp", "frame_width": 138, "frame_height": 160, "frames": 15, "fps": 20, "hit": 8},
       "cast_r": {"sheet": "sprites/cast_r.webp", "frame_width": 160, "frame_height": 160, "frames": 13, "fps": 16},
       "cast_r_emp": {"sheet": "sprites/cast_r_emp.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 18},
       "cast_r_recast": {"sheet": "sprites/attack2.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 26},
@@ -76,7 +76,7 @@
   },
   "attack": {
     "ranged": false,
-    "hit_vfx": "slash2_c2"
+    "hit_vfx": "slash2_c2+sparks"
   },
   "passive": {
     "name": "Learning by Doing",
@@ -152,7 +152,7 @@
                   "damage_type": "physical",
                   "can_crit": true,
                   "onhit": true,
-                  "vfx": "slash2_c2",
+                  "vfx": "slash2_c2+sparks+embers+debris",
                   "color": "#e0302a"
                 },
                 {
@@ -186,7 +186,7 @@
               "damage_type": "physical",
               "can_crit": true,
               "onhit": true,
-              "vfx": "slash2_c2",
+              "vfx": "slash2_c2+sparks+embers+debris",
               "color": "#e0302a"
             },
             {
@@ -218,7 +218,7 @@
               "damage_type": "physical",
               "can_crit": true,
               "onhit": true,
-              "vfx": "slash2_c2",
+              "vfx": "slash2_c2+sparks",
               "color": "#e0302a"
             },
             {
@@ -261,6 +261,14 @@
           "duration": "[4.0, 4.5, 5.0, 5.5, 6.0][rank - 1]"
         },
         {
+          "type": "vfx",
+          "kind": "particles",
+          "at": "self",
+          "radius": 120,
+          "style": "debris+embers",
+          "color": "#e0302a"
+        },
+        {
           "type": "dash",
           "to": "direction",
           "distance": 150,
@@ -271,7 +279,7 @@
               "type": "damage",
               "amount": "1.1 * ad",
               "damage_type": "physical",
-              "vfx": "slash2_c2",
+              "vfx": "slash2_c2+sparks",
               "color": "#e0302a"
             }
           ],
@@ -351,7 +359,7 @@
               "type": "damage",
               "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.6 * ad + 0.04 * bonus_hp + (0.8 if counter('emp_e') > 0 else 0.4) * ap + (2.0 * counter('g_stacks') if counter('emp_e') > 0 else 0.0)",
               "damage_type": "magic",
-              "vfx": "slash2_c2",
+              "vfx": "slash2_c2+sparks+embers",
               "color": "#e0302a"
             },
             {
@@ -369,7 +377,7 @@
                   "type": "damage",
                   "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.6 * ad + 0.04 * bonus_hp + (0.8 if counter('emp_e') > 0 else 0.4) * ap + (2.0 * counter('g_stacks') if counter('emp_e') > 0 else 0.0)",
                   "damage_type": "magic",
-                  "vfx": "slash2_c2",
+                  "vfx": "slash2_c2+sparks+embers",
                   "color": "#e0302a"
                 },
                 {
@@ -497,6 +505,15 @@
           "time": 0.8,
           "effects": [
             {
+              "type": "vfx",
+              "kind": "particles",
+              "at": "self",
+              "radius": "300.0 if counter('emp_r') > 0 else 180.0",
+              "style": "debris+embers+sparks",
+              "color": "#e0302a",
+              "if": "has('g_spin')"
+            },
+            {
               "type": "area",
               "at": "self",
               "radius": 400,
@@ -527,7 +544,7 @@
                       "type": "damage",
                       "amount": "[50, 75, 100][rank - 1] + (0.6 if counter('emp_r') > 0 else 0.4) * ad + 0.02 * bonus_hp + (0.75 if counter('emp_r') > 0 else 0.5) * ap + (2.0 if counter('emp_r') > 0 else 1.0) * counter('g_stacks')",
                       "damage_type": "physical",
-                      "vfx": "slash2_c2",
+                      "vfx": "slash2_c2+sparks",
                       "color": "#e0302a"
                     }
                   ]
@@ -537,6 +554,15 @@
                   "kind": "ring",
                   "at": "self",
                   "radius": 400,
+                  "color": "#e0302a",
+                  "if": "has('g_spin')"
+                },
+                {
+                  "type": "vfx",
+                  "kind": "particles",
+                  "at": "self",
+                  "radius": "240.0 if counter('emp_r') > 0 else 140.0",
+                  "style": "sparks+embers",
                   "color": "#e0302a",
                   "if": "has('g_spin')"
                 }
