@@ -1503,6 +1503,12 @@ func _action_clip():
 			k = "cast_" + "qwer"[anim_variant - ACT_RECAST]
 			if _clips(k + "_recast") != null:
 				return _turn(_clips(k + "_recast"))
+		# A kit can pick a variant of the clip (e.g. "cast_q_emp" once G.'s Q is empowered).
+		var hk = hooks.get("clip_variant")
+		if hk is Callable:
+			var kv: String = k + str(hk.call(self, k))
+			if kv != k and _clips(kv) != null:
+				return _turn(_clips(kv))
 		if _clips(k) != null:
 			return _turn(_clips(k))
 		if _clips("cast") != null:

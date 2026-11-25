@@ -47,6 +47,28 @@ static func install(ch: Champion) -> void:
 		ch.hooks["kill"] = func(c: Champion, victim) -> void: on_kill(c, victim)
 	if r.has("stack_stats"):
 		ch.hooks["item_stats"] = func(c: Champion, st: Dictionary, mult: Dictionary, res: Dictionary) -> void: item_stats(c, st, mult, res)
+	if r.has("sprite_spin"):
+		ch.hooks["sprite_form"] = func(u: Unit) -> String: return sprite_form(u)
+	if r.has("empower"):
+		ch.hooks["clip_variant"] = func(u: Unit, clip: String) -> String: return clip_variant(u, clip)
+
+
+## Host and clients: while the "sprite_spin" slot's recast is open (G.'s R spin) the sprite uses its
+## "spin" form ("spin_emp" once that slot is empowered).
+static func sprite_form(u: Unit) -> String:
+	if not (u is Champion) or u.dead:
+		return ""
+	var slot := str(rules(u).get("sprite_spin", "r"))
+	if float(u.recast_left.get(slot, 0.0)) <= 0.0:
+		return ""
+	return "spin_emp" if u.slot_marks.has(slot) else "spin"
+
+
+## Empowered abilities play their "_emp" cast animation ("cast_q" -> "cast_q_emp").
+static func clip_variant(u: Unit, clip: String) -> String:
+	if u is Champion and clip.begins_with("cast_") and u.slot_marks.has(clip.substr(5)):
+		return "_emp"
+	return ""
 
 
 static func scoreboard_rows(_ch: Champion) -> Array:

@@ -18,7 +18,7 @@ ONLY = [a for a in argv[2].split(",") if a] if len(argv) > 2 else []
 
 RES = 256                 # rendered size; pack.py halves it (supersampling) to 128 like Sir Bonk's cells
 ELEV = 50.0               # camera elevation in degrees (Sir Bonk's pack)
-ORTHO = {"ava": 3.0, "jurgen": 2.0, "scarab": 0.9}
+ORTHO = {"ava": 3.0, "jurgen": 2.0, "scarab": 0.9, "g": 3.8}
 DIRS = 8
 TAU = math.pi * 2.0
 R = math.radians
@@ -127,7 +127,7 @@ def reset_scene(what):
     rim.rotation_euler = (R(-62.0), 0.0, 0.0)
     s.collection.objects.link(rim)
 
-    if what == "ava":
+    if what in ("ava", "g"):
         bpy.ops.mesh.primitive_plane_add(size=30.0, location=(0, 0, 0))
         ground = bpy.context.active_object
         ground.is_shadow_catcher = True
@@ -819,6 +819,5 @@ def main():
             J["root"].rotation_euler = (0, 0, y)
             scarab_pose(t, mode)
         render_set("scarab", anims, pf)
-
-
-main()
+if __name__ == "__main__" and not globals().get("SPRITE_LIB"):
+    main()

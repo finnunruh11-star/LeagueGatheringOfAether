@@ -566,6 +566,10 @@ Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Charac
 Clorinde (`clorinde/`) is pre-rendered from a 3D model that is built, rigged and animated entirely by
 Python scripts for Blender 4.5 (`clorinde/art/`, see the header of `clorinde_render.py`), then packed
 into sheets by `clorinde_sheets.py` - a template for making your own 3D-rendered character.
+- **Clip variants:** a kit's `clip_variant` hook can add a suffix to a cast animation's name; G.'s kit
+  plays `cast_q_emp` ... `cast_r_emp` once that ability is empowered (falls back to `cast_q` if missing).
+  His R spin uses the forms `spin` / `spin_emp` (rule `"sprite_spin": "r"`: while R's recast is open).
+  G.'s sheets come from `tools/g_sprites/`.
 
 ## Testing your character
 Run the self-test, which casts each ability at a training dummy and prints damage dealt:

@@ -4,6 +4,52 @@
   "description": "Bruiser with a huge two-handed, double-bladed axe. Armored but bareheaded, with a cape. Grows stronger with every kill and empowers one ability at 50/100/150/200 stacks.",
   "color": "#b3241e",
   "gameplay_radius": 70,
+  "sprite": {
+    "directions": 8,
+    "scale": 2.9,
+    "offset": [0, 30],
+    "top": 53,
+    "filter": "linear",
+    "blend": 0.12,
+    "animations": {
+      "idle": {"sheet": "sprites/idle.webp", "frame_width": 116, "frame_height": 126, "frames": 15, "fps": 10},
+      "fidget": {"sheet": "sprites/fidget.webp", "frame_width": 114, "frame_height": 124, "frames": 15, "fps": 10},
+      "walk": {"sheet": "sprites/walk.webp", "frame_width": 116, "frame_height": 124, "frames": 15, "fps": 16, "speed": 190},
+      "run": {"sheet": "sprites/run.webp", "frame_width": 124, "frame_height": 136, "frames": 15, "fps": 22, "speed": 360},
+      "attack": [
+        {"sheet": "sprites/attack.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 22, "hit": 7},
+        {"sheet": "sprites/attack2.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 22, "hit": 7}
+      ],
+      "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 154, "frame_height": 160, "frames": 15, "fps": 26},
+      "cast_q_emp": {"sheet": "sprites/cast_q_emp.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 22},
+      "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 114, "frame_height": 124, "frames": 13, "fps": 22},
+      "cast_w_emp": {"sheet": "sprites/cast_w_emp.webp", "frame_width": 124, "frame_height": 156, "frames": 15, "fps": 20},
+      "cast_e": {"sheet": "sprites/cast_e.webp", "frame_width": 144, "frame_height": 160, "frames": 15, "fps": 20, "hit": 8},
+      "cast_e_emp": {"sheet": "sprites/cast_e_emp.webp", "frame_width": 140, "frame_height": 152, "frames": 15, "fps": 20, "hit": 8},
+      "cast_r": {"sheet": "sprites/cast_r.webp", "frame_width": 160, "frame_height": 160, "frames": 13, "fps": 16},
+      "cast_r_emp": {"sheet": "sprites/cast_r_emp.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 18},
+      "cast_r_recast": {"sheet": "sprites/attack2.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 26},
+      "hurt": {"sheet": "sprites/hurt.webp", "frame_width": 126, "frame_height": 130, "frames": 15, "fps": 28},
+      "stun": {"sheet": "sprites/stun.webp", "frame_width": 138, "frame_height": 148, "frames": 12, "fps": 18, "loop_from": 5, "loop_fps": 9},
+      "recall": {"sheet": "sprites/recall.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 14, "loop_from": 5, "loop_fps": 7},
+      "spawn": {"sheet": "sprites/spawn.webp", "frame_width": 160, "frame_height": 160, "frames": 15, "fps": 16},
+      "death": {"sheet": "sprites/death.webp", "frame_width": 144, "frame_height": 146, "frames": 15, "fps": 14}
+    },
+    "forms": {
+      "spin": {
+        "idle": {"sheet": "sprites/spin.webp", "frame_width": 160, "frame_height": 160, "frames": 12, "fps": 24},
+        "walk": {"sheet": "sprites/spin.webp", "frame_width": 160, "frame_height": 160, "frames": 12, "fps": 24},
+        "run": {"sheet": "sprites/spin.webp", "frame_width": 160, "frame_height": 160, "frames": 12, "fps": 24},
+        "attack": {"sheet": "sprites/spin.webp", "frame_width": 160, "frame_height": 160, "frames": 12, "fps": 24}
+      },
+      "spin_emp": {
+        "idle": {"sheet": "sprites/spin_emp.webp", "frame_width": 160, "frame_height": 160, "frames": 12, "fps": 26},
+        "walk": {"sheet": "sprites/spin_emp.webp", "frame_width": 160, "frame_height": 160, "frames": 12, "fps": 26},
+        "run": {"sheet": "sprites/spin_emp.webp", "frame_width": 160, "frame_height": 160, "frames": 12, "fps": 26},
+        "attack": {"sheet": "sprites/spin_emp.webp", "frame_width": 160, "frame_height": 160, "frames": 12, "fps": 26}
+      }
+    }
+  },
   "stats": {
     "max_hp": 580,
     "hp_regen": 2.5,
@@ -545,6 +591,7 @@
     "badges": {
       "p": "counter('g_stacks')"
     },
+    "sprite_spin": "r",
     "role": "bruiser"
   }
 }
