@@ -33,6 +33,8 @@ extends Node
 ##   time:S         set the match clock to S seconds     ally_minion   spawn an allied minion 500 units behind A
 ##   sum_minion:N   A uses summoner N on that allied minion        kill_ally_minion   it dies
 ##   summons        list A's living summons (kind, HP, distance to A, statuses)
+##   counter:ID=V   set A's counter ID to V (e.g. counter:g_stacks=50)   cmdarg:NAME=ARG   A runs a command with one argument
+##   kit            print A's counters and the HUD's kit state (slot_offers, slot_marks, slot_badges)
 
 var world: World
 var a: Champion
@@ -265,6 +267,19 @@ func _ready() -> void:
 						print("[itemtest] summon %s %s hp %d/%d dist to A %.0f statuses %s" % [u.kind, u.display_name, u.hp, u.stats.max_hp,
 							u.global_position.distance_to(a.global_position), str(u.statuses.map(func(x): return x.get("id", x.type)))])
 				print("[itemtest] summons: %d" % n)
+			"counter":
+				var kv2 := arg.split("=")
+				a.counters[kv2[0]] = float(kv2[1]) if kv2.size() > 1 else 0.0
+				a.stats_dirty = true
+				await _wait(0.15)
+				print("[itemtest] counter %s = %s" % [kv2[0], str(a.counters[kv2[0]])])
+			"cmdarg":
+				var kv3 := arg.split("=")
+				a.command(kv3[0], [kv3[1] if kv3.size() > 1 else ""])
+				await _wait(0.15)
+			"kit":
+				print("[itemtest] kit counters=%s offers=%s marks=%s badges=%s ranks=%s skill_points=%d" % [str(a.counters), str(a.slot_offers),
+					str(a.slot_marks.keys()), str(a.slot_badges), str(a.ranks), a.skill_points])
 			"wait":
 				await _wait(v)
 			"stats":

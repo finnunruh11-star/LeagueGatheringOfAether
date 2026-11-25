@@ -64,6 +64,9 @@ var bot_plan: Array = []
 var bot_difficulty := "normal"  # brick / normal / scripting (see BotBrain)
 var brain: BotBrain = null     # host: the bot AI while is_bot
 var disabled_slots: Dictionary = {}   # ability slot -> true: can't be cast (set by a character kit, e.g. Ava's team vote)
+var slot_offers: Dictionary = {}      # slot -> button text: the HUD shows a button above it that sends "slot_offer" (G.'s "UP")
+var slot_marks: Dictionary = {}       # slot -> Color: the HUD draws a glowing border (e.g. an empowered ability)
+var slot_badges: Dictionary = {}      # slot ("p", "q"...) -> short text drawn in the slot's corner (e.g. passive stacks)
 var cs := 0                    # minions and summons killed (host)
 var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
 var target_id := 0
@@ -117,6 +120,9 @@ func uses_mana() -> bool:
 # --------------------------------------------------------------- commands ---
 
 func command(cmd: String, args: Array) -> void:
+	# A character kit may take over a command first (G.'s kit: Ctrl/Alt+key empowers while a choice is open).
+	if hooks.has("command") and bool(hooks.command.call(self, cmd, args)):
+		return
 	match cmd:
 		"rank_up":
 			if args.size() > 0 and args[0] is String:
@@ -641,6 +647,8 @@ func on_kill(victim) -> void:
 	if victim is Minion or victim is Monster or (victim is Summon and not victim.is_ward):
 		cs += 1
 	trigger("kill", victim, p)
+	if hooks.has("kill"):
+		hooks.kill.call(self, victim)
 	if victim is Champion:
 		trigger("champion_kill", victim, p)
 
@@ -1107,6 +1115,9 @@ func shop_toward(plan: Array, done: Array) -> Array:
 
 ## "mage", "marksman" or "bruiser" - for bot builds, the recommended build and default summoners.
 static func role_of(d: Dictionary) -> String:
+	var rr = d.get("rules")
+	if rr is Dictionary and str(rr.get("role", "")) in ["mage", "marksman", "bruiser"]:
+		return str(rr.role)   # "rules": {"role": "bruiser"} overrides the guess (G. uses mana but builds like a bruiser)
 	var st = d.get("stats", {})
 	if st is Dictionary and (float(st.get("ability_power", 0.0)) >= 25.0 or float(st.get("max_mana", 0.0)) > 0.0):
 		return "mage"
