@@ -8,10 +8,10 @@
     "hp_regen": 0,
     "max_mana": 400,
     "mana_regen": 1.2,
-    "attack_damage": 48,
+    "attack_damage": 53,
     "ability_power": 0,
     "attack_speed": 0.6,
-    "attack_range": 525,
+    "attack_range": 520,
     "armor": 17,
     "magic_resist": 22,
     "move_speed": 350,
@@ -20,7 +20,7 @@
   "per_level": {
     "max_hp": 114,
     "hp_regen": 0.26,
-    "max_mana": 65,
+    "max_mana": 55,
     "mana_regen": 0.18,
     "attack_damage": 2.5,
     "ability_power": 0,
@@ -56,18 +56,18 @@
       "name": "Jürgen",
       "color": "#5b2a86",
       "size": 0.74,
-      "aura_radius": 394,
-      "leash": 545,
+      "aura_radius": 390,
+      "leash": 540,
       "tick": 0.25,
       "slow": 0.2,
-      "magic_dps": "[20, 22, 24, 26, 30][rank - 1] + [0.10, 0.12, 0.14, 0.16, 0.20][rank - 1] * ap",
-      "true_dps": "[0, 5, 10, 15, 20][rank - 1] + [0.0, 0.02, 0.04, 0.06, 0.10][rank - 1] * ap",
+      "magic_dps": "[35, 37, 39, 41, 50][rank - 1] + [0.10, 0.12, 0.14, 0.16, 0.20][rank - 1] * ap",
+      "true_dps": "[5, 10, 15, 20, 25][rank - 1] + [0.0, 0.02, 0.04, 0.06, 0.10][rank - 1] * ap",
       "drain": "[0.01, 0.02, 0.03, 0.05, 0.08][rank - 1]",
-      "drain_non_champion": 0.5,
+      "drain_non_champion": 1.0,
       "max_hp": "300 + 0.2 * bonus_hp",
       "armor": "0.5 * bonus_armor",
       "magic_resist": "0.5 * bonus_mr",
-      "move_speed": "200 + 0.25 * ms / 0.75",
+      "move_speed": "200 + 0.25 * ms",
       "vision": 675,
       "gold": 10,
       "wither_time": 3,
@@ -80,7 +80,7 @@
       "speed_per_point": 1.6,
       "speed_per_point_parry": 3.2,
       "parry_cooldown_cut": 0.4,
-      "stun_range": 790,
+      "stun_range": 780,
       "weapon_effects": [
         {
           "type": "buff",
@@ -118,21 +118,22 @@
       "name": "Scarab",
       "color": "#4f8a3c",
       "size": 0.46,
-      "leash": 545,
-      "max_hp": "110 + 20 * max(level - 6.0, 0.0) + [0, 100, 250][rank - 1] + 0.2 * bonus_hp",
+      "leash": 540,
+      "max_hp": "160 + 190.0 / 12.0 * max(level - 6.0, 0.0) + [0, 100, 250][rank - 1] + 0.2 * bonus_hp",
       "armor": "0.5 * armor",
       "magic_resist": "0.5 * mr",
-      "move_speed": "560 + 0.3 * ap",
+      "move_speed": "610 + 0.2 * ap",
       "vision": 150,
-      "magic": "[20, 50, 80][rank - 1] + 0.1 * ap",
-      "true": "([0.01, 0.02, 0.03][rank - 1] + 0.005 * ap / 100) * t_max_hp",
-      "heal": "[20, 50, 80][rank - 1] + 0.1 * ap + ([0.01, 0.02, 0.03][rank - 1] + 0.005 * ap / 100) * max_hp",
+      "magic": "[60, 100, 140][rank - 1] + 0.1 * ap",
+      "true": "([0.02, 0.03, 0.04][rank - 1] + 0.005 * ap / 100) * t_max_hp",
+      "heal": "[60, 100, 140][rank - 1] + 0.1 * ap + ([0.02, 0.03, 0.04][rank - 1] + 0.005 * ap / 100) * max_hp",
       "minor_heal": 0.25,
       "monster_cap": "[100, 175, 250][rank - 1]",
       "max_per_target": 3,
       "stick_time": 1,
       "wither_time": 3,
-      "gold": 3
+      "gold": 3,
+      "area_damage_taken": 0.5
     }
   },
   "passive": {
@@ -157,14 +158,14 @@
         ]
       }
     ],
-    "short": "Ava heals for the full value of her vamp, even from area damage. Her Q also damages allied champions. Armor and magic resist from items are stronger on her but slow her down."
+    "short_description": "Ava heals for the full value of her vamp, even from area damage. Her Q also damages allied champions. Armor and magic resist from items are stronger on her but slow her down."
   },
   "abilities": {
     "q": {
       "name": "Curse of Corrosion",
-      "description": "Summon Jürgen at the target spot (or on your shoulder by targeting yourself). His aura (394) deals magic + true damage per second, drains, slows everyone inside by 20% (allies too), and reveals stealthed enemies it damages. While he lives, Q orders him: ground = stay there, a unit = follow it, an allied Ava = sit on her shoulder. Leashed to 545 around you: 3s outside and he withers. Cooldown starts when he dies.",
+      "description": "Summon Jürgen at the target spot (or on your shoulder by targeting yourself). His aura (390) deals magic + true damage per second, drains, slows everyone inside by 20% (allies too), and reveals stealthed enemies it damages. While he lives, Q orders him: ground = stay there, a unit = follow it, an allied Ava = sit on her shoulder. Leashed to 540 around you: 3s outside and he withers. Cooldown starts when he dies. Recall takes him along.",
       "targeting": "point",
-      "range": 545,
+      "range": 540,
       "cast_time": 1,
       "interrupt_cooldown": 3,
       "cost": [
@@ -190,7 +191,7 @@
         "name": "Command Jürgen",
         "description": "Order Jürgen: ground, any unit, or an allied Ava.",
         "targeting": "point",
-        "range": 545,
+        "range": 540,
         "cooldown": 3,
         "cost": 0,
         "status": "jurgen_alive",
@@ -202,12 +203,11 @@
           }
         ]
       },
-      "short": "Ava summons Jürgen, a bat whose aura slows nearby units and deals {[20, 22, 24, 26, 30][rank - 1] + [0.10, 0.12, 0.14, 0.16, 0.20][rank - 1] * ap} (AP) magic damage and {[0, 5, 10, 15, 20][rank - 1] + [0.0, 0.02, 0.04, 0.06, 0.10][rank - 1] * ap} (AP) true damage per second. Recast to send Jürgen somewhere else or onto Ava's shoulder."
+      "short_description": "Ava summons Jürgen, a bat whose aura slows nearby units and deals {[35, 37, 39, 41, 50][rank - 1] + [0.10, 0.12, 0.14, 0.16, 0.20][rank - 1] * ap} (AP) magic damage and {[5, 10, 15, 20, 25][rank - 1] + [0.0, 0.02, 0.04, 0.06, 0.10][rank - 1] * ap} (AP) true damage per second. Recast to send Jürgen somewhere else or onto Ava's shoulder."
     },
     "w": {
       "name": "Greatshield of XXX",
-      "description": "Block for up to 1s: slowed by 65%, can't attack or cast. Damage except true damage is reduced by a flat 25/50/100/150/300, then armor/MR, then to a third. Blocking an enemy champion's hit is a parry: the block ends 0.35s later and every parried champion within 790 is stunned for 1s. The cooldown starts when the block ends (40% shorter after a parry). Then \"WEAPON\" for 4.5s or one attack: items give 70% instead of 130% of their armor/MR, she gains 1.6 move speed per point lost (3.2 falling to 1.6 after a parry), and her next attack is melee: 64/76/88/100/112 (+16% AP, +24% AD) physical plus (+8% AP, +80% AD, +1.2 per resistance lost) true damage, can crit. Recast to end it early (0.6s).",
-      "short": "Ava blocks with her greatshield and takes far less damage. Blocking an enemy champion's hit stuns that champion. She then draws her \"WEAPON\": she trades resistances for move speed, and her next attack deals {[64, 76, 88, 100, 112][rank - 1] + 0.16 * ap + 0.24 * ad} (AP, AD) physical damage plus {0.08 * ap + 0.8 * ad + 1.2 * counter('ava_lost')} (AP, AD, resistances lost) true damage.",
+      "description": "Block for up to 1s: slowed by 65%, can't attack or cast. Damage except true damage is reduced by a flat 25/50/100/150/300, then armor/MR, then to a third. Blocking an enemy champion's hit is a parry: the block ends 0.35s later and every parried champion within 780 is stunned for 1s. The cooldown starts when the block ends (40% shorter after a parry). Then \"WEAPON\" for 4.5s or one attack: items give 70% instead of 130% of their armor/MR, she gains 1.6 move speed per point lost (3.2 falling to 1.6 after a parry), and her next attack is melee: 64/76/88/100/112 (+16% AP, +24% AD) physical plus (+8% AP, +80% AD, +1.2 per resistance lost) true damage, can crit. Recast to end it early (0.6s).",
       "targeting": "self",
       "range": 0,
       "cast_time": 0,
@@ -234,7 +234,7 @@
           "slow": 0.65,
           "taken": 0.3333333,
           "parry_end": 0.35,
-          "stun_range": 790,
+          "stun_range": 780,
           "stun": 1
         }
       ],
@@ -264,11 +264,12 @@
           }
         ],
         "effects": []
-      }
+      },
+      "short_description": "Ava blocks with her greatshield and takes far less damage. Blocking an enemy champion's hit stuns that champion. She then draws her \"WEAPON\": she trades resistances for move speed, and her next attack deals {[64, 76, 88, 100, 112][rank - 1] + 0.16 * ap + 0.24 * ad} (AP, AD) physical damage plus {0.08 * ap + 0.8 * ad + 1.2 * counter('ava_lost')} (AP, AD, resistances lost) true damage."
     },
     "e": {
       "name": "Curse of Draining",
-      "description": "Cone (35 degrees, 400): 30/34/38/41/45 (+30% AP) magic damage. The outer edge (300 to 400) deals 40/45/50/55/60 (+40% AP) instead and taunts and slows by 50% for 0.2-0.6s. Then a true-damage drain of 1-5 (+5% AP) per second over 3-4s, with a visible stream to Ava. Heals Ava for 100% of its damage to champions, 25% to everything else. Passive: all her other damage has 1-5% omnivamp.",
+      "description": "Cone (35 degrees, 400): 30/35/40/45/50 (+30% AP) magic damage. The outer edge (300 to 400) deals double instead, 60/70/80/90/100 (+60% AP), and taunts and slows by 50% for 0.2-0.6s. Everything hit then takes a true-damage drain of 1-5 (+5% AP) per second over 3-4s, with a visible stream to Ava. Heals Ava for 100% of its damage to champions, 50% to everything else. Passive: all her other damage has 1-5% omnivamp.",
       "targeting": "direction",
       "range": 400,
       "cast_time": 0.4,
@@ -299,8 +300,8 @@
             {
               "type": "damage",
               "damage_type": "magic",
-              "amount": "[40, 45, 50, 55, 60][rank - 1] + 0.4 * ap",
-              "vamp": "1.0 if t_champion else 0.25"
+              "amount": "[60, 70, 80, 90, 100][rank - 1] + 0.6 * ap",
+              "vamp": "1.0 if t_champion else 0.5"
             },
             {
               "type": "taunt",
@@ -324,8 +325,8 @@
             {
               "type": "damage",
               "damage_type": "magic",
-              "amount": "[30, 34, 38, 41, 45][rank - 1] + 0.3 * ap",
-              "vamp": "1.0 if t_champion else 0.25"
+              "amount": "[30, 35, 40, 45, 50][rank - 1] + 0.3 * ap",
+              "vamp": "1.0 if t_champion else 0.5"
             }
           ]
         },
@@ -349,7 +350,7 @@
                 3.6,
                 4
               ],
-              "vamp": "1.0 if t_champion else 0.25"
+              "vamp": "1.0 if t_champion else 0.5"
             },
             {
               "type": "tether",
@@ -369,7 +370,6 @@
           ]
         }
       ],
-      "short": "Ava curses a cone, dealing {[30, 34, 38, 41, 45][rank - 1] + 0.3 * ap} (AP) magic damage and then draining {([1, 2, 3, 4, 5][rank - 1] + 0.05 * ap) * [3, 3.2, 3.4, 3.6, 4][rank - 1]} (AP) true damage over {[3, 3.2, 3.4, 3.6, 4][rank - 1]} seconds. She heals for the damage dealt to champions. Enemies at the outer edge take {[40, 45, 50, 55, 60][rank - 1] + 0.4 * ap} (AP) magic damage instead and are taunted.\nPassive: Ava's other damage heals her for {rank}%.",
       "start_effects": [
         {
           "type": "vfx",
@@ -381,14 +381,14 @@
           "dur": 0.4,
           "color": "#5a2d82"
         }
-      ]
+      ],
+      "short_description": "Ava curses a cone, dealing {[30, 35, 40, 45, 50][rank - 1] + 0.3 * ap} (AP) magic damage and then draining {([1, 2, 3, 4, 5][rank - 1] + 0.05 * ap) * [3, 3.2, 3.4, 3.6, 4][rank - 1]} (AP) true damage over {[3, 3.2, 3.4, 3.6, 4][rank - 1]} seconds. She heals for the damage dealt to champions. Enemies at the outer edge take {[60, 70, 80, 90, 100][rank - 1] + 0.6 * ap} (AP) magic damage instead and are taunted.\nPassive: Ava's other damage heals her for {rank}%."
     },
     "r": {
       "name": "Curse of Draining Corrosion",
-      "description": "Summon 5 scarabs (at most 6 alive). Each picks targets within 545 on its own (champions, then minions; at most 3 per target), sticks for 1s, then deals 20/50/80 (+10% AP) magic plus 1/2/3% (+0.5% per 100 AP) max HP true damage, flies back and heals Ava for 20/50/80 (+10% AP) plus 1/2/3% (+0.5% per 100 AP) of her max HP (25% if it hit a non-champion). Every damage and heal rolls 50% / 100% / 150%. Scarabs can only be killed in flight and die with Ava.",
-      "short": "Ava summons 5 scarabs that attack nearby enemies on their own. Each attack deals {[20, 50, 80][rank - 1] + 0.1 * ap} (AP) magic damage plus {([1, 2, 3][rank - 1] + 0.5 * ap / 100)} (AP)% of the target's max HP as true damage, and the scarab then heals Ava for {[20, 50, 80][rank - 1] + 0.1 * ap + ([0.01, 0.02, 0.03][rank - 1] + 0.005 * ap / 100) * max_hp} (AP, max HP).",
+      "description": "Summon 5 scarabs (at most 6 alive). Each picks targets within 540 of Ava on its own (champions, then minions, then monsters in combat, epic first; at most 3 per target), sticks for 1s, then deals 60/100/140 (+10% AP) magic plus 2/3/4% (+0.5% per 100 AP) max HP true damage (at most 100/175/250 against monsters), flies back and heals Ava for 60/100/140 (+10% AP) plus 2/3/4% (+0.5% per 100 AP) of her max HP (25% unless it hit a champion or epic monster). Every damage and heal rolls 50% / 100% / 150%. Scarabs take half damage from area effects, can only be killed in flight, die with Ava and come along when she recalls.",
       "targeting": "self",
-      "range": 545,
+      "range": 540,
       "cast_time": 1,
       "interrupt_cooldown": 3,
       "cost": [
@@ -407,7 +407,8 @@
           "count": 5,
           "max": 6
         }
-      ]
+      ],
+      "short_description": "Ava summons 5 scarabs that attack nearby enemies on their own. Each attack deals {[60, 100, 140][rank - 1] + 0.1 * ap} (AP) magic damage plus {[2, 3, 4][rank - 1] + 0.5 * ap / 100} (AP)% of the target's max HP as true damage, and the scarab then heals Ava for {[60, 100, 140][rank - 1] + 0.1 * ap + ([0.02, 0.03, 0.04][rank - 1] + 0.005 * ap / 100) * max_hp} (AP, max HP)."
     }
   }
 }

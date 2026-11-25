@@ -103,6 +103,15 @@ Champion select and in-match hover show `short_description`. Holding **Shift** s
 `description` with cooldown, cost and range where applicable. Use `description` for damage
 formulas, durations and other details. Both fields work on passives, abilities and recasts.
 If `short_description` is omitted, the normal view keeps using `description`.
+Any `{expression}` in either text is replaced by its current value (your stats, the ability's
+rank), e.g. `"deals {[40, 45, 50][rank - 1] + 0.4 * ap} (AP) magic damage"`. Champion select
+shows the rank-1 value without items.
+
+More ability keys:
+- `"interrupt_cooldown": 3` - stun, knockback, suppression and the like cancel the cast time;
+  the mana stays spent and the ability goes on this cooldown instead of its full one.
+- `"uninterruptible": true` - crowd control doesn't cancel the cast time (only death does).
+- `"manual_recast": true` - casting doesn't open the `recast` by itself; a character kit opens it.
 
 #### Recasts
 Give an ability a `"recast": { ... }` (any ability keys) to make it castable again for a while:
@@ -111,6 +120,8 @@ after casting, the slot turns into the recast for `window` seconds (default 3) -
 `charges` times (default 1, `0` = unlimited). Each recast uses its own `cooldown` (default 0.5), also
 before the first one. The ability's full cooldown starts when the recast ends (time up, status gone,
 no charges left or death). The HUD shows the recast's name with a draining bar. See `clorinde/`.
+A recast with `"ignore_cooldown": true` can be cast while the slot is on cooldown and leaves that
+cooldown running (Ava's "WEAPON", see `ava/`).
 
 #### Ranks (leveling abilities)
 Everything starts at rank 0 (not castable). You get one skill point per level up to 18 and spend it
@@ -181,16 +192,19 @@ and math functions, but cannot access object properties or call arbitrary engine
 ### On a unit (the current target, or yourself with `"target": "self"`)
 | type | keys (defaults) |
 |---|---|
-| `damage` | `amount` 50, `damage_type` "magic" / "physical" / "true" (or an expression returning one, e.g. `"'physical' if ad > ap else 'magic'"`); `can_crit` (rolls your crit), `attack` (counts as a basic attack: lifesteal, "attacked" triggers), `onhit` (lifesteal applies), `raw` (skips damage modifiers) |
+| `damage` | `amount` 50, `damage_type` "magic" / "physical" / "true" (or an expression returning one, e.g. `"'physical' if ad > ap else 'magic'"`); `can_crit` (rolls your crit), `attack` (counts as a basic attack: lifesteal, "attacked" triggers), `onhit` (lifesteal applies), `raw` (skips damage modifiers), `vamp` (this hit heals you for at least this fraction, e.g. `"1.0 if t_champion else 0.5"`), `dot` (counts as damage over time for items) |
 | `heal` | `amount` 50 (boosted by your `heal_power`); `convert` false = not turned into Bond of Life by `heal_to_bond` |
 | `bond_of_life` | adds Bond of Life: `amount` (HP), or `set` it (e.g. 0 to clear); capped at `max` (default 200% of the target's max HP) |
 | `shield` | `amount` 100, `duration` 3, `damage_type` "all" / "magic" / "physical" (only blocks that type), `decay` (shrinks to 0 over the duration) |
 | `stun`, `root`, `silence` | `duration` 1 (shortened by tenacity) |
+| `taunt` | `duration` 0.5 (tenacity): the target must attack you, can't move otherwise or cast |
+| `guard` | `duration` 1: damage taken (not true damage) loses `flat` before armor/MR, then only `cut` (e.g. 0.33) of the rest gets through; can't attack or cast; slowed by `slow` (0-1) |
+| `tether` | links you to the target: `effects` every `interval` (0.1) while it stays within `range`, `on_complete` after `duration` (3) still in range, `on_break` when it leaves first. Both teams see the link. Untargetable doesn't break it |
 | `invulnerable`, `stasis`, `untargetable`, `stealth` | `duration` 1. Stasis = invulnerable + untargetable + can't act (Zhonya's) |
 | `spellshield` | blocks the next enemy ability hit; `duration` (default: until popped) |
 | `grievous` | healing reduction: `amount` 0.4, `duration` 3 |
 | `slow` | `amount` 0.3 (0-1), `duration` 2, `decay` (fades out over the duration) |
-| `dot` / `hot` | `amount` per second 20, `duration` 3, `interval` 0.5, `damage_type`, `raw` |
+| `dot` / `hot` | `amount` per second 20, `duration` 3, `interval` 0.5, `damage_type`, `raw`, `vamp` (as on `damage`) |
 | `buff` | `duration` 4, `add` {stat: value}, `multiply` {stat: factor}; stacking: `max_stacks` 5 (+`stacks` per application, `refresh` true) - each stack adds the values again; `hidden` (no buff icon/particles); `attack` {...}: replaces basic-attack keys while it lasts (same keys as the character's `attack`, e.g. `{"ranged": true, "damage": "...", "damage_type": "magic", "on_hit": [...]}` - add `attack_range` with `add`) |
 | `mark` | invisible stackable marker for bookkeeping: `id` (required), `duration` 5, `stacks` 1, `max_stacks` |
 | `remove` | removes your status with `id` from the target (`any_source`: from anyone), or `status`: "slow" (a whole type) |
@@ -239,7 +253,7 @@ completely fires the `bond_cleared` trigger.
 | type | keys |
 |---|---|
 | `projectile` | `speed` 900, `range` (ability range), `radius` 12, `color`, `sprite`, `count` 1, `spread` (degrees, 360 = ring), `pierce` false/true/number, `stop_on_champion` (pierce, but stop at the first champion), `hit_radius` (collision radius if wider than the visual `radius`), `homing`, `returns` (boomerang), `through_walls`, `affects` "enemies"/"allies"/"all", `hits_structures`, `on_hit` [...], `on_end` [... when it stops] |
-| `area` | instant explosion. `at` "pos" (default) / "self" / "target", `radius` 150, `delay` (shows a warning circle first), `scatter` (random offset), `angle` (cone toward the aim, e.g. 70), `affects`, `hits_structures`, `color`, `show` (false = no blast visual, for auras), `filter` "champions"/"minions"/"summons"/"non_champions", `offset` (move the center forward along your aim), `exclude_target`, `exclude_self`, `sort` "nearest"/"farthest"/"lowest_hp"/"lowest_hp_percent"/"champions_first"/"champions_lowest_hp"/"random", `max_targets`, `wards` (also hit wards - normally abilities ignore them), `effects` [... per unit inside] |
+| `area` | instant explosion. `at` "pos" (default) / "self" / "target", `radius` 150, `delay` (shows a warning circle first), `scatter` (random offset), `angle` (cone toward the aim, e.g. 70), `affects`, `hits_structures`, `color`, `show` (false = no blast visual, for auras), `filter` "champions"/"minions"/"summons"/"non_champions", `offset` (move the center forward along your aim), `exclude_target`, `exclude_self`, `sort` "nearest"/"farthest"/"lowest_hp"/"lowest_hp_percent"/"champions_first"/"champions_lowest_hp"/"random", `max_targets`, `wards` (also hit wards - normally abilities ignore them), `inner_radius` (only units at least this far from the center: the outer ring; on a cone the aiming indicator marks it), `outer_cut` (only units closer than this), `effects` [... per unit inside]. `"affects": "all"` also hits allies (friendly fire): the attacker gets no healing, kill credit or item procs from it, and an ally it kills counts as an execution |
 | `beam` | instant line from you. `length` (ability range), `width` 70, `delay`, `affects`, `effects` [...] |
 | `zone` | lingering circle. `radius` 160, `duration` 4, `interval` 0.5, `follow` (true = aura around you), `affects`, `effects` [... each tick], `on_expire` [...] |
 | `trap` | `radius` 60, `duration` 30, `arm_time` 0.6, `hidden` true, `effects` [... on the unit that steps on it] |
@@ -266,7 +280,7 @@ lime, c2 red, c3 violet, c4 orange, c5 cyan), and `none`. They come from `assets
 | `repeat` | `count` 3, `interval` 0.25, `effects` [...] |
 | `random` | `options`: [effect or [effects], ...] - one is picked |
 | `text` | floating text: `text`, `color`, `size` 28, `at` "target" |
-| `vfx` | a visual only: `kind` "ring" (`at`, `radius`) / "blast" (`at`, `radius`, `vfx`) / "line" or "beam" (`from`, `to`, `width`) |
+| `vfx` | a visual only: `kind` "ring" (`at`, `radius`) / "blast" (`at`, `radius`, `vfx`) / "line" or "beam" (`from`, `to`, `width`) / "telegraph" (a warning both teams see for `dur` seconds: circle, or a cone with `angle` toward the aim and its edge beyond `inner` marked; good in `start_effects`) |
 | `sound` | `file` (.wav/.ogg in your folder), `volume` (dB), `at` "self" |
 
 ## Passive triggers
@@ -318,6 +332,40 @@ that makes your next 3 attacks burn:
   {"on": "attack", "charges": 3, "effects": [{"type": "dot", "amount": 20, "duration": 2}]}
 ]}
 ```
+
+## Character kits (engine code for one character)
+Some characters need rules the effect system can't express (Ava's pet bat, her scarabs, the
+team vote). That code lives in a **kit**: a script with static functions, e.g.
+`scripts/combat/ava_kit.gd`. The engine never calls a kit by name; it only asks the registry in
+`scripts/combat/kits.gd`, and `Kits._kits()` is the one line that lists the kits. A kit has:
+- `static func register()`: adds what it brings with `Kits.add_effect("type", func(e, ctx): ...)`
+  (new effect types usable in any character.json), `Kits.add_entity("kind", Script)`
+  (`world.spawn` kinds), `Kits.add_fx("kind", func(w, d): ...)` (events sent with `world.fx`, played
+  on every machine) and `Kits.add_command("name", func(ch, args): ...)` (player commands).
+- `static func install(ch)`: called once per champion; puts callbacks into `ch.hooks` only when the
+  character's `"rules"` block has the keys it handles. Hooks the engine calls: `tick`(ch, delta),
+  `draw`(ch, node) (over the health bar), `item_stats`(ch, stats, mult, {armor, magic_resist} from
+  items), `ally_damage`(ch, victim, dealt) (friendly fire), `ally_kill`(ch, victim), `guard_hit`(unit,
+  source, hit) (a hit landed during a `guard`). Champions without hooks pay nothing.
+- `static func scoreboard_rows(ch) -> Array`: rows under a champion on the scoreboard (Tab):
+  `{"text", "color", "check": bool, "cmd", "args"}`; a row with `check` gets a checkbox that sends
+  `cmd` with `args + [not check]`.
+
+Generic engine fields a kit (or a summon script) can set:
+- `champion.disabled_slots[slot] = true`: the slot can't be cast; the HUD draws a red X on it.
+- `unit.aggro_priority`: added to towers' and minions' target score (negative = hit first, like
+  Yorick's ghouls).
+- `unit.area_damage_taken`: multiplier on damage from area effects (Ava's scarabs take 0.5).
+- `summon.follow_recall = true`: when the owner's recall finishes, the summon is teleported to the
+  fountain too and `on_owner_recalled()` runs.
+- stat `move_speed_uncapped`: move speed added after the soft cap above 415 (slows still apply).
+
+Ava's `"rules"` keys (read by AvaKit; another character can reuse any of them):
+`team_vote` {slots, hp_fraction, window}, `heavy_armor` {item_resist_bonus, ms_loss_per_100,
+ms_loss_max}, `low_hp` {enter, exit}, `greatshield` {weapon_time, weapon_item_resist,
+speed_per_point, speed_per_point_parry, parry_cooldown_cut, stun_range, weapon_effects},
+`jurgen` {...} and `scarab` {...} (see `characters/ava/character.json`). Effect types it adds:
+`jurgen` (summon / order the bat), `greatshield` (W block with parry), `scarabs` (`count`, `max`).
 
 # Items
 
@@ -477,6 +525,8 @@ Run the self-test, which casts each ability at a training dummy and prints damag
 ```
 godot --path <project folder> -- --auto=practice --map=arena --selftest --only=my_character
 ```
+Ava has a scripted test with the expected numbers in `characters/ava/TEST.md`.
+
 For combos, the item test harness also works without items and logs every hit, heal, status and
 Bond of Life change, e.g. Clorinde's Night Vigil loop (`behind` puts a dummy behind the enemy to
 check piercing, `cast:e` during Vigil recasts):

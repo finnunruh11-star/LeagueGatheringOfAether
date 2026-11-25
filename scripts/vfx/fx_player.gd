@@ -21,9 +21,7 @@ static func play(w: World, kind: String, d: Dictionary) -> bool:
 		"blink": blink(w, d)
 		"blast": blast(w, d)
 		"kill": kill(w, d)
-		"ava_vote": AvaKit.apply_vote_fx(d)
-		"ava_state": AvaKit.apply_state_fx(d)
-		_: return false
+		_: return Kits.play_fx(w, kind, d)   # fx kinds a character kit added
 	return true
 
 

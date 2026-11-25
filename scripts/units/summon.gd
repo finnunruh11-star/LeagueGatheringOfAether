@@ -10,6 +10,12 @@ var think_t := 0.0
 var effect := {}
 var sctx := {}
 var tex: Texture2D = null
+var follow_recall := false   # teleports to the fountain with its owner when the owner's recall finishes
+
+
+## The owner's recall just finished and this summon was teleported with it.
+func on_owner_recalled() -> void:
+	pass
 
 
 func setup(d: Dictionary) -> void:

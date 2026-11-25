@@ -130,8 +130,8 @@ static func _walk(list, p: Dictionary, st: Dictionary, depth: int) -> void:
 						"mults": s.mults + [e.get("duration", 3.0)], "conds": s.conds, "dflt": 20.0})
 					p.dot = true
 					_mark(p, s, false)
-			"stun", "root", "silence", "suppress", "taunt":
-				var cct := "stun" if type == "suppress" or type == "taunt" else type
+			"stun", "root", "silence", "taunt":
+				var cct: String = "stun" if type == "taunt" else type
 				if foe:
 					p.cc[cct] = maxf(float(p.cc.get(cct, 0.0)), _n(e.get("duration"), 1.0))
 					_mark(p, s, true)

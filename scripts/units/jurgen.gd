@@ -32,6 +32,7 @@ func setup(d: Dictionary) -> void:
 	base_stats.vision = 675.0
 	gold_value = 10.0
 	aggro_priority = -400.0    # towers and minions hit him before other targets (like Yorick's ghouls)
+	follow_recall = true       # Ava's finished recall takes him to the fountain too
 
 
 func _ready() -> void:
@@ -61,12 +62,11 @@ func _ctx() -> Dictionary:
 func _refresh_stats() -> void:
 	if not is_instance_valid(owner_unit):
 		return
-	var ctx := _ctx()
+	var ctx: Dictionary = _ctx()
 	base_stats.max_hp = Effects.num(cfg.get("max_hp", "300 + 0.2 * bonus_hp"), ctx, 300.0)
 	base_stats.armor = Effects.num(cfg.get("armor", "0.5 * bonus_armor"), ctx, 0.0)
 	base_stats.magic_resist = Effects.num(cfg.get("magic_resist", "0.5 * bonus_mr"), ctx, 0.0)
-	# `ms` is Ava's walking speed (75% of her move speed stat); this stat gets the same 75% again.
-	base_stats.move_speed = Effects.num(cfg.get("move_speed", "200 + 0.25 * ms / 0.75"), ctx, 280.0)
+	base_stats.move_speed = Effects.num(cfg.get("move_speed", "200 + 0.25 * ms"), ctx, 290.0)
 	base_stats.vision = Effects.num(cfg.get("vision", 675.0), ctx, 675.0)
 	stats_dirty = true
 
@@ -112,7 +112,7 @@ func _act(delta: float) -> void:
 	velocity = Vector2.ZERO
 	if mounted_on != null or not can_move():
 		return
-	var to := goal_pos
+	var to: Vector2 = goal_pos
 	if order != "ground":
 		if not is_instance_valid(goal_unit) or goal_unit.dead or (goal_unit.team != team and not (goal_unit.targetable() and goal_unit.visible_to(team))):
 			# The unit he followed is gone (dead, hidden or untargetable): he stays where he is.
@@ -129,7 +129,7 @@ func _act(delta: float) -> void:
 				return
 		elif order != "mount" and global_position.distance_to(to) <= radius + goal_unit.radius:
 			return
-	var d := to - global_position
+	var d: Vector2 = to - global_position
 	if d.length() < 2.0:
 		return
 	var spd: float = stats.move_speed
@@ -204,13 +204,13 @@ func _aura(delta: float) -> void:
 	_aura_t -= delta
 	if _aura_t > 0.0:
 		return
-	var iv := maxf(Effects.num(cfg.get("tick"), {}, 0.25), 0.05)
+	var iv: float = maxf(Effects.num(cfg.get("tick"), {}, 0.25), 0.05)
 	_aura_t += iv
 	var o: Champion = owner_unit
 	var center: Vector2 = mounted_on.global_position if mounted_on != null else global_position
-	var slow := Effects.num(cfg.get("slow"), {}, 0.2)
+	var slow: float = Effects.num(cfg.get("slow"), {}, 0.2)
 	var now: float = world.time
-	var base := _ctx()
+	var base: Dictionary = _ctx()
 	for u in world.query(center, aura_radius, team, "all", false):
 		if u == self or u == o or u.dead:
 			continue
@@ -218,28 +218,28 @@ func _aura(delta: float) -> void:
 			continue
 		if u is Scarab and u.owner_unit == o:
 			continue   # never Ava's own scarabs
-		var ctx := base.duplicate()
+		var ctx: Dictionary = base.duplicate()
 		ctx.target = u
-		var first := now - float(_proc_t.get(u.net_id, -10.0)) >= 1.0
+		var first: bool = now - float(_proc_t.get(u.net_id, -10.0)) >= 1.0
 		if first:
 			_proc_t[u.net_id] = now
 		var hit := {"vfx": "none", "col": color, "dir": 0.0, "ability": "q", "dot": true, "aoe": true, "proc": not first}
 		var dealt := 0.0
-		var md := Effects.num(cfg.get("magic_dps"), ctx, 0.0) * iv
+		var md: float = Effects.num(cfg.get("magic_dps"), ctx, 0.0) * iv
 		if md > 0.0:
 			dealt += u.take_damage(md, o, "magic", hit)
-		var td := Effects.num(cfg.get("true_dps"), ctx, 0.0) * iv
+		var td: float = Effects.num(cfg.get("true_dps"), ctx, 0.0) * iv
 		if td > 0.0 and not u.dead:
-			var hit2 := hit.duplicate()
+			var hit2: Dictionary = hit.duplicate()
 			hit2.proc = true
 			dealt += u.take_damage(td, o, "true", hit2)
 		if dealt > 0.0 and u.team != team and u.flags & Unit.F_STEALTH:
 			# The aura reveals stealthed enemies it damages.
 			u.add_status({"type": "reveal", "time": iv + 0.3, "team": team}, o, "%d:jurgen_reveal" % o.net_id)
 		if dealt > 0.0 and u.team != team and not o.dead:
-			var drain := Effects.num(cfg.get("drain"), ctx, 0.0)
+			var drain: float = Effects.num(cfg.get("drain"), ctx, 0.0)
 			if not u.is_champion:
-				drain *= Effects.num(cfg.get("drain_non_champion"), ctx, 0.5)
+				drain *= Effects.num(cfg.get("drain_non_champion"), ctx, 1.0)
 			if drain > 0.0:
 				o.heal(dealt * drain, o, false)
 		if slow > 0.0 and not u.dead and not (u is Jurgen) and not AvaKit.rules(u).has("jurgen"):
@@ -255,6 +255,13 @@ func _wall_vision() -> void:
 			add_status({"type": "reveal", "time": 0.3, "team": c.team}, self, "jurgen_wall_%d" % c.team)
 
 
+## Ava's recall finished: he came along. Off her shoulder, he flies back onto it.
+func on_owner_recalled() -> void:
+	outside_t = 0.0
+	if mounted_on == null and is_instance_valid(owner_unit):
+		order_mount(owner_unit)
+
+
 func _on_death() -> void:
 	_dismount()
 	if is_instance_valid(owner_unit):
@@ -265,7 +272,7 @@ func _on_death() -> void:
 # ---------------------------------------------------------------- network ---
 
 func net_state() -> PackedFloat32Array:
-	var s := super.net_state()
+	var s: PackedFloat32Array = super.net_state()
 	s.append_array([outside_t, mounted_id, owner_id])
 	return s
 
@@ -291,8 +298,8 @@ func _shoulder_offset() -> Vector2:
 func _draw_ground() -> void:
 	if world == null or dead:
 		return
-	var off := _shoulder_offset()
-	var center := off - (SHOULDER if mounted_id != 0 else Vector2.ZERO)
+	var off: Vector2 = _shoulder_offset()
+	var center: Vector2 = off - (SHOULDER if mounted_id != 0 else Vector2.ZERO)
 	var pulse := 0.5 + 0.5 * sin(life * 3.0)
 	draw_circle(center, aura_radius, Color(color, 0.05 + 0.03 * pulse))
 	draw_arc(center, aura_radius, 0, TAU, 64, Color(color.lightened(0.2), 0.45), 2.0, true)
@@ -309,18 +316,18 @@ func _draw_ground() -> void:
 
 
 func _draw_body() -> void:
-	var off := _shoulder_offset()
-	var s := 0.6 if mounted_id != 0 else 1.0
-	var c := color.lerp(Color.WHITE, 0.6) if flash > 0.0 else color
+	var off: Vector2 = _shoulder_offset()
+	var s: float = 0.6 if mounted_id != 0 else 1.0
+	var c: Color = color.lerp(Color.WHITE, 0.6) if flash > 0.0 else color
 	if outside_t > 0.0:
 		c = c.lerp(Color(0.45, 0.5, 0.3), clampf(outside_t / 3.0, 0.0, 1.0))
-	var r := radius * s
-	var flap := sin(life * 14.0) * 0.35
-	var lift := Vector2(0, -6.0 * s) if mounted_id == 0 else Vector2.ZERO
-	var p := off + lift
+	var r: float = radius * s
+	var flap: float = sin(life * 14.0) * 0.35
+	var lift: Vector2 = Vector2(0, -6.0 * s) if mounted_id == 0 else Vector2.ZERO
+	var p: Vector2 = off + lift
 	for side in [-1.0, 1.0]:
-		var tip := p + Vector2(side * r * 1.9, -r * (0.5 + flap))
-		var mid := p + Vector2(side * r * 1.1, r * (0.35 - flap * 0.5))
+		var tip: Vector2 = p + Vector2(side * r * 1.9, -r * (0.5 + flap))
+		var mid: Vector2 = p + Vector2(side * r * 1.1, r * (0.35 - flap * 0.5))
 		draw_colored_polygon(PackedVector2Array([p + Vector2(side * r * 0.3, -r * 0.3), tip, mid, p + Vector2(side * r * 0.4, r * 0.3)]), c.darkened(0.35))
 	draw_circle(p, r * 0.55, c)
 	draw_colored_polygon(PackedVector2Array([p + Vector2(-r * 0.45, -r * 0.3), p + Vector2(-r * 0.3, -r * 0.85), p + Vector2(-r * 0.1, -r * 0.4)]), c)

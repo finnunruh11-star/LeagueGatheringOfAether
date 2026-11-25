@@ -378,7 +378,8 @@ func _render_details() -> void:
 
 func _ability_text(ab: Dictionary) -> String:
 	var text: String = ab.description if _expanded else ab.short_description
-	return (text if not text.is_empty() else ab.short_description).replace("[", "[lb]")
+	# {expression} placeholders show their rank-1 value with no items here (Effects.fill_text).
+	return Effects.fill_text(text if not text.is_empty() else ab.short_description, {"rank": 1}).replace("[", "[lb]")
 
 
 func _ability_entry(title: String, color: String, ab: Dictionary) -> String:

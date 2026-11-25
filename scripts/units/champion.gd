@@ -66,6 +66,7 @@ var bot_lane := 0
 var bot_plan: Array = []
 var bot_difficulty := "normal"  # brick / normal / scripting (see BotBrain)
 var brain: BotBrain = null     # host: the bot AI while is_bot
+var disabled_slots: Dictionary = {}   # ability slot -> true: can't be cast (set by a character kit, e.g. Ava's team vote)
 var cs := 0                    # minions and summons killed (host)
 var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
 var target_id := 0
@@ -101,6 +102,7 @@ func setup(d: Dictionary) -> void:
 		if Game.summoners.has(str(s)) and summoners.size() < 2:
 			summoners.append(str(s))
 	_rebuild_triggers()
+	Kits.install(self)
 
 
 func get_level() -> int:
@@ -194,10 +196,9 @@ func command(cmd: String, args: Array) -> void:
 			autobuy = args.size() > 0 and args[0] is bool and args[0]
 			_shop_t = 0.0
 			return
-		"ava_vote":
-			if args.size() > 1 and (args[0] is int or args[0] is float) and args[1] is bool:
-				AvaKit.set_vote(world.entities.get(int(args[0])), self, args[1])
-			return
+		_:
+			if Kits.run_command(self, cmd, args):   # commands a character kit added (e.g. Ava's team vote)
+				return
 	if dead:
 		return
 	match cmd:
@@ -250,7 +251,7 @@ func cast(slot: String, aim: Vector2, tid: int) -> bool:
 	var free: bool = is_recast and bool(ab.get("ignore_cooldown", false))
 	if ab == null or int(ranks.get(slot, 0)) <= 0 or dead or (cooldowns.get(slot, 0.0) > 0.0 and not free) or not can_cast() or casting != null:
 		return false
-	if AvaKit.slot_disabled(self, slot):
+	if disabled_slots.has(slot):
 		return false
 	var ctx := _make_ctx(ab, aim, tid)
 	if ctx.is_empty():
@@ -962,7 +963,8 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 			st[k] = float(st.get(k, 0.0)) + add
 			if item_res.has(k):
 				item_res[k] += add
-	AvaKit.item_stats(self, st, mult, item_res.armor, item_res.magic_resist)
+	if hooks.has("item_stats"):
+		hooks.item_stats.call(self, st, mult, item_res)
 
 
 # -------------------------------------------------------------- summoners ---
@@ -1233,7 +1235,8 @@ func _think(delta: float) -> void:
 	for s in SLOTS:
 		if cooldowns[s] > 0.0:
 			cooldowns[s] = maxf(cooldowns[s] - delta, 0.0)
-	AvaKit.tick(self, delta)
+	if hooks.has("tick"):
+		hooks.tick.call(self, delta)
 	_tick_summoners(delta)
 	if autobuy and not is_bot:
 		_autobuy(delta)
@@ -1272,6 +1275,11 @@ func _think(delta: float) -> void:
 			var from := global_position
 			teleport(world.map.spawn_point(team))
 			world.fx("blink", {"from": from, "to": global_position, "color": Color(0.5, 0.7, 1.0), "noline": true})
+			# Summons with "follow_recall" (Ava's Jürgen and scarabs) go back to the fountain too.
+			for u in world.units:
+				if u is Summon and not u.dead and u.owner_unit == self and u.follow_recall:
+					u.teleport(global_position + Vector2.from_angle(randf() * TAU) * 60.0)
+					u.on_owner_recalled()
 	if is_bot:
 		_bot().tick(delta)
 	if amove != null:
@@ -1301,18 +1309,6 @@ func _tick_items(delta: float) -> void:
 
 
 func _act(delta: float) -> void:
-	if casting != null and not casting.has("summoner") and recall_timer <= 0.0 and not has_status("stasis"):
-		# Abilities with "cast_move" (0.6 = 60% speed) let you walk while casting.
-		velocity = Vector2.ZERO
-		var cm := float(casting.ab.get("cast_move", 0.0))
-		if cm > 0.0 and can_move():
-			if move_dir != Vector2.ZERO:
-				velocity = move_dir * stats.move_speed * cm
-			elif move_goal != null:
-				if _move_toward(move_goal, delta, false):
-					move_goal = null
-				velocity *= cm
-		return
 	if casting != null or recall_timer > 0.0 or has_status("stasis"):
 		velocity = Vector2.ZERO
 		return
@@ -1658,7 +1654,8 @@ func _draw_overlay(n: Node2D) -> void:
 	super._draw_overlay(n)
 	if dead:
 		return
-	AvaKit.draw_overlay(self, n)
+	if hooks.has("draw"):
+		hooks.draw.call(self, n)
 	var top := bar_top()
 	var font := ThemeDB.fallback_font
 	var w := bar_width()

@@ -1,6 +1,6 @@
 class_name Tether
 extends Node2D
-## A link between two units (the "tether" effect, e.g. Ava's W). Host: runs the effect's
+## A link between two units (the "tether" effect, e.g. Ava's E drain stream). Host: runs the effect's
 ## `effects` every `interval` while the target stays within `range`, then `on_complete` (still in
 ## range when `duration` ends) or `on_break` (got out of range first). Both teams see it; it turns
 ## red and thin as the target nears the edge of the range.
@@ -23,6 +23,22 @@ var interval := 0.1
 var ticks := 0
 var total_ticks := 30
 var _tick_t := 0.0
+
+
+## The "tether" effect: links the caster to the target. Runs `effects` every `interval` while the
+## target stays within `range`; `on_complete` when `duration` runs out in range, `on_break` if it
+## gets out of range first. Untargetability doesn't break it; death of either side ends it.
+static func effect_run(e: Dictionary, c: Dictionary) -> void:
+	var w = Game.world
+	var from = c.get("caster")
+	var to = c.get("target")
+	if not (is_instance_valid(from) and from is Unit) or not (is_instance_valid(to) and to is Unit) or to == from or to.dead or from.dead:
+		return
+	if to.team != from.team and Effects._blocked(to, c):
+		return
+	var tt = w.spawn("tether", {"a": from.net_id, "b": to.net_id, "range": Effects.num(e.get("range"), c, float(c.get("range", 600.0))),
+		"duration": Effects.num(e.get("duration"), c, 3.0), "color": Effects._color(e, c)})
+	tt.init_server(e, Effects.sub(c), from, to)
 
 
 func setup(d: Dictionary) -> void:
@@ -96,13 +112,13 @@ func _draw() -> void:
 		return
 	var pa: Vector2 = a.global_position - global_position + Vector2(0, -20)
 	var pb: Vector2 = b.global_position - global_position + Vector2(0, -20)
-	var stretch := clampf(pa.distance_to(pb) / maxf(max_range, 1.0), 0.0, 1.0)
-	var danger := clampf((stretch - 0.6) / 0.4, 0.0, 1.0)
-	var col := color.lerp(Color(1.0, 0.25, 0.25), danger)
-	var pulse := 0.5 + 0.5 * sin(life * 12.0)
-	var width := lerpf(7.0, 2.0, danger) + pulse
+	var stretch: float = clampf(pa.distance_to(pb) / maxf(max_range, 1.0), 0.0, 1.0)
+	var danger: float = clampf((stretch - 0.6) / 0.4, 0.0, 1.0)
+	var col: Color = color.lerp(Color(1.0, 0.25, 0.25), danger)
+	var pulse: float = 0.5 + 0.5 * sin(life * 12.0)
+	var width: float = lerpf(7.0, 2.0, danger) + pulse
 	draw_line(pa, pb, Color(col, 0.25), width + 6.0, true)
 	draw_line(pa, pb, col, width, true)
 	# Progress toward the final hit: a bead travelling from Ava to the target.
-	var prog := clampf(life / duration, 0.0, 1.0)
+	var prog: float = clampf(life / duration, 0.0, 1.0)
 	draw_circle(pa.lerp(pb, prog), 5.0 + 2.0 * pulse, col.lightened(0.4))
