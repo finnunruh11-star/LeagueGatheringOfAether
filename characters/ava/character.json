@@ -83,7 +83,7 @@
     "attack_damage": 53,
     "ability_power": 0,
     "attack_speed": 0.51,
-    "attack_range": 390,
+    "attack_range": 317,
     "armor": 17,
     "magic_resist": 22,
     "move_speed": 350,
@@ -160,7 +160,7 @@
           "id": "ava_weapon",
           "duration": 4.5,
           "add": {
-            "attack_range": -270
+            "attack_range": -192
           },
           "attack": {
             "ranged": false,
@@ -275,7 +275,7 @@
           }
         ]
       },
-      "short_description": "Ava summons Jürgen, a bat whose aura slows nearby units and deals {[35, 37, 39, 41, 50][rank - 1] + [0.10, 0.12, 0.14, 0.16, 0.20][rank - 1] * ap} (AP) magic damage and {[5, 10, 15, 20, 25][rank - 1] + [0.0, 0.02, 0.04, 0.06, 0.10][rank - 1] * ap} (AP) true damage per second. Recast to send Jürgen somewhere else or onto Ava's shoulder."
+      "short_description": "Ava summons Jürgen, a bat whose aura slows nearby units and deals {[27, 29, 31, 33, 42][rank - 1] + [0.10, 0.12, 0.14, 0.16, 0.20][rank - 1] * ap} (AP) magic damage and {[5, 10, 15, 20, 25][rank - 1] + [0.0, 0.02, 0.04, 0.06, 0.10][rank - 1] * ap} (AP) true damage per second. Recast to send Jürgen somewhere else or onto Ava's shoulder."
     },
     "w": {
       "name": "Greatshield of XXX",
