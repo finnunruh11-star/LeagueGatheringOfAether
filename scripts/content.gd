@@ -68,6 +68,7 @@ const EFFECT_TYPES := [
 	"shield_break", "fire_event", "passive_cooldown", "reveal", "level_up", "xp", "bond_of_life",
 	"empower_point",
 	"tether", "taunt", "guard",
+	"busy", "camera", "animation",
 ]
 const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).
@@ -660,7 +661,7 @@ static func _sprite(spec, def: Dictionary, errors: PackedStringArray):
 	if frames.has_animation("default"):
 		frames.remove_animation("default")
 	var info := {"frames": frames, "clips": {}, "scale": 1.0, "offset": Vector2.ZERO, "faces_left": false, "dirs": 1,
-		"first_dir": 0.0, "blend": 0.0, "linear": false, "procedural": true, "shadow": true, "top": 0.0}
+		"first_dir": 0.0, "blend": 0.0, "linear": false, "procedural": true, "shadow": true, "top": 0.0, "sets": []}
 	if spec is String:
 		var tex := texture(def, spec)
 		if tex == null:
@@ -679,7 +680,22 @@ static func _sprite(spec, def: Dictionary, errors: PackedStringArray):
 	var anims = spec.get("animations", {"idle": {"row": 0, "frames": 1}})
 	if not (anims is Dictionary):
 		anims = {}
-	_sprite_anims(frames, info.clips, anims, spec, dirs, def, errors, "")
+	for anim_name in anims:
+		var list: Array = anims[anim_name] if anims[anim_name] is Array else [anims[anim_name]]
+		var built := []
+		for a in list:
+			if not (a is Dictionary):
+				continue
+			var key: String = anim_name if built.is_empty() else "%s#%d" % [anim_name, built.size()]
+			var clip = _sprite_clip(frames, key, a, spec, dirs, def, errors, anim_name.get_slice("@", 0) in LOOPING_ANIMS)
+			if clip != null:
+				built.append(clip)
+		if not built.is_empty():
+			info.clips[anim_name] = built
+			var set_name: String = anim_name.get_slice("@", 1) if anim_name.contains("@") else ""
+			if set_name != "" and not info.sets.has(set_name):
+				info.sets.append(set_name)
+	info.sets.sort()
 	if not info.clips.has("idle"):
 		errors.append(def.id + ": sprite needs at least an 'idle' animation")
 		return null
@@ -777,8 +793,17 @@ static func _clip_info(key: String, a: Dictionary, fw: int, fh: int, n: int, loo
 		"pingpong": bool(a.get("pingpong", false)),
 		"hit": mini(int(a.get("hit", -1)), n - 1), "land": mini(int(a.get("land", -1)), n),
 		"speed": maxf(float(a.get("speed", 0.0)), 0.0),
+		"afterimage": _afterimage_color(a.get("afterimage")),
 		"shift": Vector2(fw * 0.5, fh * 0.5) - anchor, "h": fh, "anchor_y": anchor.y,
 	}
+
+
+static func _afterimage_color(v) -> Color:
+	if v is String and Color.html_is_valid(v):
+		return Color(Color.html(v), 0.6)
+	if v == true:
+		return Color(0.78, 0.62, 1.0, 0.6)
+	return Color(0, 0, 0, 0)
 
 
 ## Returns a texture from a character's folder (cached). `quiet` skips nothing-found errors.
