@@ -133,6 +133,8 @@
       "cooldown": "[13, 11, 9, 7, 5][rank - 1] if counter('emp_q') > 0 else [14, 12, 10, 8, 6][rank - 1]",
       "targeting": "unit",
       "structures": true,
+      "cancels_attacks": true,
+      "cast_on_release": true,
       "range": "375.0 if counter('emp_q') > 0 else stat('attack_range')",
       "cast_time": 0,
       "effects": [

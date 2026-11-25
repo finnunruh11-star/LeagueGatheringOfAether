@@ -1249,12 +1249,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if pressed:
 			var ab = aim_ability(slot)
 			amove_armed = false
+			if _casts_on_release(slot) and not channeling(slot):
+				aim_slot = slot
+				return
 			if Game.prefs.cast_mode == "quick" or (ab != null and ab.targeting == "self") or channeling(slot):
 				aim_slot = ""
 				_cast(slot)
 				return
 			aim_slot = slot
-		elif aim_slot == slot and Game.prefs.cast_mode == "indicator":
+		elif aim_slot == slot and (Game.prefs.cast_mode == "indicator" or _casts_on_release(slot)):
 			_cast(slot)
 			aim_slot = ""
 		return
@@ -1285,6 +1288,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.toggle_shop()
 		"camera_lock":
 			cam_locked = not cam_locked
+
+
+func _casts_on_release(slot: String) -> bool:
+	var ab = aim_ability(slot)
+	return ab != null and bool(ab.get("cast_on_release", false)) and Game.prefs.cast_mode != "normal"
 
 
 ## Attack-move at the cursor: the host attacks the enemy in range closest to the cursor (or to

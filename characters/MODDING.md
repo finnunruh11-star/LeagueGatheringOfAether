@@ -89,6 +89,7 @@ All stats can be changed temporarily with the `buff` effect.
   "cast_time": 0,                    // windup in seconds before effects; 0 is instant
   "start_effects": [ ... ],          // optional: run when a cast_time starts (e.g. a warning marker)
   "cancels_attacks": false,          // true: can always be cast, even as a basic attack is about to land (that attack is lost)
+  "cast_on_release": false,          // true: holding the key shows the range, releasing casts (a tap casts at once), even in quick cast mode
   "effects": [ ... ]
 }
 ```

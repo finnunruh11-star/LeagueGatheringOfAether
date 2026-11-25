@@ -98,6 +98,8 @@ Hooks a kit may set, and where they are called:
 - The default branch forwards unknown kinds to `Kits.play_fx`.
 
 ### scripts/world/world.gd
+- Ability key input: abilities with `"cast_on_release": true` (G.'s Q) show their range while the
+  key is held and cast on release, unless the player chose "normal" cast mode (`_casts_on_release`).
 - `spawn("tether")` plus a `Kits.new_entity(kind)` fallback before "Unknown entity kind".
 - Kill handling: if a teammate dealt the killing blow (Ava's execution), the `ally_kill` hook
   runs, the `kill` fx carries `"x"` (the executor), and no gold goes to that teammate.
