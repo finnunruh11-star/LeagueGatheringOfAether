@@ -11,6 +11,7 @@ const SELL_RATIO := 0.7
 ## Events that item/passive effects can't set off again (no infinite proc chains) unless the
 ## trigger has "procs": true.
 const PROC_GUARDED := ["deal_damage", "deal_damage_pre", "heal_ally", "shield_ally", "buff_ally"]
+const JUNGLE_BUFFS := ["crest_of_insight", "crest_of_cinders", "hand_of_baron", "aspect_of_the_elder"]
 
 var peer := 0
 var def := {}
@@ -66,6 +67,7 @@ var bot_plan: Array = []
 var bot_difficulty := "normal"  # brick / normal / scripting (see BotBrain)
 var brain: BotBrain = null     # host: the bot AI while is_bot
 var cs := 0                    # minions and summons killed (host)
+var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
 var target_id := 0
 
 
@@ -87,7 +89,9 @@ func setup(d: Dictionary) -> void:
 	display_name = def.name
 	color = def.color
 	base_stats = def.stats.duplicate()
-	base_radius = Content.BASE_RADIUS
+	base_radius = def.get("gameplay_radius", Content.CHAMPION_GAMEPLAY_RADIUS)
+	base_pathing_radius = def.get("pathing_radius", Content.CHAMPION_PATH_RADIUS)
+	base_selection_radius = def.get("selection_radius", Content.CHAMPION_SELECTION_RADIUS)
 	attack_def = def.attack
 	sprite_info = def.sprite
 	global_position = d.pos
@@ -277,9 +281,12 @@ func cast(slot: String, aim: Vector2, tid: int) -> bool:
 		Effects.run(ab.start_effects, ctx)
 	if ct > 0.0:
 		casting = {"ab": ab, "ctx": ctx, "time": ct}
-		begin_windup(ANIM_CAST, ct, Vector2.ZERO if ab.targeting == "self" else ctx.dir)
+		var marker: Vector2 = ctx.dir * ctx.range if ab.targeting == "direction" else ctx.pos - global_position
+		begin_windup(ANIM_CAST, ct, Vector2.ZERO if ab.targeting == "self" else ctx.dir, marker)
+		start_action(ANIM_CAST, SLOTS.find(slot) + 1, ct)
 	else:
 		set_anim_lock(ANIM_CAST, 0.25)
+		start_action(ANIM_CAST, SLOTS.find(slot) + 1, 0.0)
 		_execute(ab, ctx)
 	return true
 
@@ -670,7 +677,7 @@ func on_damaged(_amount: float, src) -> void:
 
 func on_kill(victim) -> void:
 	var p: Vector2 = victim.global_position if is_instance_valid(victim) else global_position
-	if victim is Minion or (victim is Summon and not victim.is_ward):
+	if victim is Minion or victim is Monster or (victim is Summon and not victim.is_ward):
 		cs += 1
 	trigger("kill", victim, p)
 	if victim is Champion:
@@ -885,6 +892,8 @@ func _items_changed() -> void:
 
 
 func use_item(slot: int, aim: Vector2, tid: int) -> bool:
+	if attack_action_locked():
+		return false
 	var it = item_def(slot)
 	if it == null or it.active == null or has_status("stasis") or (dead and not it.active.get("while_dead", false)):
 		return false
@@ -986,7 +995,7 @@ func summoner_cooldown(i: int, ctx := {}) -> float:
 func can_use_summoner(ab: Dictionary) -> bool:
 	if dead:
 		return bool(ab.get("while_dead", false))
-	if has_status("stasis") or forced != null or casting != null:
+	if attack_action_locked() or has_status("stasis") or forced != null or casting != null:
 		return false
 	return not has_status("stun") or bool(ab.get("while_cc", false))
 
@@ -1020,6 +1029,7 @@ func use_summoner(i: int, aim: Vector2, tid: int) -> bool:
 		sum_cd[i] = cd
 		sum_cd_total[i] = maxf(cd, 0.01)
 	_cancel_recall()
+	cancel_attack_windup()
 	if ab.targeting != "self":
 		face(ctx.pos)
 	if ab.get("start_effects") is Array:
@@ -1028,6 +1038,7 @@ func use_summoner(i: int, aim: Vector2, tid: int) -> bool:
 	if ct > 0.0:
 		casting = {"ab": ab, "ctx": ctx, "time": ct, "summoner": i}
 		set_anim_lock(ANIM_CAST, ct)
+		start_action(ANIM_CAST, ACT_CHANNEL, ct)
 	else:
 		_run_summoner(ab, ctx)
 	return true
@@ -1305,7 +1316,7 @@ func _act(delta: float) -> void:
 	if casting != null or recall_timer > 0.0 or has_status("stasis"):
 		velocity = Vector2.ZERO
 		return
-	if move_dir != Vector2.ZERO and attack_target == null and taunted_by() == null:
+	if move_dir != Vector2.ZERO and attack_target == null and not attack_starting and not attack_action_locked() and taunted_by() == null:
 		velocity = Vector2.ZERO
 		if can_move():
 			velocity = move_dir * stats.move_speed
@@ -1320,6 +1331,19 @@ func perform_attack(t: Unit, elapsed_windup: float) -> void:
 	if move_dir != Vector2.ZERO:
 		attack_target = null
 		amove = null
+
+
+## An attack that will set off an "every N attacks" passive gets its own swing animation.
+func _attack_variant() -> int:
+	for r in trig_by_event.get("attack", []):
+		var tr: Dictionary = r.tr
+		if not tr.has("every") or trigger_cds.get(r.key, 0.0) > 0.0:
+			continue
+		var n := maxi(int(Effects.num(tr.every, {"caster": self, "rank": level}, 1.0)), 1)
+		if n > 1 and (int(trigger_counts.get(r.key, 0)) + 1) % n == 0:
+			_last_swing = world.time
+			return ACT_FINISHER
+	return super._attack_variant()
 
 
 ## Attack-move target: a visible enemy within attack range (+ `pad`), the one closest to `p` (or
@@ -1341,10 +1365,10 @@ func amove_pick(p: Vector2, pad: float) -> Unit:
 
 
 func start_recall() -> void:
-	if dead or recall_timer > 0.0 or casting != null:
+	if dead or recall_timer > 0.0 or casting != null or attack_action_locked():
 		return
 	cancel_attack_windup()
-	recall_timer = 8.0
+	recall_timer = 4.0 if not find_status("hand_of_baron").is_empty() else 8.0
 	move_goal = null
 	attack_target = null
 	amove = null
@@ -1432,6 +1456,8 @@ func respawn() -> void:
 	mana = stats.max_mana
 	flags = 0
 	world.fx("spawn", {"p": global_position, "c": team_color(), "r": radius * 2.0})
+	if world.jungle != null:
+		world.jungle.sync_team_buffs(self)
 	trigger("spawn", self)
 
 
@@ -1474,11 +1500,22 @@ func net_state() -> PackedFloat32Array:
 	for k in SLOTS:
 		s.append_array([recast_left[k], recast_charges[k]])
 	s.append_array([sum_cd[0], sum_cd[1], sum_cd_total[0], sum_cd_total[1], 1.0 if sum_recast[0] else 0.0, 1.0 if sum_recast[1] else 0.0])
+	s.append_array(jungle_buff_times())
 	s.append(empower_points)
 	for k in SLOTS:
 		s.append(1.0 if empowered[k] else 0.0)
 	s.append(passive_display)
 	return s
+
+
+## Seconds left on Crest of Insight, Crest of Cinders, Hand of Baron and Aspect of the Elder.
+func jungle_buff_times() -> PackedFloat32Array:
+	if puppet:
+		return jungle_times
+	var out := PackedFloat32Array()
+	for id in JUNGLE_BUFFS:
+		out.append(maxf(float(find_status(id).get("time", 0.0)), 0.0))
+	return out
 
 
 ## What an item slot shows: [count or stacks, cooldown, cooldown total]. Items without an
@@ -1561,6 +1598,9 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 		sum_cd_total = [s[o + 2], s[o + 3]]
 		sum_recast = [s[o + 4] > 0.5, s[o + 5] > 0.5]
 	o += 6
+	if o + JUNGLE_BUFFS.size() <= s.size():
+		jungle_times = s.slice(o, o + JUNGLE_BUFFS.size())
+	o += JUNGLE_BUFFS.size()
 	if o + 6 <= s.size():
 		empower_points = int(s[o])
 		for i in 4:

@@ -21,6 +21,18 @@ func _ready() -> void:
 	if Game.cmdline.get("selftest") == "windup":
 		_test_windup()
 		return
+	if Game.cmdline.get("selftest") == "abilitytips":
+		await _test_ability_tips()
+		return
+	if Game.cmdline.get("selftest") == "matchfixes":
+		await _test_match_fixes()
+		return
+	if Game.cmdline.get("selftest") == "league_units":
+		await _test_league_units()
+		return
+	if Game.cmdline.get("selftest") == "rift":
+		_test_rift()
+		return
 	for e in world.entities.values():
 		if e is Dummy:
 			world.despawn(e)
@@ -96,6 +108,127 @@ func _ready() -> void:
 	get_tree().quit()
 
 
+func _test_league_units() -> void:
+	var c := world.local_champion
+	if c == null or c.char_id != "prism_gauge" or world.map.size.x < 7000.0:
+		push_error("[league_units] requires --char=prism_gauge --map=bridge")
+		get_tree().quit(1)
+		return
+	var at := world.map.size * 0.5
+	c.teleport(at)
+	c.move_goal = at + Vector2(500, 0)
+	await get_tree().physics_frame
+	var start := c.global_position
+	for i in Engine.physics_ticks_per_second:
+		await get_tree().physics_frame
+	c.move_goal = null
+	var walked := c.global_position.distance_to(start)
+	var checks := {
+		"walked %.2f units in one second (expected 330)" % walked: absf(walked - 330.0) < 0.1,
+		"combat radius 65 and terrain/separation radius 35": is_equal_approx(c.radius, 65.0)
+			and is_equal_approx(c.pathing_radius(), 35.0) and is_equal_approx((c.collider.shape as CircleShape2D).radius, 35.0),
+	}
+	c.teleport(at)
+	checks["selection picks at 100 units but not at 101"] = (
+		world.pick_unit(at + Vector2(100, 0), c.team, false, 0.0) == c
+		and world.pick_unit(at + Vector2(101, 0), c.team, false, 0.0) != c)
+	var authored_speed: float = c.base_stats.move_speed
+	for speeds in [[0.0, 0.0], [200.0, 210.0], [220.0, 220.0], [415.0, 415.0], [450.0, 443.0], [490.0, 475.0], [520.0, 490.0]]:
+		c.base_stats.move_speed = speeds[0]
+		c.recompute_stats()
+		checks["raw speed %.0f becomes %.0f units/s" % speeds] = is_equal_approx(c.stats.move_speed, speeds[1])
+	c.base_stats.move_speed = authored_speed
+	c.recompute_stats()
+	c.max_ranks()
+	var dummy: Dummy = world.spawn("dummy", {"pos": at + Vector2(900, 0), "hp": 10000.0})
+	checks["basic attack reach is 550 between gameplay edges"] = is_equal_approx(c.attack_reach(dummy) - c.radius - dummy.radius, 550.0)
+	for probe in [["q", 1175.0, 70.0, 1200.0], ["w", 1150.0, 110.0, 2400.0]]:
+		var projectile_matches := false
+		if c.cast(probe[0], at + Vector2(4000, 0), 0):
+			for entity in world.entities.values():
+				if entity is Projectile and entity.ctx.get("src_slot") == probe[0]:
+					projectile_matches = entity.max_dist == probe[1] and entity.radius == probe[2] and entity.speed == probe[3]
+					world.despawn(entity)
+					break
+		checks["%s projectile geometry" % probe[0]] = projectile_matches and world.aim_ability(probe[0]).range == probe[1]
+	var before := dummy.total_taken
+	dummy.teleport(at + Vector2(1100, 310.0 + dummy.radius - 1.0))
+	var outside: Dummy = world.spawn("dummy", {"pos": at + Vector2(1100, -310.0 - dummy.radius - 1.0), "hp": 10000.0})
+	checks["E clamps its center to 1100 and hits at the 310-unit boundary"] = (
+		c.cast("e", at + Vector2(4000, 0), 0) and dummy.total_taken > before and outside.total_taken == 0.0)
+	before = dummy.total_taken
+	dummy.teleport(at + Vector2(3340, 100.0 + dummy.radius - 1.0))
+	outside.teleport(at + Vector2(3340.0 + 100.0 + outside.radius + 1.0, 0))
+	checks["R reaches 3340 with a 200-unit-wide beam"] = (
+		c.cast("r", at + Vector2(4000, 0), 0) and dummy.total_taken > before and outside.total_taken == 0.0)
+	var passed := true
+	for label in checks:
+		if checks[label]:
+			print("[league_units] OK: ", label)
+		else:
+			push_error("[league_units] " + label)
+			passed = false
+	await get_tree().create_timer(1.0).timeout
+	get_tree().quit(0 if passed else 1)
+
+
+## --auto=practice --map=arena --char=clorinde --selftest=abilitytips
+func _test_ability_tips() -> void:
+	var ch := world.local_champion
+	if ch == null or ch.char_id != "clorinde":
+		push_error("[abilitytips] requires --char=clorinde")
+		get_tree().quit(1)
+		return
+	var hud := world.hud
+	var hover := InputEventMouseMotion.new()
+	hover.position = hud.slot_boxes.q.get_global_rect().get_center()
+	get_viewport().push_input(hover, true)
+	await get_tree().create_timer(0.65).timeout
+	var short := hud._ability_tip_text.text
+	var short_size := hud._ability_tip.size
+	var ok := _tip_check(hud._ability_tip.visible and short.contains("Stun enemies in a cone, then shoot them.") and not short.contains("70% AD"), "HUD shows summary")
+	_tip_shift(true)
+	await get_tree().create_timer(0.1).timeout
+	var expanded := hud._ability_tip_text.text
+	ok = _tip_check(expanded.contains("70% AD") and expanded.contains("Cooldown: 13 s") and expanded.contains("Range: 380"), "HUD expands without moving the mouse") and ok
+	_tip_shift(false)
+	await get_tree().create_timer(0.1).timeout
+	ok = _tip_check(hud._ability_tip_text.text == short and hud._ability_tip.size.is_equal_approx(short_size), "HUD collapses on Shift release") and ok
+	ch.recast_left.e = 1.0
+	ok = _tip_check(hud._ability_tip_content(ch, "e", false).begins_with("E - Impale the Night"), "HUD shows the active recast") and ok
+	ch.recast_left.e = 0.0
+
+	var lobby := preload("res://scripts/ui/lobby.gd").new()
+	add_child(lobby)
+	lobby._show_details("clorinde")
+	ok = _tip_check(lobby.details.text.contains("Recast - Impale the Night") and not lobby.details.text.contains("0/3/6/12/20"), "champion select shows summaries including recasts") and ok
+	_tip_shift(true)
+	await get_tree().create_timer(0.1).timeout
+	ok = _tip_check(lobby.details.text.contains("0/3/6/12/20") and lobby.details.text.contains("13/12/11/10/9"), "champion select shows scaling and per-rank cooldown on Shift") and ok
+	_tip_shift(false)
+	await get_tree().create_timer(0.1).timeout
+	ok = _tip_check(not lobby.details.text.contains("0/3/6/12/20"), "champion select collapses on Shift release") and ok
+	get_tree().quit(0 if ok else 1)
+
+
+func _tip_shift(pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = KEY_SHIFT
+	event.physical_keycode = KEY_SHIFT
+	event.shift_pressed = pressed
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _tip_check(condition: bool, label: String) -> bool:
+	if condition:
+		print("[abilitytips] OK: ", label)
+	else:
+		push_error("[abilitytips] " + label)
+	return condition
+
+
 func _test_balance() -> void:
 	if not world.map.rift_waves:
 		_check(false, "balance test requires --map=two_lanes")
@@ -169,6 +302,99 @@ func _check(condition: bool, label: String) -> bool:
 	return condition
 
 
+func _test_match_fixes() -> void:
+	var player := world.local_champion
+	var center := world.map.size * 0.5
+	var shop := world.hud.shop
+	player.gold = 500.0
+	shop.toggle()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	shop._build.set_ids(["boots"])
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_RIGHT
+	click.pressed = true
+	click.position = shop._build.get_global_transform_with_canvas() * shop._build.cells[0].r.get_center()
+	click.global_position = click.position
+	get_viewport().push_input(click, true)
+	var purchased = player.item_def(0)
+	var ok := _check(purchased != null and purchased.id == "boots" and is_equal_approx(player.gold, 200.0),
+		"right-clicking the build row buys boots exactly once")
+	click.pressed = false
+	get_viewport().push_input(click, true)
+	shop.toggle()
+	world.hud.show_scores(true)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var scores := world.hud.scores
+	var motion := InputEventMouseMotion.new()
+	motion.position = scores.get_global_transform_with_canvas() * Vector2(486, 72)
+	motion.global_position = motion.position
+	get_viewport().push_input(motion, true)
+	var item_id := scores._get_tooltip(Vector2(486, 72))
+	ok = _check(get_viewport().gui_get_hovered_control() == scores and item_id == "boots"
+		and scores._get_tooltip(Vector2(522, 72)) == "", "scoreboard receives hover and only occupied slots show items") and ok
+	world.hud.show_scores(false)
+
+	for u in world.units.duplicate():
+		if u is Dummy:
+			world.despawn(u)
+	player.teleport(center + Vector2(300, 0))
+	var minion: Minion = world.spawn("minion", {"team": 1 - player.team, "pos": center})
+	minion._think(1.0)
+	ok = _check(minion.attack_target == player, "nearby enemy draws minion aggro") and ok
+	minion.teleport(center + Vector2(460, 0))
+	player.teleport(center + Vector2(560, 0))
+	minion._think(1.0)
+	minion._think(1.0)
+	ok = _check(minion.attack_target == null and minion.move_goal == center,
+		"minion returns to its chase origin even if the champion remains in reach") and ok
+
+	var xp_before := player.xp
+	minion.die(player)
+	ok = _check(is_equal_approx(player.xp - xp_before, 57.04), "solo melee minion awards 57.04 XP") and ok
+	var ally: Champion = world.spawn("champion", {"peer": 999, "team": player.team, "character": player.char_id,
+		"name": "Ally", "pos": player.global_position})
+	xp_before = player.xp
+	var shared: Minion = world.spawn("minion", {"team": 1 - player.team, "pos": center})
+	shared.die(player)
+	ok = _check(is_equal_approx(player.xp - xp_before, 34.224) and is_equal_approx(ally.xp, 34.224),
+		"nearby allies split the reduced minion XP pool") and ok
+	world.despawn(ally)
+	world.champions.erase(999)
+	player.xp = 0.0
+	for i in 7:
+		var lane_minion: Minion = world.spawn("minion", {"team": 1 - player.team, "pos": center,
+			"type": "ranged" if i in [3, 4, 5] else "melee"})
+		lane_minion.die(player)
+		if i == 5:
+			ok = _check(player.level == 1, "one solo wave does not grant level 2") and ok
+	ok = _check(player.level == 2, "one solo wave plus one melee minion grants level 2") and ok
+	world.camera.global_position = player.global_position
+	world.camera.reset_smoothing()
+	world.camera.force_update_scroll()
+	var inspect_motion := InputEventMouseMotion.new()
+	inspect_motion.position = world.get_canvas_transform() * player.global_position
+	get_viewport().push_input(inspect_motion, true)
+	var inspect_click := InputEventMouseButton.new()
+	inspect_click.button_index = MOUSE_BUTTON_LEFT
+	inspect_click.pressed = true
+	inspect_click.position = inspect_motion.position
+	get_viewport().push_input(inspect_click, true)
+	ok = _check(world.hud.inspected_unit == player, "left-click selects a champion for inspection") and ok
+	world.hud._update_inspection()
+	ok = _check(world.hud.inspect_label.text.contains("Radius %.0f" % player.radius), "inspection shows the champion gameplay radius") and ok
+	var tower: Tower = world.spawn("tower", {"team": player.team, "pos": center - Vector2(300, 0)})
+	var lane_unit: Minion = world.spawn("minion", {"team": player.team, "pos": center - Vector2(150, 0)})
+	ok = _check(world.inspect_at(tower.global_position) == tower and world.inspect_at(lane_unit.global_position) == lane_unit,
+		"inspection can select structures and lane minions") and ok
+	ok = _check(world.inspect_at(center - Vector2(600, 0)) == null and world.hud.inspected_unit == null,
+		"clicking empty ground clears inspection") and ok
+	print("[matchfixes] ", "passed" if ok else "failed")
+	await get_tree().create_timer(1.0, true, false, true).timeout
+	get_tree().quit(0 if ok else 1)
+
+
 func _test_windup() -> void:
 	var at := world.map.size * 0.5
 	var target: Dummy = world.spawn("dummy", {"pos": at + Vector2(70.0, 0.0)})
@@ -188,6 +414,18 @@ func _test_windup() -> void:
 	for i in 12:
 		minion._act(tick)
 	ok = _check(is_equal_approx(target.total_taken, minion.stats.attack_damage), "staying in reach lets exactly one attack release") and ok
+	ok = _check(minion.recovery_lock > 0.0 and minion.velocity == Vector2.ZERO, "attack release starts locked recovery") and ok
+	minion.recovery_lock = 0.0
+	minion.attack_cd = 0.0
+	for i in 13:
+		minion._act(tick)
+	ok = _check(minion.attack_committed(), "the second part of startup commits the attack") and ok
+	minion.cancel_attack_windup()
+	target.global_position = at + Vector2(minion.attack_reach(target) + 100.0, 0.0)
+	for i in 12:
+		minion._act(tick)
+	ok = _check(minion.recovery_lock > 0.0 and is_equal_approx(target.total_taken, minion.stats.attack_damage),
+		"committed attack plays through recovery but misses an out-of-range target") and ok
 	var ember := world.local_champion
 	if not _check(ember != null and ember.char_id == "ember", "windup test requires --char=ember"):
 		get_tree().quit(1)
@@ -196,10 +434,10 @@ func _test_windup() -> void:
 	var before := world.entities.size()
 	ok = _check(ember.cast("q", ember.global_position + Vector2.RIGHT * 400.0, 0)
 		and ember.windup_left > 0.2 and world.entities.size() == before, "fireball cues before spawning its projectile") and ok
-	for i in 8:
+	for i in 12:
 		ember._think(tick)
 	ok = _check(world.entities.size() == before, "fireball is not released early") and ok
-	for i in 8:
+	for i in 13:
 		ember._think(tick)
 	var fireball: Projectile
 	for e in world.entities.values():
@@ -215,10 +453,212 @@ func _test_windup() -> void:
 	var walk_start := at - Vector2(800, 0)
 	ember.teleport(walk_start)
 	ember.move_goal = walk_start + Vector2(500, 0)
-	for i in 61:
+	await get_tree().physics_frame
+	walk_start = ember.global_position
+	for i in Engine.physics_ticks_per_second:
 		await get_tree().physics_frame
 	var distance := ember.global_position.distance_to(walk_start)
-	ok = _check(absf(distance - 247.5) <= 2.0, "Ember walks about 248 world units in one second (got %.1f)" % distance) and ok
+	ok = _check(absf(distance - 330.0) <= 0.1, "Ember walks 330 world units in one second (got %.1f)" % distance) and ok
 	print("[windup] ", "passed" if ok else "failed")
 	await get_tree().create_timer(1.0, true, false, true).timeout
 	get_tree().quit(0 if ok else 1)
+
+
+## Aether Rift: layout invariants, brush vision and the jungle (aggro, leash, rewards, objectives).
+##   godot --headless --path . -- --auto=practice --map=rift --char=ember --selftest=rift
+func _test_rift() -> void:
+	var m := world.map
+	var jg := world.jungle
+	var blue := world.local_champion
+	if not _check(jg != null and m.mirror_mode == "rotate" and blue != null, "rift test requires --map=rift"):
+		get_tree().quit(1)
+		return
+	var ok := true
+	var per_team := [0, 0]
+	var on_lane := true
+	for s in world.structures:
+		per_team[s.team] += 1
+		if s.lane >= 0:
+			on_lane = on_lane and m.nearest_lane(s.global_position) == s.lane
+	ok = _check(per_team == [15, 15], "each team has a Nexus, two Nexus turrets, three inhibitors and nine lane turrets") and ok
+	ok = _check(m.lane_count() == 3 and on_lane, "three lanes, and every mirrored turret/inhibitor guards the lane it stands on") and ok
+	ok = _check(m.spawn_point(1).is_equal_approx(m.size - m.spawn_point(0)), "the red base is the blue base rotated 180 degrees") and ok
+	for i in m.lane_count():
+		var l: PackedVector2Array = m.lanes[i]
+		ok = _check(_reachable(l[0], l[l.size() - 1]), "%s lane connects both bases" % m.lane_name(i)) and ok
+	for c in m.camps:
+		ok = _check(not m.is_wall(c.pos) and _reachable(m.spawn_point(0), c.pos), "%s camp (side %d) is reachable" % [c.kind, c.side]) and ok
+
+	# ---- brush
+	var red: Champion = world.spawn("champion", {"peer": 4242, "team": 1, "character": blue.char_id, "name": "Red", "pos": m.size * 0.5})
+	var b: PackedVector2Array = m.brushes[0]
+	var spot := Vector2.ZERO
+	for p in b:
+		spot += p
+	spot /= b.size()
+	var outside := Vector2.INF
+	for k in 16:
+		var q := spot + Vector2.from_angle(TAU * k / 16.0) * 450.0
+		if m.brush_at(q) == 0 and not m.is_wall(q) and m.sight_clear(q, spot):
+			outside = q
+			break
+	ok = _check(m.brush_at(spot) > 0 and outside != Vector2.INF, "brush has an inside and a clear outside") and ok
+	red.teleport(spot)
+	blue.teleport(outside)
+	_vision()
+	ok = _check(not world.can_see(red, 0) and world.can_see(blue, 1), "a champion in brush is hidden from enemies outside, and still sees out") and ok
+	var ward: Summon = world.spawn("summon", {"team": 0, "pos": spot + Vector2(0, 20), "ward": true, "stationary": true, "stats": {"vision": 900.0}})
+	_vision()
+	ok = _check(world.can_see(red, 0), "a ward inside the brush reveals it") and ok
+	world.despawn(ward)
+	blue.teleport(spot + Vector2(0, -20))
+	_vision()
+	ok = _check(world.can_see(red, 0), "standing in the same brush reveals who is inside") and ok
+	blue.teleport(outside)
+	blue.take_damage(20.0, red, "physical", {"attack": true})
+	red.flags = red._compute_flags()
+	_vision()
+	ok = _check(world.can_see(red, 0), "damaging a champion from brush reveals the attacker") and ok
+	red._update_statuses(World.BRUSH_REVEAL + 0.1)
+	red.flags = red._compute_flags()
+	_vision()
+	ok = _check(not world.can_see(red, 0), "the brush reveal wears off") and ok
+	world.fog.dark = false
+	red.teleport(m.spawn_point(1))
+	red.add_status({"type": "stealth", "time": 5.0}, red, "test_stealth")
+	red.flags = red._compute_flags()
+	_vision()
+	ok = _check(not world.can_see(red, 0), "with fog of war off, stealth still hides champions outside brush") and ok
+	red.statuses.clear()
+	red.flags = red._compute_flags()
+	_vision()
+	ok = _check(world.can_see(red, 0), "with fog of war off, champions outside brush are visible") and ok
+	world.fog.dark = true
+	red.teleport(m.spawn_point(1))
+
+	# ---- jungle camps
+	world.time = 90.0
+	jg.tick(0.01)
+	var bc := _camp("blue", 0)
+	var sentinel: Monster = bc.alive[0] if not bc.alive.is_empty() else null
+	ok = _check(sentinel != null and sentinel.kind_id == "blue_sentinel", "Blue Sentinel spawns at 1:30") and ok
+	if sentinel == null:
+		get_tree().quit(1)
+		return
+	blue.teleport(sentinel.home + Vector2(0, 250))
+	sentinel.take_damage(50.0, blue, "physical", {"attack": true})
+	ok = _check(sentinel.attack_target == blue, "a monster fights back when hit") and ok
+	blue.teleport(m.nearest_open(sentinel.home + Vector2(0, 2600)))
+	sentinel._think(0.3)
+	ok = _check(sentinel.resetting, "leaving the leash range makes the monster reset") and ok
+	sentinel.global_position = sentinel.home
+	sentinel._think(0.1)
+	ok = _check(not sentinel.resetting and is_equal_approx(sentinel.hp, sentinel.stats.max_hp), "a reset monster is back at full health") and ok
+	var wc := _camp("wolves", 0)
+	blue.teleport(wc.pos + Vector2(0, 250))
+	wc.alive[0].take_damage(10.0, blue, "physical", {"attack": true})
+	ok = _check(wc.alive.size() == 3 and wc.alive.all(func(w): return w.attack_target == blue), "hitting one wolf aggroes the whole camp") and ok
+	blue.teleport(sentinel.home + Vector2(0, 250))
+	var gold := blue.gold
+	var xp := blue.xp + blue.level * 10000.0
+	sentinel.take_damage(1.0e6, blue, "true")
+	ok = _check(not blue.find_status("crest_of_insight").is_empty(), "killing Blue Sentinel grants Crest of Insight") and ok
+	ok = _check(blue.gold - gold >= 89.9 and blue.xp + blue.level * 10000.0 > xp, "monsters give gold and experience to their killer") and ok
+	ok = _check(is_equal_approx(float(bc.next), world.time + 300.0), "Blue Sentinel respawns after five minutes") and ok
+	var bram: Monster = _camp("red", 0).alive[0]
+	blue.summoners = ["flash", "smite"]
+	blue.sum_cd = [0.0, 0.0]
+	blue.teleport(bram.global_position + Vector2(0, 300))
+	_vision()
+	var before := bram.hp
+	ok = _check(blue.use_summoner(1, bram.global_position, bram.net_id) and before - bram.hp >= 599.0, "Smite deals 600 true damage to a monster") and ok
+	bram.take_damage(1.0e6, blue, "true")
+	ok = _check(not blue.find_status("crest_of_cinders").is_empty(), "killing Red Brambleback grants Crest of Cinders") and ok
+	var wolf: Monster = wc.alive[1]
+	blue.teleport(m.spawn_point(0))
+	var minion: Minion = world.spawn("minion", {"team": 1, "lane": 0, "type": "melee", "pos": wolf.global_position + Vector2(60, 0)})
+	ok = _check(minion._find_target() == null, "minions ignore jungle monsters") and ok
+	world.despawn(minion)
+	red.teleport(blue.global_position + Vector2(120, 0))
+	jg.give_buff(red, "blue")
+	blue.find_status("crest_of_insight").time = 5.0
+	blue.take_damage(1.0e6, red, "true")
+	ok = _check(blue.dead and not red.find_status("crest_of_insight").is_empty() and not red.find_status("crest_of_cinders").is_empty(),
+		"killing a buff holder takes over their buffs") and ok
+	ok = _check(float(red.find_status("crest_of_insight").time) > 100.0, "taking over a shorter buff keeps your own longer one") and ok
+	blue.respawn()
+	red.teleport(m.spawn_point(1))
+
+	# ---- Rift Scuttler, Drakes, Elder, Baron
+	world.time = 210.0
+	jg.tick(0.01)
+	var crab: Monster = _camp("scuttle", 0).alive[0]
+	blue.teleport(crab.global_position + Vector2(0, 150))
+	crab.take_damage(1.0e6, blue, "true")
+	var shrine: Summon = null
+	for e in world.entities.values():
+		if e is Summon and e.display_name == "Speed Shrine" and e.team == 0:
+			shrine = e
+	shrine.flags = shrine._compute_flags() if shrine != null else 0
+	ok = _check(shrine != null and not shrine.targetable(), "killing the Rift Scuttler leaves an untargetable vision shrine") and ok
+	world.time = 300.0
+	jg.tick(0.01)
+	var ally: Champion = world.spawn("champion", {"peer": 4243, "team": 0, "character": blue.char_id, "name": "Ally", "pos": m.spawn_point(0)})
+	ally.take_damage(1.0e6, red, "true")
+	var dc := _camp("dragon", -1)
+	var taken := []
+	for k in 4:
+		var d: Monster = dc.alive[0]
+		taken.append(d.element)
+		blue.teleport(m.nearest_open(d.global_position + Vector2(0, 300)))
+		d.take_damage(1.0e6, blue, "true")
+		world.time = float(dc.next)
+		jg.tick(0.01)
+	ok = _check(jg.drakes[0] == taken and jg.soul[0] == taken[3], "four drakes grant the team their Dragon Soul (%s)" % str(taken)) and ok
+	ok = _check(int(blue.find_status("drake_" + str(taken[0])).get("stacks", 0)) == taken.count(taken[0]), "drake bonuses stack per element") and ok
+	ally.respawn()
+	ok = _check(ally.find_status("drake_" + str(taken[0])).get("stacks", 0) == taken.count(taken[0]) and not ally.find_status("dragon_soul").is_empty(),
+		"a teammate who was dead during the drakes gets the stacks and Soul on respawn") and ok
+	var elder: Monster = dc.alive[0]
+	ok = _check(elder.kind_id == "elder_dragon", "the Elder Dragon replaces drakes once a soul is claimed") and ok
+	blue.teleport(m.nearest_open(elder.global_position + Vector2(0, 300)))
+	elder.take_damage(1.0e6, blue, "true")
+	red.teleport(blue.global_position + Vector2(150, 0))
+	red.hp = red.stats.max_hp * 0.15
+	red.take_damage(5.0, blue, "physical", {"attack": true})
+	ok = _check(red.dead, "Aspect of the Elder executes champions below 20% health") and ok
+	red.respawn()
+	world.time = 1200.0
+	jg.tick(0.01)
+	var baron: Monster = _camp("baron", -1).alive[0]
+	ok = _check(baron.kind_id == "baron", "Baron Nashor spawns at 20:00") and ok
+	blue.teleport(m.nearest_open(baron.global_position + Vector2(0, 400)))
+	baron.take_damage(1.0e6, blue, "true")
+	ok = _check(not blue.find_status("hand_of_baron").is_empty(), "killing Baron grants Hand of Baron") and ok
+	blue.start_recall()
+	ok = _check(is_equal_approx(blue.recall_timer, 4.0), "Hand of Baron empowers recall (4s)") and ok
+	blue._cancel_recall()
+	var mn: Minion = world.spawn("minion", {"team": 0, "lane": 1, "type": "melee", "pos": blue.global_position + Vector2(80, 0)})
+	jg._auras()
+	ok = _check(mn.statuses.any(func(s): return s.key == "baron_aura"), "Hand of Baron empowers nearby minions") and ok
+	print("[rift] ", "passed" if ok else "failed")
+	await get_tree().create_timer(1.0, true, false, true).timeout
+	get_tree().quit(0 if ok else 1)
+
+
+func _camp(kind: String, side: int) -> Dictionary:
+	for c in world.jungle.camps:
+		if c.kind == kind and (side < 0 or int(c.side) == side):
+			return c
+	return {}
+
+
+func _reachable(a: Vector2, b: Vector2) -> bool:
+	var m := world.map
+	return not m.astar.get_id_path(m._nearest_open_cell(m.cell_of(a)), m._nearest_open_cell(m.cell_of(b))).is_empty()
+
+
+func _vision() -> void:
+	for t in 2:
+		world.fog._collect(t)
+		world.fog._compute(t)

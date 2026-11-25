@@ -22,11 +22,11 @@
   "attack": {"ranged": false, "projectile_color": "#e0303a"},
   "passive": {
     "name": "Learning by Doing",
-    "description": "G. gains 1 stack for each enemy unit he kills (champions and towers give 3). Each stack permanently grants +0.5 AD, +2 max HP and +0.1 move speed. At 50, 100, 150 and 200 stacks he gets an empower point: press Alt+Q/W/E/R (or the UP button) to empower that ability for the rest of the game. The number on this icon is his stack count.",
+    "description": "G. gains 1 stack for each enemy unit he kills (champions, towers, large creeps and epic monsters give 3). Each stack permanently grants +0.5 AD, +2 max HP and +0.1 move speed. At 50, 100, 150 and 200 stacks he gets an empower point: press Alt+Q/W/E/R (or the UP button) to empower that ability for the rest of the game. The number on this icon is his stack count.",
     "display": "counter('learning')",
     "triggers": [
       {"on": "kill", "if": "not t_ward", "effects": [
-        {"type": "counter", "id": "learning", "add": "3 if t_champion or t_structure else 1"},
+        {"type": "counter", "id": "learning", "add": "3 if t_champion or t_structure or t_large_monster or t_epic else 1"},
         {"type": "buff", "target": "self", "id": "learning_by_doing", "duration": 1000000, "persist": true, "hidden": true,
           "add": {"attack_damage": "0.5 * counter('learning')", "max_hp": "2 * counter('learning')", "move_speed": "0.1 * counter('learning')"}},
         {"type": "empower_point", "if": "floor(counter('learning') / 50.0) > counter('lbd_milestones') and counter('lbd_milestones') < 4"},
