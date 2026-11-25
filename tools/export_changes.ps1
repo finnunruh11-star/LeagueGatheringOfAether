@@ -17,7 +17,10 @@ Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage, $out | Out-Null
 
 git bundle create (Join-Path $stage 'changes.bundle') "$baseSha..HEAD" 2>$null
-git diff --binary $baseSha HEAD --output=(Join-Path $stage 'changes.patch')
+if ($LASTEXITCODE -ne 0) { throw 'git bundle failed' }
+$patch = Join-Path $stage 'changes.patch'
+git diff --binary $baseSha HEAD "--output=$patch"
+if ($LASTEXITCODE -ne 0) { throw 'git diff failed' }
 
 # Plain copies of every added/changed file, taken from HEAD (not the working tree).
 $changed = git diff --name-only --diff-filter=ACMR $baseSha HEAD
