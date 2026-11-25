@@ -811,6 +811,9 @@ func add_status(s: Dictionary, source = null, key := "") -> void:
 		if is_instance_valid(source) and source.team != team:
 			trigger("blocked", source, null, {"cc": s.type})
 		return
+	# Unstoppable (e.g. G.'s R): enemy stuns, roots, silences and taunts don't land (slows still do).
+	if s.type in CC_TYPES and s.type != "slow" and has_status("unstoppable") and is_instance_valid(source) and source.team != team:
+		return
 	s["source"] = source if is_instance_valid(source) else null
 	s["key"] = key
 	stats_dirty = true
@@ -1012,7 +1015,7 @@ func _compute_flags() -> int:
 # -------------------------------------------------------- forced movement ---
 
 func knockback(vec: Vector2, dur: float) -> void:
-	if dead or puppet or is_structure:
+	if dead or puppet or is_structure or has_status("unstoppable"):
 		return
 	forced = {"vel": vec / dur, "time": dur, "dash": false}
 	path = PackedVector2Array()
@@ -1040,7 +1043,10 @@ func _forced_process(delta: float) -> void:
 	f.time -= delta
 	if f.dash and f.e.has("on_hit"):
 		var e: Dictionary = f.e
-		for u in world.query(global_position, radius + 10.0, team, str(e.get("affects", "enemies")), false):
+		var hr: float = radius + 10.0
+		if e.has("hit_radius"):
+			hr = Effects.num(e.hit_radius, f.ctx, hr)
+		for u in world.query(global_position, hr, team, str(e.get("affects", "enemies")), false):
 			if u == self or f.hit.has(u.net_id):
 				continue
 			f.hit[u.net_id] = true

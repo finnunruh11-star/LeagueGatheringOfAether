@@ -48,6 +48,7 @@ var help_label: Label
 var ui_root: Control
 var settings_menu: SettingsMenu = null
 var plus_buttons := {}
+var offer_buttons := {}       # slot -> Button for Champion.slot_offers (character kits, e.g. G.'s "UP")
 var shop: Shop
 var notice_label: Label
 var _notice_t := 9.0
@@ -173,6 +174,19 @@ func _ready() -> void:
 			b.visible = false
 			bar.add_child(b)
 			plus_buttons[key] = b
+			# A character kit's offer for this slot (Champion.slot_offers, e.g. G.'s "UP" to empower).
+			var ob := Button.new()
+			ob.text = "UP"
+			ob.add_theme_font_size_override("font_size", 14)
+			ob.add_theme_color_override("font_color", Color(1, 0.85, 0.35))
+			ob.position = Vector2(SLOT_X + i * 70 + 8, -58)
+			ob.size = Vector2(48, 26)
+			ob.focus_mode = Control.FOCUS_NONE
+			ob.tooltip_text = "Alt+%s" % Controls.label("ability_" + key)
+			ob.pressed.connect(func(): world.send_command("slot_offer", [key]))
+			ob.visible = false
+			bar.add_child(ob)
+			offer_buttons[key] = ob
 	_ability_tip = PanelContainer.new()
 	_ability_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ability_tip.z_index = 1
@@ -509,6 +523,11 @@ func _update_rank_ui(ch: Champion) -> void:
 		b.text = "UP" if emp else "+"
 		b.add_theme_font_size_override("font_size", 12 if emp else 18)
 		b.tooltip_text = ("Empower (Alt+%s)" if emp else "Level up (Ctrl+%s)") % Controls.label("ability_" + slot)
+	for slot in offer_buttons:
+		var ob: Button = offer_buttons[slot]
+		ob.visible = ch.slot_offers.has(slot)
+		if ob.visible:
+			ob.text = str(ch.slot_offers[slot])
 	var key := "%s|%s|%d|%s|%d" % [str(ch.ranks), str(ch.level), int(ch.stats.ability_haste), str(ch.empowered), ch.empower_points]
 	if key != _tooltip_key:
 		_tooltip_key = key
@@ -623,6 +642,13 @@ static func _ability_description(ab: Dictionary, expanded: bool, ctx := {}) -> S
 
 
 static func _append_ability_tip(lines: PackedStringArray, ch: Champion, ab: Dictionary, rank: int, expanded: bool) -> void:
+	if not expanded and rank > 0:
+		# Summary view: the current cooldown and cost as single numbers (like League's header).
+		var head := "Cooldown: %s s" % String.num(ch.ability_cooldown(ab), 1).trim_suffix(".0")
+		var c0 := ch.ability_cost(ab)
+		if c0 > 0.0:
+			head += "  |  Cost: %s %s" % [String.num(c0, 1).trim_suffix(".0"), ab.cost_type]
+		lines.append(head)
 	if expanded:
 		var ctx := {"caster": ch, "rank": maxi(rank, 1)}
 		var cost := ch.ability_cost(ab)
@@ -957,6 +983,15 @@ func _draw_slot(c: Control, slot: String) -> void:
 		var txt := str(int(ch.passive_display))
 		c.draw_string_outline(font, Vector2(0, c.size.y - 4), txt, HORIZONTAL_ALIGNMENT_RIGHT, c.size.x - 4, 14, 3, Color.BLACK)
 		c.draw_string(font, Vector2(0, c.size.y - 4), txt, HORIZONTAL_ALIGNMENT_RIGHT, c.size.x - 4, 14, EMPOWER_COLOR.lightened(0.4))
+	if ch.slot_marks.has(slot):
+		# Marked by a character kit (e.g. G.'s empowered abilities): a pulsing inner border.
+		var mc: Color = ch.slot_marks[slot]
+		mc.a = 0.65 + 0.35 * sin(Time.get_ticks_msec() / 260.0)
+		c.draw_rect(r.grow(-4), mc, false, 3.0)
+	if ch.slot_badges.has(slot):
+		var badge := str(ch.slot_badges[slot])
+		c.draw_string_outline(font, Vector2(0, c.size.y - 5), badge, HORIZONTAL_ALIGNMENT_RIGHT, c.size.x - 4, 14, 4, Color.BLACK)
+		c.draw_string(font, Vector2(0, c.size.y - 5), badge, HORIZONTAL_ALIGNMENT_RIGHT, c.size.x - 4, 14, Color(1, 0.9, 0.55))
 	if slot != "p":
 		_draw_key(c, Controls.label("ability_" + slot))
 

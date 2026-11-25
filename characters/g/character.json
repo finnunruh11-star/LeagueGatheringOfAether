@@ -1,233 +1,550 @@
 {
   "name": "G.",
-  "title": "The Axe That Learns",
-  "description": "Armored, bareheaded bruiser in red and black with a huge two-handed, double-bladed axe. Every kill makes him permanently stronger, and at 50/100/150/200 stacks he empowers an ability of his choice (Alt+Q/W/E/R).",
-  "color": "#b3202a",
+  "title": "The Learner",
+  "description": "Bruiser with a huge two-handed, double-bladed axe. Armored but bareheaded, with a cape. Grows stronger with every kill and empowers one ability at 50/100/150/200 stacks.",
+  "color": "#b3241e",
+  "gameplay_radius": 70,
   "stats": {
-    "max_hp": 620,
+    "max_hp": 580,
+    "hp_regen": 2.5,
     "max_mana": 325,
     "mana_regen": 1.6,
     "attack_damage": 50,
-    "attack_speed": 0.625,
+    "attack_speed": 0.85,
     "attack_range": 125,
     "armor": 38,
     "magic_resist": 28,
     "move_speed": 335,
-    "size": 1.077
+    "ability_power": 0
   },
   "per_level": {
-    "max_hp": 95, "max_mana": 50, "mana_regen": 0.2, "attack_damage": 5, "bonus_attack_speed": 0.015,
-    "armor": 2, "magic_resist": 2.3, "ability_power": 0
+    "max_hp": 80,
+    "hp_regen": 0.75,
+    "max_mana": 50,
+    "mana_regen": 0.2,
+    "attack_damage": 5,
+    "bonus_attack_speed": 0.012,
+    "armor": 2,
+    "magic_resist": 2.3,
+    "ability_power": 0
   },
-  "attack": {"ranged": false, "projectile_color": "#e0303a"},
+  "attack": {
+    "ranged": false,
+    "hit_vfx": "slash2_c2"
+  },
   "passive": {
     "name": "Learning by Doing",
-    "description": "G. gains 1 stack for each enemy unit he kills (champions, towers, large creeps and epic monsters give 3). Each stack permanently grants +0.5 AD, +2 max HP and +0.1 move speed. At 50, 100, 150 and 200 stacks he gets an empower point: press Alt+Q/W/E/R (or the UP button) to empower that ability for the rest of the game. The number on this icon is his stack count.",
-    "display": "counter('learning')",
+    "short_description": "G. gains a stack for every unit he kills, more for large targets. Each stack permanently grants attack damage, max HP and move speed. At 50, 100, 150 and 200 stacks he empowers one ability of his choice.\nStacks: {counter('g_stacks')} (+{0.5 * counter('g_stacks')} AD, +{2.0 * counter('g_stacks')} max HP, +{0.1 * counter('g_stacks')} move speed).",
+    "description": "G. gains 1 stack for each enemy unit he kills. Champions, towers, large creeps (cannon and super minions, large and epic monsters) give 3.\nEach stack permanently grants +0.5 AD, +2 max HP and +0.1 move speed.\nAt 50, 100, 150 and 200 stacks, G. chooses one ability to empower: click UP above it, or press Alt/Ctrl + its key. Each empowered version changes only the values listed under it, and some abilities also gain extra bonuses from stacks.\nStacks now: {counter('g_stacks')}.",
     "triggers": [
-      {"on": "kill", "if": "not t_ward", "effects": [
-        {"type": "counter", "id": "learning", "add": "3 if t_champion or t_structure or t_large_monster or t_epic else 1"},
-        {"type": "buff", "target": "self", "id": "learning_by_doing", "duration": 1000000, "persist": true, "hidden": true,
-          "add": {"attack_damage": "0.5 * counter('learning')", "max_hp": "2 * counter('learning')", "move_speed": "0.1 * counter('learning')"}},
-        {"type": "empower_point", "if": "floor(counter('learning') / 50.0) > counter('lbd_milestones') and counter('lbd_milestones') < 4"},
-        {"type": "text", "text": "Empower ready! (Alt+Q/W/E/R)", "at": "self", "color": "#ffb833", "size": 24,
-          "if": "floor(counter('learning') / 50.0) > counter('lbd_milestones') and counter('lbd_milestones') < 4"},
-        {"type": "counter", "id": "lbd_milestones", "set": "min(floor(counter('learning') / 50.0), 4.0)"}
-      ]},
-      {"on": "takedown", "if": "empowered('r')", "effects": [
-        {"type": "cooldown", "slot": "r", "reset": true, "if": "not has('g_spin')"},
-        {"type": "mark", "target": "self", "id": "g_r_reset", "duration": 6, "max_stacks": 1, "if": "has('g_spin')"}
-      ]}
+      {
+        "on": "cast",
+        "if": "(slot == 'q' or slot == 'e') and has('g_spin')",
+        "effects": [
+          {
+            "type": "remove",
+            "target": "self",
+            "id": "g_spin"
+          },
+          {
+            "type": "remove",
+            "target": "self",
+            "id": "g_r_ms"
+          },
+          {
+            "type": "remove",
+            "target": "self",
+            "id": "g_spin_cc"
+          }
+        ]
+      },
+      {
+        "on": "takedown",
+        "if": "has('g_spin') and counter('emp_r') > 0",
+        "effects": [
+          {
+            "type": "mark",
+            "target": "self",
+            "id": "g_r_reset",
+            "duration": 8
+          }
+        ]
+      }
     ]
   },
   "abilities": {
     "q": {
-      "name": "Cleaving Blow",
-      "description": "G.'s next attack within 5s deals 20/30/40/50/60 (+140% AD, +10% bonus HP, +20% AP) physical damage and slows the target by 20% for 1s. Resets the basic attack timer, can crit and works on towers.",
-      "cost": [80, 65, 50, 35, 20],
-      "cooldown": [14, 12, 10, 8, 6],
-      "targeting": "self",
-      "effects": [
-        {"type": "attack_reset"},
-        {"type": "buff", "target": "self", "id": "g_q", "duration": 5,
-          "attack": {
-            "damage": "[20, 30, 40, 50, 60][rank - 1] + 1.4 * ad + 0.1 * bonus_hp + 0.2 * ap",
-            "hit_vfx": "claw_red",
-            "on_hit": [{"type": "slow", "amount": 0.2, "duration": 1}]
-          },
-          "triggers": [{"on": "attack", "consume": true, "effects": []}]},
-        {"type": "text", "text": "Cleave", "at": "self", "color": "#ff6b6b", "size": 20}
+      "name": "Basic Design",
+      "short_description": "G. strikes the target, dealing {([140, 160, 180, 200, 220][rank - 1] + 2.0 * ad + 0.15 * bonus_hp + 0.5 * ap) if counter('emp_q') > 0 else ([40, 50, 60, 70, 80][rank - 1] + 1.4 * ad + 0.1 * bonus_hp + 0.2 * ap)} (AD, bonus HP, AP) physical damage and slowing it. This resets his basic attack timer, can crit and works on towers.\nEmpowered: G. dashes to the target from further away and also knocks it up.",
+      "description": "G. strikes the target for 40/50/60/70/80 (+140% AD, +10% bonus HP, +20% AP) physical damage and slows it by 20% for 1s. An ability, not an empowered attack: it applies on-hit effects, resets his basic attack timer, can crit and works on towers. Range 125 (his attack range).\nEmpowered: cooldown 13/11/9/7/5s, 140/160/180/200/220 (+200% AD, +15% bonus HP, +50% AP) physical damage, range 375 and G. dashes to the target, 20% slow for 1s plus a 0.5s knockup.",
+      "cost": [
+        80,
+        65,
+        50,
+        35,
+        20
       ],
-      "empowered": {
-        "name": "Cleaving Blow (Empowered)",
-        "description": "G.'s next attack within 5s gains 250 range: he dashes to the target and deals 120/140/160/180/200 (+200% AD, +15% bonus HP, +50% AP) physical damage, slowing by 20% for 1s and knocking it up for 0.5s. Resets the basic attack timer, can crit and works on towers.",
-        "cooldown": [13, 11, 9, 7, 5],
-        "effects": [
-          {"type": "attack_reset"},
-          {"type": "buff", "target": "self", "id": "g_q", "duration": 5, "add": {"attack_range": 250},
-            "attack": {
-              "damage": "[120, 140, 160, 180, 200][rank - 1] + 2.0 * ad + 0.15 * bonus_hp + 0.5 * ap",
-              "hit_vfx": "claw_red",
-              "on_hit": [
-                {"type": "slow", "amount": 0.2, "duration": 1},
-                {"type": "knockback", "distance": 1, "duration": 0.5}
-              ]
-            },
-            "triggers": [{"on": "attack", "consume": true, "effects": [
-              {"type": "dash", "to": "target", "speed": 1800}
-            ]}]},
-          {"type": "text", "text": "Cleave!", "at": "self", "color": "#ffb833", "size": 22}
-        ]
-      }
-    },
-    "w": {
-      "name": "Iron Resolve",
-      "description": "G. instantly gains a 50/75/100/125/150 (+5% bonus HP, +200% AP) shield for 4/4.5/5/5.5/6s and plants himself for 0.5s (he can't move or act). Then he gains 20/30/40/50/60% (+5% per 100 AP) move speed for 4/4.5/5/5.5/6s and 40/50/60/70/80% (+20% per 100 AP) attack speed for his next 3 attacks within 10s.",
-      "cost": [50, 45, 40, 35, 30],
-      "cooldown": [20, 18, 16, 14, 12],
-      "targeting": "self",
+      "cooldown": "[13, 11, 9, 7, 5][rank - 1] if counter('emp_q') > 0 else [14, 12, 10, 8, 6][rank - 1]",
+      "targeting": "unit",
+      "structures": true,
+      "range": "375.0 if counter('emp_q') > 0 else stat('attack_range')",
+      "cast_time": 0,
       "effects": [
-        {"type": "shield", "target": "self", "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.05 * bonus_hp + 2.0 * ap", "duration": "[4, 4.5, 5, 5.5, 6][rank - 1]"},
-        {"type": "stun", "target": "self", "id": "g_w_channel", "duration": 0.5},
-        {"type": "vfx", "kind": "ring", "at": "self", "radius": 90, "color": "#e0303a"},
-        {"type": "delay", "time": 0.5, "effects": [
-          {"type": "buff", "target": "self", "id": "g_w_speed", "duration": "[4, 4.5, 5, 5.5, 6][rank - 1]",
-            "add": {"move_speed_bonus": "[0.2, 0.3, 0.4, 0.5, 0.6][rank - 1] + 0.0005 * ap"}},
-          {"type": "buff", "target": "self", "id": "g_w_frenzy", "duration": 10,
-            "add": {"bonus_attack_speed": "[0.4, 0.5, 0.6, 0.7, 0.8][rank - 1] + 0.002 * ap"},
-            "triggers": [{"on": "attack", "charges": 3, "effects": []}]},
-          {"type": "text", "text": "Resolve", "at": "self", "color": "#ff6b6b", "size": 20}
-        ]}
-      ],
-      "empowered": {
-        "name": "Iron Resolve (Empowered)",
-        "description": "Like Iron Resolve, but the shield gets +1 per stack, the move speed +0.2% per stack, and the attack speed +0.6% per stack and lasts for 6 attacks.",
-        "effects": [
-          {"type": "shield", "target": "self", "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.05 * bonus_hp + 2.0 * ap + counter('learning')", "duration": "[4, 4.5, 5, 5.5, 6][rank - 1]"},
-          {"type": "stun", "target": "self", "id": "g_w_channel", "duration": 0.5},
-          {"type": "vfx", "kind": "ring", "at": "self", "radius": 90, "color": "#ffb833"},
-          {"type": "delay", "time": 0.5, "effects": [
-            {"type": "buff", "target": "self", "id": "g_w_speed", "duration": "[4, 4.5, 5, 5.5, 6][rank - 1]",
-              "add": {"move_speed_bonus": "[0.2, 0.3, 0.4, 0.5, 0.6][rank - 1] + 0.0005 * ap + 0.002 * counter('learning')"}},
-            {"type": "buff", "target": "self", "id": "g_w_frenzy", "duration": 10,
-              "add": {"bonus_attack_speed": "[0.4, 0.5, 0.6, 0.7, 0.8][rank - 1] + 0.002 * ap + 0.006 * counter('learning')"},
-              "triggers": [{"on": "attack", "charges": 6, "effects": []}]},
-            {"type": "text", "text": "Resolve!", "at": "self", "color": "#ffb833", "size": 22}
-          ]}
-        ]
-      }
-    },
-    "e": {
-      "name": "Reeling Throw",
-      "description": "After 0.4s G. throws his axe in a 750-long, 200-wide line. It passes through minions, hitting each once for 50/75/100/125/150 (+60% AD, +4% bonus HP, +80% AP) magic damage. The first champion hit takes the damage twice, suffers his on-hit effects twice and is pulled 400 toward G. If no champion is hit, G. can't move for 0.4s.",
-      "cost": [40, 50, 60, 70, 80],
-      "cooldown": [18, 17, 16, 15, 14],
-      "targeting": "direction",
-      "range": 750,
-      "cast_time": 0.4,
-      "effects": [
-        {"type": "root", "target": "self", "id": "g_e_recover", "duration": 0.4},
-        {"type": "projectile", "speed": 1900, "range": 750, "radius": 18, "hit_radius": 100, "pierce": true, "stop_on_champion": true, "color": "#b3202a",
-          "on_hit": [
-            {"type": "damage", "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.6 * ad + 0.04 * bonus_hp + 0.8 * ap", "damage_type": "magic", "vfx": "slash"},
-            {"type": "damage", "if": "t_champion", "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.6 * ad + 0.04 * bonus_hp + 0.8 * ap", "damage_type": "magic", "vfx": "claw_red"},
-            {"type": "fire_event", "event": "attack", "if": "t_champion"},
-            {"type": "fire_event", "event": "attack", "if": "t_champion"},
-            {"type": "pull", "distance": 400, "if": "t_champion"},
-            {"type": "remove", "target": "self", "id": "g_e_recover", "if": "t_champion"}
-          ]}
-      ],
-      "empowered": {
-        "name": "Reeling Throw (Empowered)",
-        "description": "Like Reeling Throw, but with 1250 range, 50/75/100/125/150 (+60% AD, +4% bonus HP, +100% AP, +2 per stack) magic damage, and hitting a champion refunds half of the cooldown.",
-        "range": 1250,
-        "effects": [
-          {"type": "root", "target": "self", "id": "g_e_recover", "duration": 0.4},
-          {"type": "projectile", "speed": 1900, "range": 1250, "radius": 18, "hit_radius": 100, "pierce": true, "stop_on_champion": true, "color": "#ffb833",
-            "on_hit": [
-              {"type": "damage", "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.6 * ad + 0.04 * bonus_hp + 1.0 * ap + 2 * counter('learning')", "damage_type": "magic", "vfx": "slash"},
-              {"type": "damage", "if": "t_champion", "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.6 * ad + 0.04 * bonus_hp + 1.0 * ap + 2 * counter('learning')", "damage_type": "magic", "vfx": "claw_red"},
-              {"type": "fire_event", "event": "attack", "if": "t_champion"},
-              {"type": "fire_event", "event": "attack", "if": "t_champion"},
-              {"type": "pull", "distance": 400, "if": "t_champion"},
-              {"type": "remove", "target": "self", "id": "g_e_recover", "if": "t_champion"},
-              {"type": "cooldown", "slot": "e", "amount": 0.5, "percent": true, "if": "t_champion"}
-            ]}
-        ]
-      }
-    },
-    "r": {
-      "name": "Whirling Ruin",
-      "description": "G. gains 20/30/40% move speed and after 0.3s pulls enemies within 400 range 200 toward himself, then spins for 4s, dealing 50/75/100 (+50% AD, +2% bonus HP, +50% AP) physical damage around him twice per second. He can move and cast Iron Resolve while spinning; casting Cleaving Blow or Reeling Throw ends the spin. Recast: stop spinning.",
-      "cost": 100,
-      "cooldown": [100, 90, 80],
-      "targeting": "self",
-      "effects": [
-        {"type": "buff", "target": "self", "id": "g_spin", "duration": 4.3, "add": {"move_speed_bonus": "[0.2, 0.3, 0.4][rank - 1]"},
-          "triggers": [{"on": "cast", "if": "slot == 'q' or slot == 'e'", "consume": true, "effects": []}]},
-        {"type": "text", "text": "Whirling Ruin!", "at": "self", "color": "#e0303a", "size": 28},
-        {"type": "delay", "time": 0.3, "effects": [
-          {"type": "area", "at": "self", "radius": 400, "if": "has('g_spin')", "color": "#7a0f16", "effects": [
-            {"type": "pull", "distance": 200}
-          ]},
-          {"type": "repeat", "count": 8, "interval": 0.5, "effects": [
-            {"type": "area", "at": "self", "radius": 300, "if": "has('g_spin')", "color": "#e0303a", "vfx": "slash", "effects": [
-              {"type": "damage", "amount": "[50, 75, 100][rank - 1] + 0.5 * ad + 0.02 * bonus_hp + 0.5 * ap", "damage_type": "physical", "vfx": "slash"}
-            ]}
-          ]}
-        ]}
-      ],
-      "recast": {
-        "name": "Stop Spinning",
-        "description": "End the spin early.",
-        "targeting": "self",
-        "status": "g_spin",
-        "cooldown": 0.3,
-        "effects": [{"type": "remove", "target": "self", "id": "g_spin"}]
-      },
-      "empowered": {
-        "name": "Whirling Ruin (Empowered)",
-        "description": "Like Whirling Ruin, but the move speed gets +1% per 5 stacks, each spin deals 50/75/100 (+50% AD, +2% bonus HP, +75% AP, +2 per stack) physical damage, and the cooldown resets on a champion takedown (when the spin ends, if it happened during the spin).",
-        "effects": [
-          {"type": "buff", "target": "self", "id": "g_spin", "duration": 4.3,
-            "add": {"move_speed_bonus": "[0.2, 0.3, 0.4][rank - 1] + 0.01 * floor(counter('learning') / 5.0)"},
-            "triggers": [{"on": "cast", "if": "slot == 'q' or slot == 'e'", "consume": true, "effects": [
-              {"type": "delay", "time": 0.1, "effects": [
-                {"type": "cooldown", "slot": "r", "reset": true, "if": "has('g_r_reset')"},
-                {"type": "remove", "target": "self", "id": "g_r_reset"}
-              ]}
-            ]}]},
-          {"type": "text", "text": "Whirling Ruin!", "at": "self", "color": "#ffb833", "size": 30},
-          {"type": "delay", "time": 0.3, "effects": [
-            {"type": "area", "at": "self", "radius": 400, "if": "has('g_spin')", "color": "#7a0f16", "effects": [
-              {"type": "pull", "distance": 200}
-            ]},
-            {"type": "repeat", "count": 8, "interval": 0.5, "effects": [
-              {"type": "area", "at": "self", "radius": 300, "if": "has('g_spin')", "color": "#ffb833", "vfx": "slash", "effects": [
-                {"type": "damage", "amount": "[50, 75, 100][rank - 1] + 0.5 * ad + 0.02 * bonus_hp + 0.75 * ap + 2 * counter('learning')", "damage_type": "physical", "vfx": "slash"}
-              ]}
-            ]}
-          ]},
-          {"type": "delay", "time": 4.45, "effects": [
-            {"type": "cooldown", "slot": "r", "reset": true, "if": "has('g_r_reset') and not has('g_spin')"},
-            {"type": "remove", "target": "self", "id": "g_r_reset", "if": "not has('g_spin')"}
-          ]}
-        ],
-        "recast": {
-          "name": "Stop Spinning",
-          "description": "End the spin early.",
-          "targeting": "self",
-          "status": "g_spin",
-          "cooldown": 0.3,
+        {
+          "type": "repeat",
+          "count": 1,
+          "if": "counter('emp_q') > 0 and dist > stat('attack_range') + 150.0",
           "effects": [
-            {"type": "remove", "target": "self", "id": "g_spin"},
-            {"type": "delay", "time": 0.1, "effects": [
-              {"type": "cooldown", "slot": "r", "reset": true, "if": "has('g_r_reset')"},
-              {"type": "remove", "target": "self", "id": "g_r_reset"}
-            ]}
+            {
+              "type": "dash",
+              "to": "target",
+              "speed": 1500,
+              "on_end": [
+                {
+                  "type": "damage",
+                  "amount": "[140, 160, 180, 200, 220][rank - 1] + 2.0 * ad + 0.15 * bonus_hp + 0.5 * ap",
+                  "damage_type": "physical",
+                  "can_crit": true,
+                  "onhit": true,
+                  "vfx": "slash2_c2",
+                  "color": "#e0302a"
+                },
+                {
+                  "type": "fire_event",
+                  "event": "attack"
+                },
+                {
+                  "type": "attack_reset"
+                },
+                {
+                  "type": "slow",
+                  "amount": 0.2,
+                  "duration": 1
+                },
+                {
+                  "type": "knockup",
+                  "duration": 0.5
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "repeat",
+          "count": 1,
+          "if": "counter('emp_q') > 0 and dist <= stat('attack_range') + 150.0",
+          "effects": [
+            {
+              "type": "damage",
+              "amount": "[140, 160, 180, 200, 220][rank - 1] + 2.0 * ad + 0.15 * bonus_hp + 0.5 * ap",
+              "damage_type": "physical",
+              "can_crit": true,
+              "onhit": true,
+              "vfx": "slash2_c2",
+              "color": "#e0302a"
+            },
+            {
+              "type": "fire_event",
+              "event": "attack"
+            },
+            {
+              "type": "attack_reset"
+            },
+            {
+              "type": "slow",
+              "amount": 0.2,
+              "duration": 1
+            },
+            {
+              "type": "knockup",
+              "duration": 0.5
+            }
+          ]
+        },
+        {
+          "type": "repeat",
+          "count": 1,
+          "if": "not (counter('emp_q') > 0)",
+          "effects": [
+            {
+              "type": "damage",
+              "amount": "[40, 50, 60, 70, 80][rank - 1] + 1.4 * ad + 0.1 * bonus_hp + 0.2 * ap",
+              "damage_type": "physical",
+              "can_crit": true,
+              "onhit": true,
+              "vfx": "slash2_c2",
+              "color": "#e0302a"
+            },
+            {
+              "type": "fire_event",
+              "event": "attack"
+            },
+            {
+              "type": "attack_reset"
+            },
+            {
+              "type": "slow",
+              "amount": 0.2,
+              "duration": 1
+            }
           ]
         }
-      }
+      ]
+    },
+    "w": {
+      "name": "Mistakes",
+      "short_description": "G. shields himself for {[50, 75, 100, 125, 150][rank - 1] + 0.05 * bonus_hp + 2.0 * ap + (counter('g_stacks') if counter('emp_w') > 0 else 0.0)} and dashes a short distance, dealing {1.1 * ad} (AD) physical damage around him. He then gains {100.0 * ([0.2, 0.3, 0.4, 0.5, 0.6][rank - 1] + 0.05 * ap / 100.0 + (0.002 * counter('g_stacks') if counter('emp_w') > 0 else 0.0))}% move speed and {100.0 * ([0.4, 0.5, 0.6, 0.7, 0.8][rank - 1] + 0.2 * ap / 100.0 + (0.006 if counter('emp_w') > 0 else 0.003) * counter('g_stacks'))}% attack speed for his next 5 attacks.\nEmpowered: the attack speed has no attack limit, and the buffs grow with his stacks.",
+      "description": "1. Shield: G. instantly gains a shield of 50/75/100/125/150 (+5% bonus HP, +200% AP).\n2. Dash: up to 150 units in the target direction at 150% of his move speed; it can't cross walls. Enemies within 200 of him during the dash take 110% AD physical damage once.\n3. Buff: when the dash ends, +20/30/40/50/60% move speed (+5% per 100 AP) and +40/50/60/70/80% attack speed (+20% per 100 AP, +0.3% per stack).\nThe shield and move speed last 4/4.5/5/5.5/6s. The attack speed ends after 5 attacks or 10s.\nEmpowered: cooldown 20/18/16/14/12s, move speed also +0.2% per stack, attack speed +0.6% per stack and no attack limit (full 10s), shield also +1 per stack.",
+      "cost": [
+        50,
+        45,
+        40,
+        35,
+        30
+      ],
+      "cooldown": "[20, 18, 16, 14, 12][rank - 1] if counter('emp_w') > 0 else [21, 20, 19, 18, 17][rank - 1]",
+      "targeting": "direction",
+      "range": 150,
+      "cast_time": 0,
+      "effects": [
+        {
+          "type": "shield",
+          "target": "self",
+          "id": "g_w_shield",
+          "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.05 * bonus_hp + 2.0 * ap + (counter('g_stacks') if counter('emp_w') > 0 else 0.0)",
+          "duration": "[4.0, 4.5, 5.0, 5.5, 6.0][rank - 1]"
+        },
+        {
+          "type": "dash",
+          "to": "direction",
+          "distance": 150,
+          "speed": "1.5 * ms",
+          "hit_radius": 200,
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": "1.1 * ad",
+              "damage_type": "physical",
+              "vfx": "slash2_c2",
+              "color": "#e0302a"
+            }
+          ],
+          "on_end": [
+            {
+              "type": "buff",
+              "target": "self",
+              "id": "g_w_ms",
+              "duration": "[4.0, 4.5, 5.0, 5.5, 6.0][rank - 1]",
+              "add": {
+                "move_speed_bonus": "[0.2, 0.3, 0.4, 0.5, 0.6][rank - 1] + 0.05 * ap / 100.0 + (0.002 * counter('g_stacks') if counter('emp_w') > 0 else 0.0)"
+              }
+            },
+            {
+              "type": "buff",
+              "target": "self",
+              "id": "g_w_as",
+              "duration": 10,
+              "add": {
+                "bonus_attack_speed": "[0.4, 0.5, 0.6, 0.7, 0.8][rank - 1] + 0.2 * ap / 100.0 + (0.006 if counter('emp_w') > 0 else 0.003) * counter('g_stacks')"
+              },
+              "triggers": [
+                {
+                  "on": "attack_launch",
+                  "charges": 5,
+                  "if": "not (counter('emp_w') > 0)",
+                  "effects": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "e": {
+      "name": "Leading You To",
+      "short_description": "G. throws his axe, dealing {[50, 75, 100, 125, 150][rank - 1] + 0.6 * ad + 0.04 * bonus_hp + (0.8 if counter('emp_e') > 0 else 0.4) * ap + (2.0 * counter('g_stacks') if counter('emp_e') > 0 else 0.0)} (AD, bonus HP, AP) magic damage to enemies it passes through. The first champion hit takes the damage twice and is pulled toward him.\nEmpowered: longer range, and a hit refunds half of the cooldown.",
+      "description": "After 0.6s, G. throws his axe in a line (range 750, width 180). It passes through minions and hits each one once for 50/75/100/125/150 (+60% AD, +4% bonus HP, +40% AP) magic damage.\nIf it hits a champion: that champion takes the damage twice, on-hit effects apply twice, and it is pulled 200 units toward G. G. can move again immediately.\nIf it misses (no champion hit): G. can't move for 0.4s.\nEmpowered: range 1250, 50/75/100/125/150 (+60% AD, +4% bonus HP, +80% AP, +2 per stack) magic damage (still twice to champions), and a hit refunds half of the cooldown.",
+      "cost": [
+        40,
+        50,
+        60,
+        70,
+        80
+      ],
+      "cooldown": [
+        18,
+        17,
+        16,
+        15,
+        14
+      ],
+      "targeting": "direction",
+      "range": "1250.0 if counter('emp_e') > 0 else 750.0",
+      "cast_time": 0.6,
+      "start_effects": [
+        {
+          "type": "remove",
+          "target": "self",
+          "id": "g_e_champ"
+        },
+        {
+          "type": "remove",
+          "target": "self",
+          "id": "g_e_refund"
+        }
+      ],
+      "effects": [
+        {
+          "type": "projectile",
+          "speed": 1500,
+          "radius": 90,
+          "pierce": true,
+          "color": "#e0302a",
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.6 * ad + 0.04 * bonus_hp + (0.8 if counter('emp_e') > 0 else 0.4) * ap + (2.0 * counter('g_stacks') if counter('emp_e') > 0 else 0.0)",
+              "damage_type": "magic",
+              "vfx": "slash2_c2",
+              "color": "#e0302a"
+            },
+            {
+              "type": "repeat",
+              "count": 1,
+              "if": "t_champion and not has('g_e_champ')",
+              "effects": [
+                {
+                  "type": "mark",
+                  "target": "self",
+                  "id": "g_e_champ",
+                  "duration": 3
+                },
+                {
+                  "type": "damage",
+                  "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.6 * ad + 0.04 * bonus_hp + (0.8 if counter('emp_e') > 0 else 0.4) * ap + (2.0 * counter('g_stacks') if counter('emp_e') > 0 else 0.0)",
+                  "damage_type": "magic",
+                  "vfx": "slash2_c2",
+                  "color": "#e0302a"
+                },
+                {
+                  "type": "fire_event",
+                  "event": "attack"
+                },
+                {
+                  "type": "fire_event",
+                  "event": "attack"
+                },
+                {
+                  "type": "pull",
+                  "distance": 200,
+                  "duration": 0.25
+                }
+              ]
+            },
+            {
+              "type": "repeat",
+              "count": 1,
+              "if": "counter('emp_e') > 0 and not has('g_e_refund')",
+              "effects": [
+                {
+                  "type": "mark",
+                  "target": "self",
+                  "id": "g_e_refund",
+                  "duration": 3
+                },
+                {
+                  "type": "cooldown",
+                  "slot": "e",
+                  "amount": "0.5 * cd_total('e')"
+                }
+              ]
+            }
+          ],
+          "on_end": [
+            {
+              "type": "root",
+              "target": "self",
+              "duration": 0.4,
+              "if": "not has('g_e_champ')"
+            }
+          ]
+        }
+      ]
+    },
+    "r": {
+      "name": "The End of the Rope",
+      "short_description": "G. gains {100.0 * (([0.4, 0.6, 0.8][rank - 1] + 0.01 * floor(counter('g_stacks') / 5.0)) if counter('emp_r') > 0 else [0.2, 0.3, 0.4][rank - 1])}% move speed and spins for 4 seconds, dealing {[50, 75, 100][rank - 1] + (0.6 if counter('emp_r') > 0 else 0.4) * ad + 0.02 * bonus_hp + (0.75 if counter('emp_r') > 0 else 0.5) * ap + (2.0 if counter('emp_r') > 0 else 1.0) * counter('g_stacks')} (AD, bonus HP, AP) physical damage twice per second to nearby enemies. Stuns do not stop him.\nEmpowered: he first pulls nearby enemies toward him, and a takedown during the spin resets the cooldown.",
+      "description": "Channel 0.8s (G. can move and already has the bonus move speed), then G. spins for 4s: enemies within 400 take 50/75/100 (+40% AD, +2% bonus HP, +50% AP, +1 per stack) physical damage twice per second. +20/30/40% move speed until the spin ends.\nStuns, roots, silences, taunts, knockbacks and pulls don't stop R (slows still apply). Recast to end the spin early. He can cast W while spinning; casting Q or E ends the spin.\nEmpowered: when the channel ends, enemies within 400 are pulled 200 units toward him first. Move speed +40/60/80% (+1% per 5 stacks). 50/75/100 (+60% AD, +2% bonus HP, +75% AP, +2 per stack) physical damage per spin. A takedown while R is active resets its cooldown.",
+      "cost": 100,
+      "cooldown": [
+        100,
+        90,
+        80
+      ],
+      "targeting": "self",
+      "cast_time": 0,
+      "recast": {
+        "name": "End Spin",
+        "short_description": "Stop spinning.",
+        "description": "Ends the spin (and its move speed) early. R's cooldown starts then.",
+        "status": "g_spin",
+        "targeting": "self",
+        "cooldown": 0.3,
+        "cost": 0,
+        "effects": [
+          {
+            "type": "remove",
+            "target": "self",
+            "id": "g_spin"
+          },
+          {
+            "type": "remove",
+            "target": "self",
+            "id": "g_r_ms"
+          },
+          {
+            "type": "remove",
+            "target": "self",
+            "id": "g_spin_cc"
+          }
+        ]
+      },
+      "effects": [
+        {
+          "type": "mark",
+          "target": "self",
+          "id": "g_spin",
+          "duration": 4.8
+        },
+        {
+          "type": "unstoppable",
+          "target": "self",
+          "id": "g_spin_cc",
+          "duration": 4.8
+        },
+        {
+          "type": "buff",
+          "target": "self",
+          "id": "g_r_ms",
+          "duration": 4.8,
+          "add": {
+            "move_speed_bonus": "([0.4, 0.6, 0.8][rank - 1] + 0.01 * floor(counter('g_stacks') / 5.0)) if counter('emp_r') > 0 else [0.2, 0.3, 0.4][rank - 1]"
+          }
+        },
+        {
+          "type": "text",
+          "text": "The End of the Rope",
+          "at": "self",
+          "color": "#e0302a",
+          "size": 24
+        },
+        {
+          "type": "vfx",
+          "kind": "telegraph",
+          "at": "self",
+          "radius": 400,
+          "dur": 0.8,
+          "color": "#e0302a"
+        },
+        {
+          "type": "delay",
+          "time": 0.8,
+          "effects": [
+            {
+              "type": "area",
+              "at": "self",
+              "radius": 400,
+              "show": false,
+              "if": "counter('emp_r') > 0 and has('g_spin')",
+              "effects": [
+                {
+                  "type": "pull",
+                  "distance": 200,
+                  "duration": 0.25
+                }
+              ]
+            },
+            {
+              "type": "repeat",
+              "count": 8,
+              "interval": 0.5,
+              "effects": [
+                {
+                  "type": "area",
+                  "at": "self",
+                  "radius": 400,
+                  "show": false,
+                  "if": "has('g_spin')",
+                  "color": "#e0302a",
+                  "effects": [
+                    {
+                      "type": "damage",
+                      "amount": "[50, 75, 100][rank - 1] + (0.6 if counter('emp_r') > 0 else 0.4) * ad + 0.02 * bonus_hp + (0.75 if counter('emp_r') > 0 else 0.5) * ap + (2.0 if counter('emp_r') > 0 else 1.0) * counter('g_stacks')",
+                      "damage_type": "physical",
+                      "vfx": "slash2_c2",
+                      "color": "#e0302a"
+                    }
+                  ]
+                },
+                {
+                  "type": "vfx",
+                  "kind": "ring",
+                  "at": "self",
+                  "radius": 400,
+                  "color": "#e0302a",
+                  "if": "has('g_spin')"
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
+  },
+  "rules": {
+    "kill_stacks": {
+      "counter": "g_stacks",
+      "normal": 1,
+      "large": 3
+    },
+    "stack_stats": {
+      "counter": "g_stacks",
+      "per_stack": {
+        "attack_damage": 0.5,
+        "max_hp": 2,
+        "move_speed": 0.1
+      }
+    },
+    "empower": {
+      "counter": "g_stacks",
+      "thresholds": [
+        50,
+        100,
+        150,
+        200
+      ],
+      "slots": [
+        "q",
+        "w",
+        "e",
+        "r"
+      ],
+      "prefix": "emp_",
+      "label": "UP",
+      "color": "#ff4a3d",
+      "bot_order": [
+        "w",
+        "q",
+        "r",
+        "e"
+      ]
+    },
+    "cooldown_reset_mark": {
+      "r": "g_r_reset"
+    },
+    "badges": {
+      "p": "counter('g_stacks')"
+    },
+    "role": "bruiser"
   }
 }

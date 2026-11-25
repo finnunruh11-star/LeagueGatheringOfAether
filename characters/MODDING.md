@@ -343,7 +343,7 @@ team vote). That code lives in a **kit**: a script with static functions, e.g.
   (`world.spawn` kinds), `Kits.add_fx("kind", func(w, d): ...)` (events sent with `world.fx`, played
   on every machine) and `Kits.add_command("name", func(ch, args): ...)` (player commands).
 - `static func install(ch)`: called once per champion; puts callbacks into `ch.hooks` only when the
-  character's `"rules"` block has the keys it handles. Hooks the engine calls: `tick`(ch, delta),
+  character's `"rules"` block has the keys it handles. Hooks the engine calls: `tick`(ch, delta), `command`(ch, cmd, args) -> bool, `kill`(ch, victim),
   `draw`(ch, node) (over the health bar), `item_stats`(ch, stats, mult, {armor, magic_resist} from
   items), `ally_damage`(ch, victim, dealt) (friendly fire), `ally_kill`(ch, victim), `guard_hit`(unit,
   source, hit) (a hit landed during a `guard`). Champions without hooks pay nothing.
@@ -366,6 +366,32 @@ ms_loss_max}, `low_hp` {enter, exit}, `greatshield` {weapon_time, weapon_item_re
 speed_per_point, speed_per_point_parry, parry_cooldown_cut, stun_range, weapon_effects},
 `jurgen` {...} and `scarab` {...} (see `characters/ava/character.json`). Effect types it adds:
 `jurgen` (summon / order the bat), `greatshield` (W block with parry), `scarabs` (`count`, `max`).
+
+G.'s `"rules"` keys (read by GKit, `scripts/combat/g_kit.gd`; any character can reuse them):
+- `kill_stacks` {counter, normal 1, large 3}: the counter grows when you kill an enemy unit (not wards);
+  champions, towers, cannon/super minions and large/epic monsters give `large`.
+- `stack_stats` {counter, per_stack {stat: value}}: flat stats per point of the counter (added like item stats,
+  so they count as bonus stats, e.g. `bonus_hp`).
+- `empower` {counter, thresholds [50, 100, 150, 200], slots, prefix "emp_", label "UP", color, bot_order}:
+  every threshold reached gives one choice. Choosing sets the counter `emp_q` (prefix + slot) to 1, so the
+  character's JSON switches values with expressions like `"cooldown": "[13, 11][rank - 1] if counter('emp_q') > 0 else [14, 12][rank - 1]"`.
+  The HUD shows the label above each slot that can be chosen; clicking it or Ctrl/Alt + the ability key
+  (while a choice is open, instead of levelling up) chooses it. Bots choose in `bot_order`.
+- `cooldown_reset_mark` {slot: mark id}: while you carry your own mark with that id, the slot's cooldown
+  resets as soon as its recast is over (G.'s R: a takedown during the spin).
+- `badges` {slot: expression}: a number drawn in the slot's corner (`"p"` = passive), e.g. stacks.
+- `role` "mage" / "marksman" / "bruiser" (engine, any character): what bots and the shop's recommended
+  build treat you as. Without it, any champion with mana counts as a mage.
+
+Effect types GKit adds: `knockup` (`duration` 0.5: airborne in place, can't move/attack/cast) and
+`unstoppable` (`duration`: enemy stuns, roots, silences, taunts, knockbacks and pulls don't land; slows still do;
+give it an `id` to `remove` it early). A `dash` can take `hit_radius` (default: your radius + 10) for its `on_hit`.
+
+Generic engine fields used by these (any kit can set them): `champion.slot_offers[slot] = "UP"` (button above
+the slot, sends the `slot_offer` command), `champion.slot_marks[slot] = Color` (glowing border),
+`champion.slot_badges[slot] = "12"`. Hooks: `command`(ch, cmd, args) -> bool (return true to take a command
+over before the engine), `kill`(ch, victim). The kit sends offers, marks, badges and counters to clients
+with the `kit_slots` fx event.
 
 # Items
 
@@ -531,7 +557,9 @@ Run the self-test, which casts each ability at a training dummy and prints damag
 ```
 godot --path <project folder> -- --auto=practice --map=arena --selftest --only=my_character
 ```
-Ava has a scripted test with the expected numbers in `characters/ava/TEST.md`.
+Ava and G. have scripted tests with the expected numbers in `characters/ava/TEST.md` and
+`characters/g/TEST.md`. Extra itemtest steps for kits: `counter:ID=V`, `cmdarg:NAME=ARG` (e.g.
+`cmdarg:rank_up=q`), `kit` (prints counters, offers, marks and badges).
 
 For combos, the item test harness also works without items and logs every hit, heal, status and
 Bond of Life change, e.g. Clorinde's Night Vigil loop (`behind` puts a dummy behind the enemy to
