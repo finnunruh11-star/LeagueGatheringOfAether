@@ -75,7 +75,7 @@ func _find_target() -> Unit:
 			continue
 		if u.is_structure and u.is_protected():
 			continue
-		var score := d
+		var score := d + u.aggro_priority
 		if u.is_champion:
 			score += 250.0
 		elif u.is_structure:

@@ -96,7 +96,7 @@ func _pick() -> Unit:
 		var d := global_position.distance_to(u.global_position)
 		if d > attack_reach(u):
 			continue
-		var score := d + (2000.0 if u.is_champion else 0.0)
+		var score := d + (2000.0 if u.is_champion else 0.0) + u.aggro_priority
 		if score < best_score:
 			best_score = score
 			best = u

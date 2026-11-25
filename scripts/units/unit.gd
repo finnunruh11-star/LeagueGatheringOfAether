@@ -29,8 +29,8 @@ const F_REVEAL0 := 524288     # revealed to team 0 ("reveal" effect); F_REVEAL0 
 const F_REVEAL1 := 1048576
 const F_DEBUFF := 2097152     # a stat buff applied by an enemy (shred, curses, slows of attack speed...)
 const NET_BASE := 14
-const HARD_CC := ["stun", "root", "slow", "silence", "dot", "grievous"]
-const CC_TYPES := ["stun", "root", "slow", "silence"]
+const HARD_CC := ["stun", "root", "slow", "silence", "dot", "grievous", "taunt"]
+const CC_TYPES := ["stun", "root", "slow", "silence", "taunt"]
 const COMBAT_TIME := 3.0
 const WALK_SPEED_SCALE := 0.75
 const BOND_CAP := 2.0       # Bond of Life can't grow past this many times max HP (unless an effect sets "max")
@@ -51,6 +51,7 @@ var xp_value := 0.0
 var gold_value := 0.0
 var is_ward := false        # wards: take 1 damage per basic attack, ignored by minions/towers
 var reveal := false         # reveals stealthed enemies inside its vision (control wards)
+var aggro_priority := 0.0   # added to towers' and minions' target score: negative = attacked first (Jürgen)
 
 var base_stats := Content.DEFAULT_STATS.duplicate()
 var stats := Content.DEFAULT_STATS.duplicate()
@@ -184,6 +185,11 @@ func _dead_process(_delta: float) -> void:
 
 func _act(delta: float) -> void:
 	velocity = Vector2.ZERO
+	var taunter := taunted_by()
+	if taunter != null:
+		# Taunted: attack the taunter, nothing else.
+		move_goal = null
+		attack_target = taunter if valid_target(taunter) else null
 	if attack_target != null and not valid_target(attack_target):
 		attack_target = null
 	if is_instance_valid(winding_attack):
@@ -305,17 +311,27 @@ func remove_status_id(id: String, src = null) -> void:
 		stats_dirty = true
 
 
+## The unit taunting this one (a "taunt" status), or null.
+func taunted_by() -> Unit:
+	for s in statuses:
+		if s.type == "taunt" and is_instance_valid(s.source) and not s.source.dead:
+			return s.source
+	return null
+
+
 func can_move() -> bool:
 	return not dead and not is_structure and forced == null and stats.move_speed > 0.0 and not has_status("stun") \
 		and not has_status("root") and not has_status("stasis")
 
 
 func can_attack() -> bool:
-	return not dead and forced == null and stats.attack_damage > 0.0 and not has_status("stun") and not has_status("stasis")
+	return not dead and forced == null and stats.attack_damage > 0.0 and not has_status("stun") and not has_status("stasis") \
+		and not has_status("block")
 
 
 func can_cast() -> bool:
-	return not dead and forced == null and not has_status("stun") and not has_status("silence") and not has_status("stasis")
+	return not dead and forced == null and not has_status("stun") and not has_status("silence") and not has_status("stasis") \
+		and not has_status("block") and not has_status("taunt")
 
 
 func trigger(_event: String, _target = null, _pos = null, _extra := {}, _only := "") -> bool:
@@ -468,11 +484,16 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			trigger("blocked", source, null, _hit_vars(hit, amount, dtype))
 		return 0.0
 	var src = source if is_instance_valid(source) and source != self else null
+	# Friendly fire (Ava): the attacker gains nothing from hitting its own team.
+	var friendly: bool = src != null and _credit_of(src).team == team
 	var raw := bool(hit.get("raw", false))
 	if is_ward:
 		amount = 1.0 if hit.get("attack", false) else 0.0
 		raw = true
 	var before_mit := amount
+	var blocking := has_status("block")
+	if blocking:
+		amount = AvaKit.block_pre(self, amount, dtype)   # Ava's greatshield: flat reduction first
 	if not raw:
 		if src != null:
 			amount *= src.stats.get("damage_mult", 1.0)
@@ -486,11 +507,13 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 		var info := {"amount": amount}
 		var vars := _hit_vars(hit, amount, dtype, before_mit)
 		vars["dmg_info"] = info
-		if src != null:
+		if src != null and not friendly:
 			src.trigger("deal_damage_pre", self, null, vars)
 		vars.dmg = info.amount
 		trigger("take_damage_pre", src, null, vars)
 		amount = maxf(info.amount, 0.0)
+	if blocking:
+		amount = AvaKit.block_post(self, amount, src, dtype, hit)   # then a third of the rest, parries
 	if amount <= 0.0 or dead:
 		return 0.0
 	var dealt := amount
@@ -503,12 +526,17 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 	flash = 0.12
 	hurt_t = world.time
 	var credit = src
-	if src != null:
-		if src is Summon and is_instance_valid(src.owner_unit):
-			credit = src.owner_unit
+	if src != null and friendly:
+		credit = _credit_of(src)
+		if credit is Champion and is_champion:
+			AvaKit.on_ally_damage(credit, self, dealt)
+	elif src != null:
+		credit = _credit_of(src)
 		var vamp: float = src.stats.get("omnivamp", 0.0)
 		if hit.get("attack", false) or hit.get("onhit", false):
 			vamp += src.stats.get("lifesteal", 0.0)
+		# An ability's own "vamp" (Ava's E): heals at least that much of this hit.
+		vamp = maxf(vamp, float(hit.get("vamp", 0.0)))
 		if vamp > 0.0 and not is_structure:
 			src.heal(dealt * vamp, src, false)
 		if credit.is_champion:
@@ -518,9 +546,14 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			if is_champion:
 				credit.enter_combat()
 				enter_combat()
+	elif source == self and hit.get("self_vamp", false):
+		# Damage you deal to yourself that your omnivamp still heals (Ava's R).
+		var sv: float = stats.get("omnivamp", 0.0)
+		if sv > 0.0:
+			heal(dealt * sv, self, false)
 	world.on_damage(self, dealt, src, dtype, hit)
 	var raw_dealt := before_mit
-	if src != null:
+	if src != null and not friendly:
 		src.trigger("deal_damage", self, null, _hit_vars(hit, dealt, dtype, raw_dealt))
 	if not dead:
 		trigger("take_damage", src, null, _hit_vars(hit, dealt, dtype, raw_dealt))
@@ -533,6 +566,13 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 	elif not dead:
 		on_damaged(dealt, src)
 	return dealt
+
+
+## Who gets credit for a unit's damage (summons credit their owner).
+static func _credit_of(src: Unit) -> Unit:
+	if src is Summon and is_instance_valid(src.owner_unit):
+		return src.owner_unit
+	return src
 
 
 ## Event values for damage triggers. `before_mit` = the hit before armor/magic resist.
@@ -708,7 +748,7 @@ func _interrupted() -> void:
 
 func cleanse(cc_only := false) -> void:
 	var types: Array = CC_TYPES if cc_only else HARD_CC
-	statuses = statuses.filter(func(s): return not s.type in types)
+	statuses = statuses.filter(func(s): return not s.type in types or s.get("suppress", false))
 	stats_dirty = true
 
 
@@ -730,7 +770,7 @@ func _update_statuses(delta: float) -> void:
 				if s.type == "dot":
 					take_damage(s.amount * s.interval, s.source, s.dtype, {"vfx": "dot", "col": s.get("col", Color(1, 0.5, 0.2)),
 						"dot": true, "ability": s.get("src_slot", ""), "item": s.get("item", ""), "raw": s.get("raw", false),
-						"proc": s.get("proc", false)})
+						"proc": s.get("proc", false), "vamp": s.get("vamp", 0.0)})
 					if dead:
 						return
 				else:
@@ -767,6 +807,8 @@ func recompute_stats() -> void:
 				mult[k] = float(mult.get(k, 1.0)) * s.mult[k]
 		elif s.type == "slow":
 			slow = maxf(slow, s.amount)
+		elif s.type == "block":
+			slow = maxf(slow, float(s.get("slow", 0.0)))
 	if not mult.is_empty():
 		pre_mult = st.duplicate()
 	elif not pre_mult.is_empty():
@@ -780,6 +822,7 @@ func recompute_stats() -> void:
 		ms = 475.0 + (ms - 490.0) * 0.5
 	elif ms > 415.0:
 		ms = 415.0 + (ms - 415.0) * 0.8
+	ms += float(st.get("move_speed_uncapped", 0.0))   # bonus speed that skips the soft cap (Ava's "WEAPON")
 	st.move_speed = maxf(ms, 0.0) * WALK_SPEED_SCALE
 	st.max_hp = maxf(st.max_hp, 1.0)
 	st.size = clampf(st.size, 0.2, 6.0)

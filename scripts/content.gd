@@ -63,8 +63,9 @@ const EFFECT_TYPES := [
 	"mana", "gold", "mark", "remove", "counter", "stasis", "stealth", "spellshield", "grievous",
 	"untargetable", "modify_damage", "transform", "vfx", "attack_reset", "item_cooldown",
 	"shield_break", "fire_event", "passive_cooldown", "reveal", "level_up", "xp", "bond_of_life",
+	"suppress", "jurgen", "tether", "scarabs", "greatshield", "taunt",
 ]
-const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options"]
+const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).
 const ATTACK_EXTRA_KEYS := ["damage", "damage_type", "pierce", "pierce_range", "pierce_width"]
 const ITEM_RARITIES := ["basic", "epic", "legendary", "mythic", "boots", "starter", "consumable", "jungle", "transform"]
@@ -404,6 +405,7 @@ static func build_character(pack: Dictionary, errors: PackedStringArray):
 		var p := {
 			"name": str(passive.get("name", "Passive")),
 			"description": str(passive.get("description", "")),
+			"short": str(passive.get("short", "")),
 			"triggers": [],
 			"icon": null,
 		}
@@ -433,6 +435,8 @@ static func build_character(pack: Dictionary, errors: PackedStringArray):
 		if a is Dictionary:
 			def.abilities[slot] = _ability(a, slot, def, errors)
 
+	# Engine rules for special characters (see AvaKit): team_vote, heavy_armor, low_hp, jurgen.
+	def.rules = raw.get("rules", {}) if raw.get("rules") is Dictionary else {}
 	def.portrait = texture(def, raw.get("portrait", "portrait.png"), true)
 	def.sprite = _sprite(raw.get("sprite"), def, errors)
 	return def
@@ -550,7 +554,7 @@ static func _indicator(list) -> Dictionary:
 			"area":
 				var r := _n(e.get("radius"), 150.0) + _n(e.get("scatter"), 0.0)
 				if _n(e.get("angle"), 360.0) < 359.0:
-					return {"shape": "cone", "radius": r, "angle": _n(e.get("angle"), 90.0)}
+					return {"shape": "cone", "radius": r, "angle": _n(e.get("angle"), 90.0), "inner": _n(e.get("inner_radius"), 0.0)}
 				return {"shape": "self" if str(e.get("at", "pos")) == "self" else "circle", "radius": r}
 			"zone", "trap":
 				return {"shape": "circle", "radius": _n(e.get("radius"), 150.0)}

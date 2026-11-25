@@ -40,6 +40,7 @@ var _notice_t := 9.0
 var minimap: DrawControl
 var minimap_units: DrawControl
 var scores: DrawControl
+var _vote_boxes: Array = []   # scoreboard checkboxes: [Rect2, Ava net id, checked]
 var end_panel: PanelContainer
 var end_label: Label
 var menu_panel: PanelContainer
@@ -216,7 +217,8 @@ func _ready() -> void:
 	scores = DrawControl.new()
 	scores.draw_func = _draw_scores
 	scores.visible = false
-	scores.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scores.mouse_filter = Control.MOUSE_FILTER_PASS
+	scores.gui_input.connect(_on_scores_input)
 	_place(scores, 0.5, 0.5, -380, -260, 760, 520)
 	root.add_child(scores)
 
@@ -370,6 +372,16 @@ func show_scores(on: bool) -> void:
 	scores.visible = on
 
 
+## Ava's team vote: clicking your checkbox on the scoreboard (hold Tab) checks / unchecks it.
+func _on_scores_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		for b in _vote_boxes:
+			if b[0].has_point(event.position):
+				world.send_command("ava_vote", [b[1], not b[2]])
+				scores.accept_event()
+				return
+
+
 func show_end(t: int) -> void:
 	menu_panel.visible = false
 	end_panel.visible = true
@@ -435,7 +447,9 @@ func _process(_delta: float) -> void:
 func _update_rank_ui(ch: Champion) -> void:
 	for slot in plus_buttons:
 		plus_buttons[slot].visible = ch.can_rank_up(slot)
-	var key := "%s|%s|%d" % [str(ch.ranks), str(ch.level), int(ch.stats.ability_haste)]
+	# Short tooltips show live numbers ({expr} in "short"), and Shift switches to the detailed text.
+	var key := "%s|%s|%d|%d|%d|%d|%s" % [str(ch.ranks), str(ch.level), int(ch.stats.ability_haste), int(ch.stats.ability_power),
+		int(ch.stats.attack_damage), int(ch.stats.max_hp), str(Input.is_key_pressed(KEY_SHIFT))]
 	if key != _tooltip_key:
 		_tooltip_key = key
 		_build_tooltips(ch)
@@ -479,9 +493,25 @@ func _update_effects(delta: float, ch: Champion) -> void:
 			_ready_flash[s] = maxf(float(_ready_flash.get(s, 0.0)) - delta * 2.5, 0.0)
 
 
+## Fills each {expression} of a short tooltip with its current value for this rank and these stats.
+func _fill_short(text: String, ch: Champion, rank: int) -> String:
+	var re := RegEx.create_from_string("\\{([^{}]*)\\}")
+	var ctx := {"caster": ch, "target": ch, "team": ch.team, "rank": rank}
+	var out := text
+	for m in re.search_all(text):
+		var v := Effects.num(m.get_string(1), ctx, 0.0)
+		var s := str(int(round(v))) if absf(v - round(v)) < 0.05 or absf(v) >= 20.0 else "%.1f" % v
+		out = out.replace(m.get_string(0), s)
+	return out
+
+
 func _build_tooltips(ch: Champion) -> void:
 	var p: Dictionary = ch.def.passive
-	slot_boxes.p.tooltip_text = "Passive - %s\n%s" % [p.name, p.description]
+	var detail := Input.is_key_pressed(KEY_SHIFT)
+	var pd := str(p.description)
+	if not detail and str(p.get("short", "")) != "":
+		pd = _fill_short(str(p.short), ch, 1) + "\n(hold Shift for details)"
+	slot_boxes.p.tooltip_text = "Passive - %s\n%s" % [p.name, pd]
 	for slot in ["q", "w", "e", "r"]:
 		var ab = ch.def.abilities.get(slot)
 		if ab == null:
@@ -496,9 +526,14 @@ func _build_tooltips(ch: Champion) -> void:
 			meta += "   Cost: %d %s" % [int(cost), "health" if ab.cost_type == "health" else "mana"]
 		meta += "   Range: %d" % int(Effects.num(ab.range, {"caster": ch, "rank": maxi(r, 1)}, 700.0))
 		lines.append(meta)
-		lines.append(str(ab.description))
+		var short := str(ab.get("short", ""))
+		if short != "" and not detail:
+			lines.append(_fill_short(short, ch, maxi(r, 1)))
+			lines.append("(hold Shift for details)")
+		else:
+			lines.append(str(ab.description))
 		var rc = ab.get("recast")
-		if rc is Dictionary:
+		if rc is Dictionary and (short == "" or detail):
 			lines.append("Recast - %s   (cooldown %.1fs)" % [rc.name, ch.ability_cooldown(rc)])
 			lines.append(str(rc.description))
 		if r == 0:
@@ -671,6 +706,29 @@ func _draw_item_slot(c: Control, i: int) -> void:
 	c.draw_string(font, Vector2(3, 12), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.8))
 
 
+## Under an allied Ava whose team vote is open: the count and your checkbox.
+func _draw_vote_row(c: Control, ava: Champion, y: float) -> float:
+	var v = AvaKit.votes.get(ava.net_id)
+	if not (v is Dictionary) or not v.open or ava.team != world.local_team:
+		return y
+	var me := world.local_champion
+	var mine: bool = me != null and v.yes.get(me.net_id, false)
+	var col := Color(1.0, 0.45, 0.45) if v.dis else Color(0.8, 0.6, 1.0)
+	var txt := "Vote to disable Q and R: %d / %d needed%s" % [v.yes.size(), int(v.need), "  -  DISABLED" if v.dis else ""]
+	var x := 64.0
+	if me != null and me != ava:
+		var box := Rect2(x, y - 30, 18, 18)
+		c.draw_rect(box, Color(0.12, 0.12, 0.16))
+		c.draw_rect(box, col, false, 1.5)
+		if mine:
+			c.draw_line(box.position + Vector2(4, 9), box.position + Vector2(8, 14), col, 2.5)
+			c.draw_line(box.position + Vector2(8, 14), box.position + Vector2(15, 4), col, 2.5)
+		_vote_boxes.append([box.grow(4), ava.net_id, mine])
+		x += 26.0
+	c.draw_string(font, Vector2(x, y - 16), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+	return y + 24.0
+
+
 func _draw_slot(c: Control, slot: String) -> void:
 	var r := Rect2(Vector2.ZERO, c.size)
 	c.draw_rect(r, Color(0.07, 0.08, 0.11))
@@ -689,6 +747,11 @@ func _draw_slot(c: Control, slot: String) -> void:
 			icon = ab.icon
 			nm = ab.name
 	var cd: float = ch.cooldowns.get(slot, 0.0) if slot != "p" else 0.0
+	# A recast that ignores the cooldown (Ava's "WEAPON") is usable now: don't grey the slot out.
+	if recast_t > 0.0 and slot != "p":
+		var base_ab = ch.def.abilities.get(slot)
+		if base_ab != null and base_ab.get("recast") is Dictionary and bool(base_ab.recast.get("ignore_cooldown", false)):
+			cd = 0.0
 	var learned: bool = slot == "p" or int(ch.ranks.get(slot, 0)) > 0
 	if icon != null:
 		c.draw_texture_rect(icon, r.grow(-3), false)
@@ -717,6 +780,11 @@ func _draw_slot(c: Control, slot: String) -> void:
 		c.draw_string(font, Vector2(0, 42), txt, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 22)
 	elif slot != "p" and (ch.dead or ch.flags & (Unit.F_STUN | Unit.F_SILENCE | Unit.F_STASIS)):
 		c.draw_rect(r, Color(0, 0, 0, 0.55))
+	if slot != "p" and AvaKit.slot_disabled(ch, slot):
+		# Disabled by Ava's team vote.
+		c.draw_rect(r, Color(0.35, 0.0, 0.05, 0.6))
+		c.draw_line(Vector2(8, 8), c.size - Vector2(8, 8), Color(1, 0.3, 0.3), 4.0)
+		c.draw_line(Vector2(c.size.x - 8, 8), Vector2(8, c.size.y - 8), Color(1, 0.3, 0.3), 4.0)
 	if not learned:
 		c.draw_rect(r, Color(0.02, 0.02, 0.04, 0.72))
 		if ch.can_rank_up(slot):
@@ -867,6 +935,7 @@ func _minimap_input(event: InputEvent) -> void:
 
 func _draw_scores(c: Control) -> void:
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.05, 0.06, 0.08, 0.92))
+	_vote_boxes = []
 	var y := 44.0
 	for t in 2:
 		c.draw_string(font, Vector2(24, y), "%s team  -  %d kills" % [Game.TEAM_NAMES[t], world.kills[t]], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Game.TEAM_COLORS[t])
@@ -899,4 +968,5 @@ func _draw_scores(c: Control) -> void:
 					c.draw_string(font, Vector2(sr.position.x, sr.position.y + 16), str(ceili(ch.sum_cd[i])), HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, 10, Color(1, 0.9, 0.6))
 				c.draw_rect(sr, Color(sp.color), false, 1.0)
 			y += 40.0
+			y = _draw_vote_row(c, ch, y)
 		y += 20.0
