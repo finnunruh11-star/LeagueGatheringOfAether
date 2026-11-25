@@ -32,6 +32,7 @@ func setup(d: Dictionary) -> void:
 	base_stats.attack_damage = 0.0
 	base_stats.vision = 150.0
 	gold_value = 3.0
+	follow_recall = true       # Ava's finished recall takes it to the fountain too
 	slot_i = randi() % 6
 
 
@@ -44,6 +45,7 @@ func init_server(owner, duration: float, e: Dictionary, ctx: Dictionary) -> void
 	super.init_server(owner, duration, e, ctx)
 	cfg = AvaKit.rules(owner).get("scarab", {})
 	gold_value = Effects.num(cfg.get("gold"), ctx, 3.0)
+	area_damage_taken = Effects.num(cfg.get("area_damage_taken"), ctx, 0.5)
 	_refresh_stats()
 	recompute_stats()
 	hp = stats.max_hp
@@ -68,11 +70,13 @@ func _ctx(t = null) -> Dictionary:
 func _refresh_stats() -> void:
 	if not is_instance_valid(owner_unit):
 		return
-	var ctx := _ctx()
-	base_stats.max_hp = Effects.num(cfg.get("max_hp", "110 + 20 * max(level - 6.0, 0.0) + [0, 100, 250][rank - 1] + 0.2 * bonus_hp"), ctx, 110.0)
+	var ctx: Dictionary = _ctx()
+	base_stats.max_hp = Effects.num(cfg.get("max_hp", "160 + 190.0 / 12.0 * max(level - 6.0, 0.0) + [0, 100, 250][rank - 1] + 0.2 * bonus_hp"), ctx, 160.0)
 	base_stats.armor = Effects.num(cfg.get("armor", "0.5 * armor"), ctx, 0.0)
 	base_stats.magic_resist = Effects.num(cfg.get("magic_resist", "0.5 * mr"), ctx, 0.0)
-	base_stats.move_speed = Effects.num(cfg.get("move_speed", "560 + 0.3 * ap"), ctx, 560.0)
+	# Its speed skips the engine's soft cap above 415 (slows still apply): 610 really is 610.
+	base_stats.move_speed = 0.0
+	base_stats["move_speed_uncapped"] = Effects.num(cfg.get("move_speed", "610 + 0.2 * ap"), ctx, 610.0)
 	# A scarab stuck to an enemy doesn't reveal it.
 	base_stats.vision = 0.0 if state == "on" else Effects.num(cfg.get("vision", 150.0), ctx, 150.0)
 	stats_dirty = true
@@ -88,7 +92,7 @@ func _think(delta: float) -> void:
 		_stat_t = 0.25
 		_refresh_stats()
 	state_t += delta
-	var low := AvaKit.is_low(o)
+	var low: bool = AvaKit.is_low(o)
 	# Leash (not while stuck to a target): outside the circle it flies back; 3s outside and it dies.
 	if state != "on" and state != "perch" and global_position.distance_to(o.global_position) > leash:
 		outside_t += delta
@@ -140,7 +144,7 @@ func _act(delta: float) -> void:
 	if att_id != 0 or not can_move():
 		return
 	var o = owner_unit
-	var to := global_position
+	var to: Vector2 = global_position
 	match state:
 		"go":
 			if _alive(target):
@@ -149,7 +153,7 @@ func _act(delta: float) -> void:
 			to = o.global_position
 		"follow":
 			to = o.global_position + Vector2(-o.facing * (o.radius + 30.0 + slot_i * 9.0), -10.0)
-	var d := to - global_position
+	var d: Vector2 = to - global_position
 	if d.length() < 2.0:
 		return
 	var spd: float = stats.move_speed
@@ -188,24 +192,34 @@ func _go(t, keep_carry := false) -> void:
 	_set_state("go")
 
 
-## Champions first, then minions, then everything else (summons). Inside the leash around Ava,
-## at most 3 scarabs per target, spread evenly, closest to `from` first among equals.
+## Champions first, then minions, then epic monsters, other monsters, and anything else (summons).
+## Monsters only while they are in combat. Inside the leash around Ava, at most 3 scarabs per
+## target, spread evenly, closest to `from` first among equals.
 func _pick(from: Vector2) -> Unit:
 	var o = owner_unit
-	var tiers := [[], [], []]
+	var tiers: Array = [[], [], [], [], []]
 	for u in world.units:
 		if u.team == team or u.dead or u.is_structure or u.is_ward or u.flags & (Unit.F_STASIS | Unit.F_UNTARGETABLE):
 			continue
 		if u.global_position.distance_to(o.global_position) > leash:
 			continue
-		tiers[0 if u.is_champion else (1 if u is Minion else 2)].append(u)
-	var cap := int(Effects.num(cfg.get("max_per_target"), {}, 3.0))
+		var tier: int = 4
+		if u.is_champion:
+			tier = 0
+		elif u is Minion:
+			tier = 1
+		elif u is Monster:
+			if u.passive or u.resetting or u.attack_target == null:
+				continue   # never monsters that aren't fighting
+			tier = 2 if u.epic else 3
+		tiers[tier].append(u)
+	var cap: int = int(Effects.num(cfg.get("max_per_target"), {}, 3.0))
 	for tier in tiers:
 		var best: Unit = null
-		var best_n := cap
-		var best_d := INF
+		var best_n: int = cap
+		var best_d: float = INF
 		for u in tier:
-			var n := _claims(u)
+			var n: int = _claims(u)
 			if n >= cap:
 				continue
 			var d: float = u.global_position.distance_to(from)
@@ -251,23 +265,29 @@ func _roll() -> int:
 func _let_go() -> void:
 	var o: Champion = owner_unit
 	var t = target
-	var ctx := _ctx(t)
-	var k := _roll()
+	var ctx: Dictionary = _ctx(t)
+	var k: int = _roll()
 	var m: float = ROLLS[k]
 	var hit := {"vfx": ROLL_VFX[k], "col": color, "dir": 0.0, "ability": "r", "aoe": false}
 	var dealt := 0.0
-	var md := Effects.num(cfg.get("magic"), ctx, 0.0) * m
-	var td := Effects.num(cfg.get("true"), ctx, 0.0) * m
-	if not t.is_champion and not (t is Minion) and cfg.has("monster_cap"):
-		pass   # no jungle monsters in this game yet (cap: rules.scarab.monster_cap)
+	var md: float = Effects.num(cfg.get("magic"), ctx, 0.0) * m
+	var td: float = Effects.num(cfg.get("true"), ctx, 0.0) * m
+	if t is Monster and cfg.has("monster_cap"):
+		# Against monsters a scarab's hit (after the roll) is capped.
+		var cap_v: float = Effects.num(cfg.get("monster_cap"), ctx, 1.0e9)
+		if md + td > cap_v:
+			var f: float = cap_v / (md + td)
+			md *= f
+			td *= f
 	if md > 0.0:
 		dealt += t.take_damage(md, o, "magic", hit)
 	if td > 0.0 and _alive(t):
-		var h2 := hit.duplicate()
+		var h2: Dictionary = hit.duplicate()
 		h2.vfx = "none"
 		dealt += t.take_damage(td, o, "true", h2)
 	if dealt > 0.0:
-		carry = 1.0 if t.is_champion else Effects.num(cfg.get("minor_heal"), ctx, 0.25)
+		var full: bool = t.is_champion or (t is Monster and t.epic)
+		carry = 1.0 if full else Effects.num(cfg.get("minor_heal"), ctx, 0.25)
 	_unstick()
 	target = null
 	_set_state("home")
@@ -277,8 +297,8 @@ func _let_go() -> void:
 func _arrive_home(low: bool) -> void:
 	var o: Champion = owner_unit
 	if carry > 0.0:
-		var ctx := _ctx(o)
-		var k := _roll()
+		var ctx: Dictionary = _ctx(o)
+		var k: int = _roll()
 		o.heal(Effects.num(cfg.get("heal"), ctx, 0.0) * ROLLS[k] * carry, o, true)
 		carry = 0.0
 	if sneaky:
@@ -297,6 +317,22 @@ func _perch_pos(o: Unit) -> Vector2:
 	return o.global_position + Vector2.from_angle(-PI / 2.0 + (slot_i - 2.5) * 0.45) * (o.radius + 20.0)
 
 
+## Ava's recall finished: it came along, wherever it was. It lets go and sits on her again.
+func on_owner_recalled() -> void:
+	var o = owner_unit
+	_unstick()
+	target = null
+	outside_t = 0.0
+	if sneaky:
+		sneaky = false
+		remove_status_id("scarab_sneak")
+	if AvaKit.is_low(o):
+		_set_state("follow")
+	else:
+		_stick(o)
+		_set_state("perch")
+
+
 func _wither() -> void:
 	world.fx("blast", {"pos": global_position, "radius": radius * 3.0, "color": Color(0.35, 0.42, 0.22), "angle": 360.0,
 		"dir": Vector2.RIGHT, "vfx": "smoke", "team": team})
@@ -311,7 +347,7 @@ func _on_death() -> void:
 # ---------------------------------------------------------------- network ---
 
 func net_state() -> PackedFloat32Array:
-	var s := super.net_state()
+	var s: PackedFloat32Array = super.net_state()
 	s.append_array([att_id, att_frac, carry, 1.0 if sneaky else 0.0, owner_id, outside_t])
 	return s
 
@@ -341,17 +377,17 @@ func _draw_ground() -> void:
 func _draw_body() -> void:
 	if _hidden_for_me():
 		return
-	var c := color.lerp(Color.WHITE, 0.6) if flash > 0.0 else color
+	var c: Color = color.lerp(Color.WHITE, 0.6) if flash > 0.0 else color
 	if outside_t > 0.0:
 		c = c.lerp(Color(0.45, 0.5, 0.3), clampf(outside_t / 3.0, 0.0, 1.0))
-	var r := radius
+	var r: float = radius
 	if carry > 0.0:
 		# Carrying a heal back to Ava: glows, brighter from a champion.
 		var a := 0.55 if carry >= 1.0 else 0.25
 		draw_circle(Vector2.ZERO, r * 2.0, Color(0.6, 1.0, 0.5, a * (0.7 + 0.3 * sin(life * 10.0))))
-	var leg := sin(life * 30.0) * 2.0
+	var leg: float = sin(life * 30.0) * 2.0
 	for i in 3:
-		var y := (i - 1) * r * 0.5
+		var y: float = (i - 1) * r * 0.5
 		draw_line(Vector2(-r * 0.4, y), Vector2(-r * 1.1, y + leg), c.darkened(0.5), 1.5)
 		draw_line(Vector2(r * 0.4, y), Vector2(r * 1.1, y - leg), c.darkened(0.5), 1.5)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(0.8, 1.0))

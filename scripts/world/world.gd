@@ -216,8 +216,6 @@ func _create(kind: String, id: int, data: Dictionary) -> Node:
 		"minion": e = Minion.new()
 		"tower": e = Tower.new()
 		"summon": e = Summon.new()
-		"jurgen": e = Jurgen.new()
-		"scarab": e = Scarab.new()
 		"dummy": e = Dummy.new()
 		"monster": e = Monster.new()
 		"projectile":
@@ -230,8 +228,10 @@ func _create(kind: String, id: int, data: Dictionary) -> Node:
 			e = Tether.new()
 			layer = zone_layer
 		_:
-			push_error("Unknown entity kind: " + kind)
-			return null
+			e = Kits.new_entity(kind)   # entity kinds a character kit added
+			if e == null:
+				push_error("Unknown entity kind: " + kind)
+				return null
 	e.world = self
 	e.net_id = id
 	e.puppet = not is_server
@@ -758,8 +758,8 @@ func on_unit_died(u: Unit, killer) -> void:
 				helpers.append(h)
 		# Killed by a teammate's friendly fire (Ava): an execution. Nobody but a recent enemy gets credit.
 		var executor = credit if is_instance_valid(credit) and credit is Champion and credit.team == u.team and credit != u else null
-		if executor != null:
-			AvaKit.on_ally_killed(executor, u)
+		if executor != null and executor.hooks.has("ally_kill"):
+			executor.hooks.ally_kill.call(executor, u)
 		if ck != null:
 			ck.kills += 1
 			ck.add_gold(KILL_GOLD, u.global_position)

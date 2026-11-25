@@ -187,6 +187,20 @@ static func num(v, ctx: Dictionary, def := 0.0) -> float:
 	return def
 
 
+## Tooltip text with live numbers: every {expression} is replaced by its value for `ctx`
+## (caster, rank), e.g. "deals {40 + 0.4 * ap} magic damage". Text without braces is unchanged.
+static func fill_text(text: String, ctx: Dictionary) -> String:
+	if text.find("{") < 0:
+		return text
+	var re := RegEx.create_from_string("\\{([^{}]*)\\}")
+	var out: String = text
+	for m in re.search_all(text):
+		var v: float = num(m.get_string(1), ctx, 0.0)
+		var shown: String = str(roundi(v)) if absf(v - roundf(v)) < 0.05 or absf(v) >= 20.0 else "%.1f" % v
+		out = out.replace(m.get_string(0), shown)
+	return out
+
+
 ## A damage type: "physical" / "magic" / "true", or an expression returning one of them,
 ## e.g. "'physical' if ad > ap else 'magic'".
 static func damage_type(v, ctx: Dictionary, def := "magic") -> String:
@@ -504,8 +518,6 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 					hit.crit = true
 				if e.has("vamp"):
 					hit.vamp = num(e.vamp, ctx, 0.0)
-				if bool(e.get("self_vamp", false)):
-					hit.self_vamp = true
 				if bool(e.get("dot", false)):
 					hit.dot = true
 				u.take_damage(amt, c, damage_type(e.get("damage_type"), ctx), hit)
@@ -565,12 +577,6 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			if u and not _blocked(u, ctx):
 				_add(u, {"type": type, "time": _cc_time(u, e, ctx, 1.0)}, e, ctx)
 				_cc_event(type, u, ctx)
-		"suppress":
-			# A stun that tenacity doesn't shorten and cleanse doesn't remove.
-			var u := _unit(e, ctx)
-			if u and not u.is_structure and not _blocked(u, ctx):
-				_add(u, {"type": "stun", "suppress": true, "time": num(e.get("duration"), ctx, 1.5)}, e, ctx)
-				_cc_event("stun", u, ctx)
 		"invulnerable", "stasis", "stealth", "untargetable":
 			var u := _unit(e, ctx)
 			if u:
@@ -744,12 +750,13 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			z.init_server(e, sub(ctx))
 		"summon":
 			_summon(e, ctx)
-		"jurgen":
-			AvaKit.jurgen_effect(e, ctx)
-		"scarabs":
-			AvaKit.scarabs_effect(e, ctx)
-		"greatshield":
-			AvaKit.greatshield_effect(e, ctx)
+		"guard":
+			# Raised guard (like Ava's W block): damage minus `flat` before armor/MR, then only `cut` of the rest
+			# (true damage ignores both); can't attack or cast; slowed by `slow`.
+			var u := _unit(e, ctx)
+			if u:
+				_add(u, {"type": "guard", "time": num(e.get("duration"), ctx, 1.0), "flat": num(e.get("flat"), ctx, 0.0),
+					"cut": num(e.get("cut"), ctx, 1.0), "slow": num(e.get("slow"), ctx, 0.0)}, e, ctx)
 		"taunt":
 			# Forced to attack the caster (can't move otherwise or cast) for `duration`.
 			var u := _unit(e, ctx)
@@ -759,7 +766,7 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				_cc_event("taunt", u, ctx)
 				w.fx("text", {"pos": u.global_position + Vector2(0, -60), "text": "Taunted!", "color": Color(1.0, 0.45, 0.35), "size": 18})
 		"tether":
-			AvaKit.tether_effect(e, ctx)
+			Tether.effect_run(e, ctx)
 		"delay":
 			var c2 := sub(ctx)
 			w.schedule(num(e.get("time", e.get("duration")), ctx, 1.0), func(): run(e.get("effects"), c2))
@@ -815,7 +822,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 		"vfx":
 			_vfx(e, ctx)
 		_:
-			push_warning("Unknown effect type '%s'" % type)
+			if not Kits.run_effect(type, e, ctx):   # effect types a character kit added
+				push_warning("Unknown effect type '%s'" % type)
 
 
 # ----------------------------------------------------------------- helpers ---
@@ -975,7 +983,7 @@ static func _area_now(e: Dictionary, ctx: Dictionary, center: Vector2, radius: f
 	var targets := []
 	for u in w.query(center, radius, int(ctx.get("team", 0)), str(e.get("affects", "enemies")), bool(e.get("hits_structures", false)),
 			bool(e.get("wards", false))):
-		if u == skip or (bool(e.get("exclude_self", false)) and u == caster) or (bool(e.get("exclude_jurgen", false)) and u is Jurgen):
+		if u == skip or (bool(e.get("exclude_self", false)) and u == caster):
 			continue
 		# "inner_radius": only units at least this far from the center (a ring, e.g. the edge of Ava's E).
 		if e.has("inner_radius") and u.global_position.distance_to(center) < num(e.inner_radius, ctx, 0.0):

@@ -32,6 +32,7 @@ extends Node
 ##   cmd:NAME       A runs a champion command without arguments (e.g. cmd:stop)
 ##   time:S         set the match clock to S seconds     ally_minion   spawn an allied minion 500 units behind A
 ##   sum_minion:N   A uses summoner N on that allied minion        kill_ally_minion   it dies
+##   summons        list A's living summons (kind, HP, distance to A, statuses)
 
 var world: World
 var a: Champion
@@ -256,6 +257,14 @@ func _ready() -> void:
 			"move":
 				a.move_goal = a.global_position + Vector2(v, 0)
 				await _wait(absf(v) / maxf(a.stats.move_speed, 1.0) + 0.2)
+			"summons":
+				var n := 0
+				for u in world.units:
+					if u is Summon and not u.dead and u.owner_unit == a:
+						n += 1
+						print("[itemtest] summon %s %s hp %d/%d dist to A %.0f statuses %s" % [u.kind, u.display_name, u.hp, u.stats.max_hp,
+							u.global_position.distance_to(a.global_position), str(u.statuses.map(func(x): return x.get("id", x.type)))])
+				print("[itemtest] summons: %d" % n)
 			"wait":
 				await _wait(v)
 			"stats":

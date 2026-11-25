@@ -66,7 +66,7 @@ const EFFECT_TYPES := [
 	"mana", "gold", "mark", "remove", "counter", "stasis", "stealth", "spellshield", "grievous",
 	"untargetable", "modify_damage", "transform", "vfx", "attack_reset", "item_cooldown",
 	"shield_break", "fire_event", "passive_cooldown", "reveal", "level_up", "xp", "bond_of_life",
-	"suppress", "jurgen", "tether", "scarabs", "greatshield", "taunt",
+	"tether", "taunt", "guard",
 ]
 const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).
@@ -441,7 +441,7 @@ static func build_character(pack: Dictionary, errors: PackedStringArray):
 		if a is Dictionary:
 			def.abilities[slot] = _ability(a, slot, def, errors)
 
-	# Engine rules for special characters (see AvaKit): team_vote, heavy_armor, low_hp, jurgen.
+	# Engine rules for characters with a kit (see Kits, e.g. AvaKit): read by the kit, ignored otherwise.
 	def.rules = raw.get("rules", {}) if raw.get("rules") is Dictionary else {}
 	def.portrait = texture(def, raw.get("portrait", "portrait.png"), true)
 	def.sprite = _sprite(raw.get("sprite"), def, errors)
@@ -607,7 +607,7 @@ static func _validate(list, where: String, errors: PackedStringArray) -> void:
 			errors.append(where + ": every effect must be an object { \"type\": ... }")
 			continue
 		var t := str(e.get("type", ""))
-		if not EFFECT_TYPES.has(t):
+		if not EFFECT_TYPES.has(t) and not Kits.has_effect(t):
 			errors.append("%s: unknown effect type '%s'" % [where, t])
 		if e.get("attack") is Dictionary and e.attack.has("on_hit"):
 			_validate(e.attack.on_hit, where + " > attack.on_hit", errors)

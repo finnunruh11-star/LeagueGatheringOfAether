@@ -52,6 +52,13 @@ var gold_value := 0.0
 var is_ward := false        # wards: take 1 damage per basic attack, ignored by minions/towers
 var reveal := false         # reveals stealthed enemies inside its vision (control wards)
 var aggro_priority := 0.0   # added to towers' and minions' target score: negative = attacked first (Jürgen)
+var area_damage_taken := 1.0   # multiplier on damage from area effects ("aoe" hits), e.g. 0.5 for Ava's scarabs
+## Character-kit callbacks (see Kits): hook name -> Callable. Empty for almost every unit.
+##   "guard_hit"(unit, src, hit)  a hit landed while a "guard" status was up
+##   "ally_damage"(unit, victim, dealt)  this unit (or its summon) damaged its own team
+##   "ally_kill"(unit, victim)  this unit's damage killed a teammate (an execution)
+##   "tick"(champion, delta), "item_stats"(champion, st, mult, item_totals), "draw"(champion, node)
+var hooks: Dictionary = {}
 
 var base_stats := Content.DEFAULT_STATS.duplicate()
 var stats := Content.DEFAULT_STATS.duplicate()
@@ -382,12 +389,12 @@ func can_move() -> bool:
 
 func can_attack() -> bool:
 	return not dead and forced == null and stats.attack_damage > 0.0 and not has_status("stun") and not has_status("stasis") \
-		and not has_status("block")
+		and not has_status("guard")
 
 
 func can_cast() -> bool:
 	return not attack_action_locked() and not dead and forced == null and not has_status("stun") and not has_status("silence") and not has_status("stasis") \
-		and not has_status("block") and not has_status("taunt")
+		and not has_status("guard") and not has_status("taunt")
 
 
 func trigger(_event: String, _target = null, _pos = null, _extra := {}, _only := "") -> bool:
@@ -587,9 +594,12 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 		amount = 1.0 if hit.get("attack", false) else 0.0
 		raw = true
 	var before_mit := amount
-	var blocking := has_status("block")
-	if blocking:
-		amount = AvaKit.block_pre(self, amount, dtype)   # Ava's greatshield: flat reduction first
+	if hit.get("aoe", false):
+		amount *= area_damage_taken
+	# "guard" status: minus a flat amount before armor/MR, then only `cut` of the rest (true damage ignores it).
+	var guard: Dictionary = find_status("guard") if not statuses.is_empty() else {}
+	if not guard.is_empty() and dtype != "true":
+		amount = maxf(amount - float(guard.get("flat", 0.0)), 0.0)
 	if not raw:
 		if src != null:
 			amount *= src.stats.get("damage_mult", 1.0)
@@ -608,8 +618,11 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 		vars.dmg = info.amount
 		trigger("take_damage_pre", src, null, vars)
 		amount = maxf(info.amount, 0.0)
-	if blocking:
-		amount = AvaKit.block_post(self, amount, src, dtype, hit)   # then a third of the rest, parries
+	if not guard.is_empty():
+		if dtype != "true":
+			amount *= float(guard.get("cut", 1.0))
+		if hooks.has("guard_hit"):
+			hooks.guard_hit.call(self, src, hit)
 	if amount <= 0.0 or dead:
 		return 0.0
 	var dealt := amount
@@ -624,8 +637,8 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 	var credit = src
 	if src != null and friendly:
 		credit = _credit_of(src)
-		if credit is Champion and is_champion:
-			AvaKit.on_ally_damage(credit, self, dealt)
+		if is_champion and credit.hooks.has("ally_damage"):
+			credit.hooks.ally_damage.call(credit, self, dealt)
 	elif src != null:
 		credit = _credit_of(src)
 		var vamp: float = src.stats.get("omnivamp", 0.0)
@@ -642,11 +655,6 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			if is_champion:
 				credit.enter_combat()
 				enter_combat()
-	elif source == self and hit.get("self_vamp", false):
-		# Damage you deal to yourself that your omnivamp still heals (Ava's R).
-		var sv: float = stats.get("omnivamp", 0.0)
-		if sv > 0.0:
-			heal(dealt * sv, self, false)
 	world.on_damage(self, dealt, src, dtype, hit)
 	var raw_dealt := before_mit
 	if src != null and not friendly:
@@ -846,7 +854,7 @@ func _interrupted() -> void:
 
 func cleanse(cc_only := false) -> void:
 	var types: Array = CC_TYPES if cc_only else HARD_CC
-	statuses = statuses.filter(func(s): return not s.type in types or s.get("suppress", false))
+	statuses = statuses.filter(func(s): return not s.type in types)
 	stats_dirty = true
 
 
@@ -905,7 +913,7 @@ func recompute_stats() -> void:
 				mult[k] = float(mult.get(k, 1.0)) * s.mult[k]
 		elif s.type == "slow":
 			slow = maxf(slow, s.amount)
-		elif s.type == "block":
+		elif s.type == "guard":
 			slow = maxf(slow, float(s.get("slow", 0.0)))
 	if not mult.is_empty():
 		pre_mult = st.duplicate()
@@ -922,7 +930,7 @@ func recompute_stats() -> void:
 		ms = 415.0 + (ms - 415.0) * 0.8
 	elif ms > 0.0 and ms < 220.0:
 		ms = 110.0 + ms * 0.5
-	ms += float(st.get("move_speed_uncapped", 0.0))   # bonus speed that skips the soft cap
+	ms += float(st.get("move_speed_uncapped", 0.0)) * (1.0 - slow)   # speed that skips the soft cap (slows still apply)
 	st.move_speed = maxf(ms, 0.0)
 	st.max_hp = maxf(st.max_hp, 1.0)
 	st.size = clampf(st.size, 0.2, 6.0)
