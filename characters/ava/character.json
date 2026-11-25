@@ -82,8 +82,8 @@
     "mana_regen": 1.2,
     "attack_damage": 53,
     "ability_power": 0,
-    "attack_speed": 0.6,
-    "attack_range": 520,
+    "attack_speed": 0.51,
+    "attack_range": 390,
     "armor": 17,
     "magic_resist": 22,
     "move_speed": 350,
@@ -132,7 +132,7 @@
       "leash": 540,
       "tick": 0.25,
       "slow": 0.2,
-      "magic_dps": "[35, 37, 39, 41, 50][rank - 1] + [0.10, 0.12, 0.14, 0.16, 0.20][rank - 1] * ap",
+      "magic_dps": "[27, 29, 31, 33, 42][rank - 1] + [0.10, 0.12, 0.14, 0.16, 0.20][rank - 1] * ap",
       "true_dps": "[5, 10, 15, 20, 25][rank - 1] + [0.0, 0.02, 0.04, 0.06, 0.10][rank - 1] * ap",
       "drain": "[0.01, 0.02, 0.03, 0.05, 0.08][rank - 1]",
       "drain_non_champion": 1.0,
@@ -160,7 +160,7 @@
           "id": "ava_weapon",
           "duration": 4.5,
           "add": {
-            "attack_range": -400
+            "attack_range": -270
           },
           "attack": {
             "ranged": false,
