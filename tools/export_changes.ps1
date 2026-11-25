@@ -16,7 +16,9 @@ $stage = Join-Path $env:TEMP 'LeagueAether-changes'
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage, $out | Out-Null
 
-git bundle create (Join-Path $stage 'changes.bundle') "$baseSha..HEAD" 2>$null
+$branch = (git branch --show-current).Trim()
+if (-not $branch) { throw 'Check out a branch first (the bundle carries it as refs/heads/<branch>).' }
+git bundle create (Join-Path $stage 'changes.bundle') $branch "^$baseSha" 2>$null
 if ($LASTEXITCODE -ne 0) { throw 'git bundle failed' }
 $patch = Join-Path $stage 'changes.patch'
 git diff --binary $baseSha HEAD "--output=$patch"
