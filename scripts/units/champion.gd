@@ -190,6 +190,10 @@ func command(cmd: String, args: Array) -> void:
 			autobuy = args.size() > 0 and args[0] is bool and args[0]
 			_shop_t = 0.0
 			return
+		"ava_vote":
+			if args.size() > 1 and (args[0] is int or args[0] is float) and args[1] is bool:
+				AvaKit.set_vote(world.entities.get(int(args[0])), self, args[1])
+			return
 	if dead:
 		return
 	match cmd:
@@ -237,9 +241,13 @@ func command(cmd: String, args: Array) -> void:
 
 func cast(slot: String, aim: Vector2, tid: int) -> bool:
 	var ab = active_ability(slot)
-	if ab == null or int(ranks.get(slot, 0)) <= 0 or dead or cooldowns.get(slot, 0.0) > 0.0 or not can_cast() or casting != null:
+	var is_recast := ab != null and recasts.has(slot) and not is_same(ab, base_ability(slot))
+	# A recast with "ignore_cooldown" (Ava's "WEAPON") works while the slot is on cooldown and leaves it running.
+	var free: bool = is_recast and bool(ab.get("ignore_cooldown", false))
+	if ab == null or int(ranks.get(slot, 0)) <= 0 or dead or (cooldowns.get(slot, 0.0) > 0.0 and not free) or not can_cast() or casting != null:
 		return false
-	var is_recast := recasts.has(slot) and not is_same(ab, base_ability(slot))
+	if AvaKit.slot_disabled(self, slot):
+		return false
 	var ctx := _make_ctx(ab, aim, tid)
 	if ctx.is_empty():
 		return false
@@ -255,8 +263,9 @@ func cast(slot: String, aim: Vector2, tid: int) -> bool:
 				return false
 			mana -= cost
 	var cd := ability_cooldown(ab, ctx)
-	cooldowns[slot] = cd
-	cd_total[slot] = maxf(cd, 0.01)
+	if not free:
+		cooldowns[slot] = cd
+		cd_total[slot] = maxf(cd, 0.01)
 	if is_recast:
 		_spend_recast(slot)
 	_cancel_recall()
@@ -313,7 +322,7 @@ func _execute(ab: Dictionary, ctx: Dictionary) -> void:
 	world.fx("cast", {"p": global_position, "c": color, "v": net_id, "d": Vector2(ctx.dir).angle(), "s": ab.slot})
 	Effects.run(ab.effects, ctx)
 	trigger("cast", self, ctx.pos, {"cast_slot": ab.slot, "amount": float(ctx.get("cost_paid", 0.0))})
-	if ab.get("recast") is Dictionary and not dead:
+	if ab.get("recast") is Dictionary and not dead and not bool(ab.get("manual_recast", false)):
 		_open_recast(ab, ctx)
 
 
@@ -378,7 +387,7 @@ func _close_recast(slot: String) -> void:
 	recast_left[slot] = 0.0
 	recast_charges[slot] = 0
 	var ab = base_ability(slot)
-	if ab != null:
+	if ab != null and not (ab.get("recast") is Dictionary and bool(ab.recast.get("ignore_cooldown", false))):
 		var cd := ability_cooldown(ab)
 		cooldowns[slot] = cd
 		cd_total[slot] = maxf(cd, 0.01)
@@ -387,7 +396,7 @@ func _close_recast(slot: String) -> void:
 func _make_ctx(ab: Dictionary, aim: Vector2, tid: int) -> Dictionary:
 	var r := maxi(int(ranks.get(ab.slot, 1)), 1)
 	var ctx := {"caster": self, "team": team, "ability": ab.name, "char": char_id, "color": color,
-		"origin": global_position, "target": self, "i": 0, "rank": r, "src_slot": ab.slot}
+		"origin": global_position, "target": self, "i": 0, "rank": r, "src_slot": ab.slot, "tid": tid}
 	if ab.get("auto_rank", false) and ab.slot in SLOTS:
 		ctx.rank_mult = 1.0 + (0.5 if ab.slot == "r" else 0.25) * (r - 1)
 	var rng := Effects.num(ab.range, ctx, 700.0)
@@ -917,6 +926,7 @@ func use_item(slot: int, aim: Vector2, tid: int) -> bool:
 func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 	var legendary := 0
 	var mythic = null
+	var item_res := {"armor": 0.0, "magic_resist": 0.0}   # armor/MR from items (Ava's heavy armor)
 	for inst in items:
 		if inst == null:
 			continue
@@ -929,14 +939,21 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 			mythic = it
 		for k in it.stats:
 			var v = it.stats[k]
-			st[k] = float(st.get(k, 0.0)) + (v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 0.0))
+			var add: float = v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 0.0)
+			st[k] = float(st.get(k, 0.0)) + add
+			if item_res.has(k):
+				item_res[k] += add
 		for k in it.stats_mult:
 			var v = it.stats_mult[k]
 			mult[k] = float(mult.get(k, 1.0)) * (v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 1.0))
 	if mythic != null and legendary > 0:
 		for k in mythic.mythic_stats:
 			var v = mythic.mythic_stats[k]
-			st[k] = float(st.get(k, 0.0)) + legendary * (v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 0.0))
+			var add: float = legendary * (v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 0.0))
+			st[k] = float(st.get(k, 0.0)) + add
+			if item_res.has(k):
+				item_res[k] += add
+	AvaKit.item_stats(self, st, mult, item_res.armor, item_res.magic_resist)
 
 
 # -------------------------------------------------------------- summoners ---
@@ -1205,6 +1222,7 @@ func _think(delta: float) -> void:
 	for s in SLOTS:
 		if cooldowns[s] > 0.0:
 			cooldowns[s] = maxf(cooldowns[s] - delta, 0.0)
+	AvaKit.tick(self, delta)
 	_tick_summoners(delta)
 	if autobuy and not is_bot:
 		_autobuy(delta)
@@ -1272,10 +1290,22 @@ func _tick_items(delta: float) -> void:
 
 
 func _act(delta: float) -> void:
+	if casting != null and not casting.has("summoner") and recall_timer <= 0.0 and not has_status("stasis"):
+		# Abilities with "cast_move" (0.6 = 60% speed) let you walk while casting.
+		velocity = Vector2.ZERO
+		var cm := float(casting.ab.get("cast_move", 0.0))
+		if cm > 0.0 and can_move():
+			if move_dir != Vector2.ZERO:
+				velocity = move_dir * stats.move_speed * cm
+			elif move_goal != null:
+				if _move_toward(move_goal, delta, false):
+					move_goal = null
+				velocity *= cm
+		return
 	if casting != null or recall_timer > 0.0 or has_status("stasis"):
 		velocity = Vector2.ZERO
 		return
-	if move_dir != Vector2.ZERO and attack_target == null:
+	if move_dir != Vector2.ZERO and attack_target == null and taunted_by() == null:
 		velocity = Vector2.ZERO
 		if can_move():
 			velocity = move_dir * stats.move_speed
@@ -1331,6 +1361,13 @@ func _interrupted() -> void:
 	if casting != null:
 		if casting.has("summoner"):
 			_refund_channel(int(casting.summoner))
+		elif bool(casting.ab.get("uninterruptible", false)):
+			return   # only death cancels it
+		elif casting.ab.has("interrupt_cooldown"):
+			# The mana stays spent; the ability goes on this (short) cooldown instead of its full one.
+			var slot: String = casting.ab.slot
+			cooldowns[slot] = maxf(Effects.num(casting.ab.interrupt_cooldown, casting.ctx, 3.0), 0.0)
+			cd_total[slot] = maxf(cooldowns[slot], 0.01)
 		casting = null
 		clear_windup()
 
@@ -1581,6 +1618,7 @@ func _draw_overlay(n: Node2D) -> void:
 	super._draw_overlay(n)
 	if dead:
 		return
+	AvaKit.draw_overlay(self, n)
 	var top := bar_top()
 	var font := ThemeDB.fallback_font
 	var w := bar_width()

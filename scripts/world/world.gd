@@ -205,12 +205,17 @@ func _create(kind: String, id: int, data: Dictionary) -> Node:
 		"minion": e = Minion.new()
 		"tower": e = Tower.new()
 		"summon": e = Summon.new()
+		"jurgen": e = Jurgen.new()
+		"scarab": e = Scarab.new()
 		"dummy": e = Dummy.new()
 		"projectile":
 			e = Projectile.new()
 			layer = proj_layer
 		"zone":
 			e = Zone.new()
+			layer = zone_layer
+		"tether":
+			e = Tether.new()
 			layer = zone_layer
 		_:
 			push_error("Unknown entity kind: " + kind)
@@ -733,6 +738,10 @@ func on_unit_died(u: Unit, killer) -> void:
 			var h = entities.get(id)
 			if h is Champion and h != ck and h.team != u.team and time - float(u.damagers[id]) < 10.0:
 				helpers.append(h)
+		# Killed by a teammate's friendly fire (Ava): an execution. Nobody but a recent enemy gets credit.
+		var executor = credit if is_instance_valid(credit) and credit is Champion and credit.team == u.team and credit != u else null
+		if executor != null:
+			AvaKit.on_ally_killed(executor, u)
 		if ck != null:
 			ck.kills += 1
 			ck.add_gold(KILL_GOLD, u.global_position)
@@ -741,10 +750,10 @@ func on_unit_died(u: Unit, killer) -> void:
 		for h in helpers:
 			h.add_gold(ASSIST_GOLD / helpers.size(), u.global_position)
 			h.on_takedown(u, true)
-		fx("kill", {"k": ck.net_id if ck != null else 0, "v": u.net_id})
+		fx("kill", {"k": ck.net_id if ck != null else 0, "v": u.net_id, "x": executor.net_id if executor != null else 0})
 		_give_xp(u.global_position, u.team, 90.0 + 30.0 * u.level, ck)
 	else:
-		if is_instance_valid(credit) and credit is Champion:
+		if is_instance_valid(credit) and credit is Champion and credit.team != u.team:
 			if u.gold_value > 0.0:
 				credit.add_gold(u.gold_value, u.global_position)
 			credit.on_kill(u)
@@ -1189,6 +1198,15 @@ func _draw_indicator(n: Node2D) -> void:
 			n.draw_colored_polygon(pts, Color(col, 0.18))
 			pts.append(p)
 			n.draw_polyline(pts, Color(col, 0.85), 2.0, true)
+			var inner := float(ind.get("inner", 0.0))
+			if inner > 0.0:
+				# The outer edge (Ava's E): marked in a second color.
+				var ring := PackedVector2Array()
+				for i in 21:
+					ring.append(p + dir.rotated(-half + 2.0 * half * i / 20.0) * inner)
+				for i in 21:
+					ring.append(p + dir.rotated(half - 2.0 * half * i / 20.0) * r)
+				n.draw_colored_polygon(ring, Color(1.0, 0.55, 0.25, 0.22))
 		"self":
 			_draw_disc(n, p, r, col)
 		_:

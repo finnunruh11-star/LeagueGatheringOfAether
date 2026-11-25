@@ -146,6 +146,11 @@ class Env extends RefCounted:
 		var c := _u("caster")
 		return c.count_items(rarity) if c is Champion else 0
 
+	## Your current rank in an ability ("q"... "r"), e.g. inside passive triggers where `rank` is your level.
+	func rank_of(slot: String) -> float:
+		var c := _u("caster")
+		return float(c.ranks.get(slot, 0)) if c is Champion else 0.0
+
 
 static var _cache := {}
 static var _bad := {}
@@ -465,6 +470,12 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				if bool(e.get("can_crit", false)) and c and randf() < c.stats.crit_chance:
 					amt *= c.stats.crit_damage
 					hit.crit = true
+				if e.has("vamp"):
+					hit.vamp = num(e.vamp, ctx, 0.0)
+				if bool(e.get("self_vamp", false)):
+					hit.self_vamp = true
+				if bool(e.get("dot", false)):
+					hit.dot = true
 				u.take_damage(amt, c, damage_type(e.get("damage_type"), ctx), hit)
 		"heal":
 			var u := _unit(e, ctx)
@@ -522,6 +533,12 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			if u and not _blocked(u, ctx):
 				_add(u, {"type": type, "time": _cc_time(u, e, ctx, 1.0)}, e, ctx)
 				_cc_event(type, u, ctx)
+		"suppress":
+			# A stun that tenacity doesn't shorten and cleanse doesn't remove.
+			var u := _unit(e, ctx)
+			if u and not u.is_structure and not _blocked(u, ctx):
+				_add(u, {"type": "stun", "suppress": true, "time": num(e.get("duration"), ctx, 1.5)}, e, ctx)
+				_cc_event("stun", u, ctx)
 		"invulnerable", "stasis", "stealth", "untargetable":
 			var u := _unit(e, ctx)
 			if u:
@@ -554,7 +571,7 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				_add(u, {"type": type, "amount": num(e.get("amount"), ctx, 20.0) * rmult, "interval": iv, "tick": iv,
 					"time": num(e.get("duration"), ctx, 3.0), "dtype": str(e.get("damage_type", "magic")), "col": _color(e, ctx),
 					"src_slot": str(ctx.get("src_slot", "")), "item": str(ctx.get("item", "")), "raw": bool(e.get("raw", false)),
-					"proc": bool(ctx.get("proc", false))}, e, ctx)
+					"proc": bool(ctx.get("proc", false)), "vamp": num(e.get("vamp"), ctx, 0.0)}, e, ctx)
 		"buff":
 			var u := _unit(e, ctx)
 			if u and (u.team == int(ctx.get("team", -1)) or not _blocked(u, ctx)):
@@ -699,6 +716,22 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			z.init_server(e, sub(ctx))
 		"summon":
 			_summon(e, ctx)
+		"jurgen":
+			AvaKit.jurgen_effect(e, ctx)
+		"scarabs":
+			AvaKit.scarabs_effect(e, ctx)
+		"greatshield":
+			AvaKit.greatshield_effect(e, ctx)
+		"taunt":
+			# Forced to attack the caster (can't move otherwise or cast) for `duration`.
+			var u := _unit(e, ctx)
+			var c := _caster(ctx)
+			if u and c and u != c and not u.is_structure and u.team != c.team and not _blocked(u, ctx):
+				_add(u, {"type": "taunt", "time": _cc_time(u, e, ctx, 0.5)}, e, ctx)
+				_cc_event("taunt", u, ctx)
+				w.fx("text", {"pos": u.global_position + Vector2(0, -60), "text": "Taunted!", "color": Color(1.0, 0.45, 0.35), "size": 18})
+		"tether":
+			AvaKit.tether_effect(e, ctx)
 		"delay":
 			var c2 := sub(ctx)
 			w.schedule(num(e.get("time", e.get("duration")), ctx, 1.0), func(): run(e.get("effects"), c2))
@@ -889,6 +922,11 @@ static func _vfx(e: Dictionary, ctx: Dictionary) -> void:
 		"blast":
 			w.fx("blast", {"pos": _pos(e.get("at", "target"), ctx), "radius": num(e.get("radius"), ctx, 100.0), "color": col,
 				"angle": 360.0, "dir": Vector2.RIGHT, "vfx": str(e.get("vfx", "")), "team": int(ctx.get("team", 0))})
+		"telegraph":
+			# A warning both teams see: circle, or cone with "angle" (plus an "inner" ring), for "dur" seconds.
+			w.fx("telegraph", {"pos": _pos(e.get("at", "self"), ctx), "radius": num(e.get("radius"), ctx, 100.0), "color": col,
+				"dur": num(e.get("dur"), ctx, 0.5), "angle": num(e.get("angle"), ctx, 360.0), "inner": num(e.get("inner"), ctx, 0.0),
+				"dir": Vector2(ctx.get("dir", Vector2.RIGHT)), "team": int(ctx.get("team", 0))})
 		_:
 			w.fx("ring", {"pos": _pos(e.get("at", "target"), ctx), "radius": num(e.get("radius"), ctx, 80.0), "color": col, "team": int(ctx.get("team", 0))})
 
@@ -909,7 +947,12 @@ static func _area_now(e: Dictionary, ctx: Dictionary, center: Vector2, radius: f
 	var targets := []
 	for u in w.query(center, radius, int(ctx.get("team", 0)), str(e.get("affects", "enemies")), bool(e.get("hits_structures", false)),
 			bool(e.get("wards", false))):
-		if u == skip or (bool(e.get("exclude_self", false)) and u == caster):
+		if u == skip or (bool(e.get("exclude_self", false)) and u == caster) or (bool(e.get("exclude_jurgen", false)) and u is Jurgen):
+			continue
+		# "inner_radius": only units at least this far from the center (a ring, e.g. the edge of Ava's E).
+		if e.has("inner_radius") and u.global_position.distance_to(center) < num(e.inner_radius, ctx, 0.0):
+			continue
+		if e.has("outer_cut") and u.global_position.distance_to(center) >= num(e.outer_cut, ctx, INF):
 			continue
 		if angle < 359.0:
 			var to: Vector2 = u.global_position - center

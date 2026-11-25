@@ -130,10 +130,19 @@ static func _walk(list, p: Dictionary, st: Dictionary, depth: int) -> void:
 						"mults": s.mults + [e.get("duration", 3.0)], "conds": s.conds, "dflt": 20.0})
 					p.dot = true
 					_mark(p, s, false)
-			"stun", "root", "silence":
+			"stun", "root", "silence", "suppress", "taunt":
+				var cct := "stun" if type == "suppress" or type == "taunt" else type
 				if foe:
-					p.cc[type] = maxf(float(p.cc.get(type, 0.0)), _n(e.get("duration"), 1.0))
+					p.cc[cct] = maxf(float(p.cc.get(cct, 0.0)), _n(e.get("duration"), 1.0))
 					_mark(p, s, true)
+			"tether":
+				# Ava's W: the ticks while it holds, then the final effects.
+				var stt := s.duplicate()
+				stt.mults = s.mults + [maxf(_n(e.get("duration"), 3.0) / maxf(_n(e.get("interval"), 0.1), 0.05), 1.0)]
+				_walk(e.get("effects"), p, stt, depth + 1)
+				var stc := s.duplicate()
+				stc.delay = s.delay + _n(e.get("duration"), 3.0)
+				_walk(e.get("on_complete"), p, stc, depth + 1)
 			"slow":
 				if foe:
 					p.cc.slow = maxf(float(p.cc.get("slow", 0.0)), _n(e.get("amount"), 0.3))

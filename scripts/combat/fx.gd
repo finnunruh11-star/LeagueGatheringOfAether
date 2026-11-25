@@ -59,6 +59,26 @@ func _draw() -> void:
 			var r: float = d.get("radius", 100.0)
 			var c := ENEMY_WARN if _enemy_telegraph() else col
 			var pulse := 0.5 + 0.5 * sin(t * 16.0)
+			var angle: float = d.get("angle", 360.0)
+			if angle < 359.0:
+				# Cone warning, with the "inner" ring edge marked (Ava's E).
+				var dir: Vector2 = d.get("dir", Vector2.RIGHT)
+				var half := deg_to_rad(angle) * 0.5
+				var pts := PackedVector2Array([d.pos])
+				for i in 21:
+					pts.append(d.pos + dir.rotated(-half + 2.0 * half * i / 20.0) * r)
+				draw_colored_polygon(pts, Color(c, 0.1 + 0.08 * pulse))
+				pts.append(d.pos)
+				draw_polyline(pts, Color(c, 0.7 + 0.3 * pulse), 3.0, true)
+				var inner: float = d.get("inner", 0.0)
+				if inner > 0.0:
+					var ring := PackedVector2Array()
+					for i in 21:
+						ring.append(d.pos + dir.rotated(-half + 2.0 * half * i / 20.0) * inner)
+					for i in 21:
+						ring.append(d.pos + dir.rotated(half - 2.0 * half * i / 20.0) * r)
+					draw_colored_polygon(ring, Color(1.0, 0.55, 0.25, 0.25 + 0.1 * pulse))
+				return
 			draw_circle(d.pos, r, Color(c, 0.08 + 0.06 * pulse))
 			draw_circle(d.pos, r * p, Color(c, 0.22 + 0.1 * p))
 			draw_arc(d.pos, r, 0, TAU, 72, Color(c, 0.65 + 0.35 * pulse), 3.0, true)
