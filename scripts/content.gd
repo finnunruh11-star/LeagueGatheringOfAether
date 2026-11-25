@@ -447,6 +447,14 @@ static func build_character(pack: Dictionary, errors: PackedStringArray):
 	def.rules = raw.get("rules", {}) if raw.get("rules") is Dictionary else {}
 	def.portrait = texture(def, raw.get("portrait", "portrait.png"), true)
 	def.sprite = _sprite(raw.get("sprite"), def, errors)
+	# Sprites for a character's summons (looked up by Content.summon_sprite).
+	def.summon_sprites = {}
+	var ss = raw.get("summon_sprites", {})
+	if ss is Dictionary:
+		for k in ss:
+			var info = _sprite(ss[k], def, errors)
+			if info != null:
+				def.summon_sprites[str(k)] = info
 	return def
 
 
@@ -671,18 +679,7 @@ static func _sprite(spec, def: Dictionary, errors: PackedStringArray):
 	var anims = spec.get("animations", {"idle": {"row": 0, "frames": 1}})
 	if not (anims is Dictionary):
 		anims = {}
-	for anim_name in anims:
-		var list: Array = anims[anim_name] if anims[anim_name] is Array else [anims[anim_name]]
-		var built := []
-		for a in list:
-			if not (a is Dictionary):
-				continue
-			var key: String = anim_name if built.is_empty() else "%s#%d" % [anim_name, built.size()]
-			var clip = _sprite_clip(frames, key, a, spec, dirs, def, errors, anim_name in LOOPING_ANIMS)
-			if clip != null:
-				built.append(clip)
-		if not built.is_empty():
-			info.clips[anim_name] = built
+	_sprite_anims(frames, info.clips, anims, spec, dirs, def, errors, "")
 	if not info.clips.has("idle"):
 		errors.append(def.id + ": sprite needs at least an 'idle' animation")
 		return null
@@ -698,7 +695,46 @@ static func _sprite(spec, def: Dictionary, errors: PackedStringArray):
 	info.procedural = bool(spec.get("procedural_motion", dirs == 1))
 	info.shadow = bool(spec.get("shadow", true))
 	info.top = float(spec.get("top", idle.anchor_y))
+	# "forms": alternate animation sets (e.g. a weapon stance) that replace some of the animations
+	# while a "sprite_form" hook on the unit names them. Each becomes a full sprite info of its own.
+	var forms = spec.get("forms", {})
+	if forms is Dictionary and not forms.is_empty():
+		info.forms = {}
+		for fname in forms:
+			if not (forms[fname] is Dictionary):
+				continue
+			var fclips: Dictionary = info.clips.duplicate()
+			_sprite_anims(frames, fclips, forms[fname], spec, dirs, def, errors, str(fname) + ":")
+			var finfo: Dictionary = info.duplicate()
+			finfo.erase("forms")
+			finfo.clips = fclips
+			info.forms[str(fname)] = finfo
 	return info
+
+
+## Adds the clips of `anims` ({name: clip or [clips]}) to `clips`; SpriteFrames names get `prefix`.
+static func _sprite_anims(frames: SpriteFrames, clips: Dictionary, anims: Dictionary, spec: Dictionary, dirs: int, def: Dictionary,
+		errors: PackedStringArray, prefix: String) -> void:
+	for anim_name in anims:
+		var list: Array = anims[anim_name] if anims[anim_name] is Array else [anims[anim_name]]
+		var built := []
+		for a in list:
+			if not (a is Dictionary):
+				continue
+			var key: String = prefix + (anim_name if built.is_empty() else "%s#%d" % [anim_name, built.size()])
+			var clip = _sprite_clip(frames, key, a, spec, dirs, def, errors, anim_name in LOOPING_ANIMS)
+			if clip != null:
+				built.append(clip)
+		if not built.is_empty():
+			clips[anim_name] = built
+
+
+## A summon's sprite from its character's "summon_sprites" (null if it has none).
+static func summon_sprite(char_id: String, name: String):
+	var d = Game.characters.get(char_id)
+	if d is Dictionary and d.get("summon_sprites") is Dictionary:
+		return d.summon_sprites.get(name)
+	return null
 
 
 ## One animation of a sprite sheet. Its frames are a row of the sheet ("row", from column

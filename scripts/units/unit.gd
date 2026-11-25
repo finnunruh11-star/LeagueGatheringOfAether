@@ -118,6 +118,8 @@ var net_to := Vector2.ZERO
 var net_t := 1.0
 
 var sprite_info = null
+var _sprite_base = null      # sprite_info without a form (sprite_info is swapped to a form's clips)
+var _sprite_form := ""
 var sprite: AnimatedSprite2D = null
 # Sprite player state (every peer runs it from the replicated state).
 var _fade: Sprite2D = null  # the previous pose, fading out over the new one
@@ -1294,6 +1296,9 @@ func _update_status_fx() -> void:
 ## onto their windup and dash, and cross-fades from the previous pose whenever the animation or
 ## direction changes. Runs the same on every peer from the replicated state.
 func _update_sprite(delta: float) -> void:
+	var hk = hooks.get("sprite_form")
+	if hk is Callable:
+		_set_sprite_form(str(hk.call(self)))
 	var clips: Dictionary = sprite_info.clips
 	if _vis_pos != Vector2.INF and delta > 0.0:
 		_vis_speed = lerpf(_vis_speed, global_position.distance_to(_vis_pos) / delta, minf(delta * 15.0, 1.0))
@@ -1332,6 +1337,22 @@ func _update_sprite(delta: float) -> void:
 	else:
 		_idle_t = 0.0
 	_present(pick[1], frame, delta)
+
+
+## Switches to one of the sprite's "forms" ("" = the normal animations). The pose cross-fades.
+func _set_sprite_form(form: String) -> void:
+	if form == _sprite_form:
+		return
+	if _sprite_base == null:
+		_sprite_base = sprite_info
+	var forms = _sprite_base.get("forms", {})
+	if form != "" and not forms.has(form):
+		form = ""
+	if form == _sprite_form:
+		return
+	_sprite_form = form
+	sprite_info = forms[form] if form != "" else _sprite_base
+	_clip_state = ""
 
 
 ## [state name, clip] to show right now.

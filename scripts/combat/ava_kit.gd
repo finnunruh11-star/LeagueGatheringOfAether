@@ -51,6 +51,7 @@ static func install(ch: Champion) -> void:
 		ch.hooks["ally_kill"] = func(c: Champion, victim: Unit) -> void: on_ally_killed(c, victim)
 	if r.has("greatshield"):
 		ch.hooks["guard_hit"] = func(u: Unit, src, hit: Dictionary) -> void: guard_hit(u, src, hit)
+		ch.hooks["sprite_form"] = func(c: Unit) -> String: return sprite_form(c)
 
 
 ## Per-match state lives in static dictionaries keyed by net id: clear it when a new match starts.
@@ -500,6 +501,20 @@ static func apply_state_fx(w: World, d: Dictionary) -> void:
 	vis[id] = nv
 
 
+## Host and clients: which sprite form to show (the character's sprite "forms").
+static func sprite_form(ch: Unit) -> String:
+	if Game.world == null or ch.dead:
+		return ""
+	_check_world()
+	var v: Dictionary = vis.get(ch.net_id, {})
+	var now: float = Game.world.time
+	if now < float(v.get("block_to", -1.0)):
+		return "block"
+	if now < float(v.get("weapon_to", -1.0)):
+		return "weapon"
+	return ""
+
+
 ## Both teams: the glowing shield during the block, the sword and a timer bar during "WEAPON".
 ## Only Ava's player: the 790 stun range during the block.
 static func _draw_greatshield(ch: Champion, n: Node2D) -> void:
@@ -510,14 +525,19 @@ static func _draw_greatshield(ch: Champion, n: Node2D) -> void:
 		return
 	var now: float = Game.world.time
 	var f := Vector2(ch.facing, 0)
+	# With a sprite sheet the shield and sword are part of her animations; only the effects are drawn.
+	var drawn: bool = ch.sprite == null
 	if now < float(v.get("block_to", -1.0)):
 		var glow := 0.6 + 0.4 * sin(now * 18.0)
 		var c := Color(1.0, 0.9, 0.55, 0.85 * glow) if v.get("parry", false) else Color(0.7, 0.8, 1.0, 0.8 * glow)
 		var p: Vector2 = f * (ch.radius + 14.0)
 		var side := Vector2(0, 1)
-		n.draw_colored_polygon(PackedVector2Array([p + side * -34.0, p + f * 6.0 + side * -30.0, p + f * 8.0 + side * 18.0,
-			p + side * 30.0, p - f * 4.0 + side * 18.0, p - f * 4.0 + side * -30.0]), Color(0.35, 0.38, 0.5, 0.95))
-		n.draw_polyline(PackedVector2Array([p + side * -34.0, p + f * 8.0 + side * 18.0, p + side * 30.0]), c, 4.0, true)
+		if drawn:
+			n.draw_colored_polygon(PackedVector2Array([p + side * -34.0, p + f * 6.0 + side * -30.0, p + f * 8.0 + side * 18.0,
+				p + side * 30.0, p - f * 4.0 + side * 18.0, p - f * 4.0 + side * -30.0]), Color(0.35, 0.38, 0.5, 0.95))
+			n.draw_polyline(PackedVector2Array([p + side * -34.0, p + f * 8.0 + side * 18.0, p + side * 30.0]), c, 4.0, true)
+		else:
+			n.draw_arc(Vector2(0, -30), ch.radius + 18.0, 0, TAU, 40, Color(c, c.a * 0.6), 3.0, true)
 		if Game.world.local_champion == ch:
 			n.draw_arc(Vector2.ZERO, float(rules(ch).get("greatshield", {}).get("stun_range", 790.0)), 0, TAU, 96, Color(1.0, 0.9, 0.5, 0.35), 2.0, true)
 	var wt: float = float(v.get("weapon_to", -1.0))
@@ -525,8 +545,9 @@ static func _draw_greatshield(ch: Champion, n: Node2D) -> void:
 		var wf: float = float(v.get("weapon_from", now))
 		var left: float = clampf((wt - now) / maxf(wt - wf, 0.01), 0.0, 1.0)
 		var tip: Vector2 = f * (ch.radius + 58.0) + Vector2(0, -10)
-		n.draw_line(f * (ch.radius + 4.0) + Vector2(0, -10), tip, Color(0.9, 0.92, 1.0), 5.0, true)
-		n.draw_line(f * (ch.radius + 10.0) + Vector2(0, -20), f * (ch.radius + 10.0), Color(0.8, 0.65, 0.3), 4.0)
+		if drawn:
+			n.draw_line(f * (ch.radius + 4.0) + Vector2(0, -10), tip, Color(0.9, 0.92, 1.0), 5.0, true)
+			n.draw_line(f * (ch.radius + 10.0) + Vector2(0, -20), f * (ch.radius + 10.0), Color(0.8, 0.65, 0.3), 4.0)
 		# Speed trail: strong after a parry, fading with the bonus.
 		var trail: float = (0.6 * left + 0.4) if v.get("parry", false) else 0.4
 		for i in 4:

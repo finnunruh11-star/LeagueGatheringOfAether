@@ -33,6 +33,8 @@ func setup(d: Dictionary) -> void:
 	gold_value = 10.0
 	aggro_priority = -400.0    # towers and minions hit him before other targets (like Yorick's ghouls)
 	follow_recall = true       # Ava's finished recall takes him to the fountain too
+	sprite_info = Content.summon_sprite(char_id, "jurgen")
+	hooks["sprite_form"] = func(_u: Unit) -> String: return "perch" if mounted_id != 0 else ""
 
 
 func _ready() -> void:
@@ -342,6 +344,28 @@ func _draw_body() -> void:
 func _draw_statuses() -> void:
 	if mounted_id == 0:
 		super._draw_statuses()
+
+
+## Sprite placement: on her shoulder (smaller) or hovering a little above the ground.
+func _body_offset() -> Vector2:
+	if sprite == null:
+		return super._body_offset()
+	return super._body_offset() + _shoulder_offset() + (Vector2(0, -6.0) if mounted_id == 0 else Vector2.ZERO)
+
+
+func _squash_scale() -> Vector2:
+	return super._squash_scale() * (0.6 if mounted_id != 0 and sprite != null else 1.0)
+
+
+## Withering outside the leash: he fades to a sickly green.
+func _tint() -> Color:
+	var c := super._tint()
+	return c.lerp(Color(0.55, 0.65, 0.35), clampf(outside_t / 3.0, 0.0, 1.0) * 0.8) if outside_t > 0.0 else c
+
+
+func _draw_extra() -> void:
+	if sprite != null and outside_t > 0.0 and not dead:
+		draw_arc(_body_offset(), radius * 1.4, -PI / 2, -PI / 2 + TAU * clampf(outside_t / 3.0, 0.0, 1.0), 24, Color(1, 0.3, 0.3, 0.9), 2.0, true)
 
 
 func _draw_overlay(n: Node2D) -> void:

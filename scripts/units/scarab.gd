@@ -34,6 +34,8 @@ func setup(d: Dictionary) -> void:
 	gold_value = 3.0
 	follow_recall = true       # Ava's finished recall takes it to the fountain too
 	slot_i = randi() % 6
+	sprite_info = Content.summon_sprite(char_id, "scarab")
+	hooks["sprite_form"] = func(_u: Unit) -> String: return "cling" if att_id != 0 else ""
 
 
 func _ready() -> void:
@@ -366,6 +368,29 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 
 func _hidden_for_me() -> bool:
 	return sneaky and world != null and world.local_team == team
+
+
+func _process(delta: float) -> void:
+	super._process(delta)
+	if sprite != null and _hidden_for_me():
+		sprite.visible = false
+
+
+func _tint() -> Color:
+	var c := super._tint()
+	return c.lerp(Color(0.55, 0.65, 0.35), clampf(outside_t / 3.0, 0.0, 1.0) * 0.8) if outside_t > 0.0 else c
+
+
+## With a sprite: the heal glow and the attach ring around it (the sprite draws the beetle).
+func _draw_extra() -> void:
+	if sprite == null or dead or _hidden_for_me():
+		return
+	var r: float = radius
+	if carry > 0.0:
+		var a := 0.55 if carry >= 1.0 else 0.25
+		draw_circle(Vector2.ZERO, r * 2.0, Color(0.6, 1.0, 0.5, a * (0.7 + 0.3 * sin(life * 10.0))))
+	if att_id != 0:
+		draw_arc(Vector2.ZERO, r + 6.0, -PI / 2, -PI / 2 + TAU * att_frac, 20, Color(0.75, 1.0, 0.55, 0.95), 2.0, true)
 
 
 func _draw_ground() -> void:

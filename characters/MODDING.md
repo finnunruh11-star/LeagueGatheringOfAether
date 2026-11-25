@@ -519,6 +519,12 @@ Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Charac
   `pingpong` plays it back and forth.
 - Moving or casting cancels attack animations right away (it may jump a little); everything else
   cross-fades over `blend` seconds.
+- **Forms:** `"forms": {"weapon": {"idle": {...}, "run": {...}, "attack": {...}}}` are alternate sets
+  that replace those animations while the unit's `sprite_form` hook names the form (a character kit
+  installs it; Ava uses `block` and `weapon` for her greatshield / "WEAPON" stance). The pose cross-fades.
+- **Summons:** `"summon_sprites": {"jurgen": {...same keys as "sprite"...}}` gives a kit's summons
+  (Jürgen, scarabs) a sheet; `idle`/`walk` are used while they move, and forms for other states.
+  Ava's sheets are rendered with Blender from `tools/ava_sprites/` (see the comments there).
 
 ## Testing your character
 Run the self-test, which casts each ability at a training dummy and prints damage dealt:
