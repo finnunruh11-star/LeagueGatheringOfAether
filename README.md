@@ -23,42 +23,77 @@ Double-click **Share.bat**. It creates two files in `export/`:
 Characters can use engine features newer than an old copy of the game, so the portable zip is
 the safe choice. When you host, joining friends get your characters automatically either way.
 
+### Bot difficulty
+Each bot in the lobby has a difficulty (the host picks it next to the bot; new bots use the last choice):
+- **Brick** - barely plays: slow reactions, no aim prediction, random skills, items and fights.
+- **Normal** - a competent player: last hits, trades when it's favorable, leads its skillshots,
+  respects turrets, sometimes dodges (human-like reaction time), recalls and builds sensibly.
+- **Scripting** - frame-perfect. Reads every visible cast, skillshot, dash, zone and telegraph and
+  dodges it (with dashes, blinks, parries, stasis or Flash when walking isn't enough), orb-walks and
+  kites at exact range, predicts last hits from every attack in flight, tracks your cooldowns,
+  computes kill windows from all abilities/items/summoners after resistances, only dives when it's
+  safe, hides behind minions from hooks, adapts its build to your team (boots, resistances,
+  anti-heal) and plays the map (defends, pushes while you're dead, groups up to siege).
+
+Bots understand abilities by reading their effects (`scripts/ai/bot_kit.gd`), so custom characters
+work too; the bundled ones also have curated builds and skill orders.
+
 ## Controls
+Default keys - **every key can be changed in Settings** (main menu, lobby, or Esc in a match).
+The bottom of the screen always shows your current keys.
+
 | | |
 |---|---|
 | Right mouse | move / attack (hold to keep moving) |
 | Q W E R | hold to aim (shows range), release to cast. Left click also casts, right click cancels |
 | Ctrl + Q W E R | spend a skill point (or click the **+** above an ability) |
 | Alt + Q W E R | spend an empower point, for characters that have them (or click **UP**) |
+| D / F | summoner spells (Flash, Ignite... picked in the lobby) |
 | 1 - 6 | use item actives (aimed ones work like abilities) |
 | P | shop (in your fountain or while dead; anywhere in Practice). Click an item for details, right-click or double-click to buy, search box + category filters; click one of your items to sell it, drag to reorder |
-| A + left click | attack-move |
+| A | attack-move: attacks the enemy in range closest to the cursor, otherwise walks there attacking whatever comes in range (Settings: closest to you instead, or the classic "A, then left click") |
 | S | stop |
-| B | recall to base (4s, cancelled by damage or moving) |
-| Y | lock/unlock camera (edge-pan or arrow keys when unlocked), Space = jump to your champion |
+| B | recall to base (8s, cancelled by damage or moving) |
+| Y or Z | lock/unlock camera (edge-pan or arrow keys when unlocked; speed in Settings), hold Space = center on your champion |
 | Mouse wheel | zoom |
 | Tab | scoreboard |
-| Esc | menu |
+| Esc | menu (Resume / **Settings** / leave) |
 | F1 / F2 / F3 / F4 | Practice only: level up / +1000 gold / reset cooldowns & mana / max ability ranks |
 | Minimap | left click = look there, right click = move there |
 
-Destroy the enemy **Nexus** to win. Towers protect the ones behind them; the Nexus can only be
-damaged once all towers of one lane are down. Minions spawn in waves; standing in your fountain
-heals you and refills mana, the enemy fountain kills you.
+**WASD mode** (Settings > Movement): W A S D walk, **left click attacks** the enemy closest to the
+cursor (one attack, then you keep walking while you hold a direction), right click still moves/attacks.
+Abilities move to Q E R F, summoner spells to Space / Shift, attack-move to X - all changeable.
 
-- **Levels & abilities:** XP from nearby kills, max level 21. Abilities start at rank 0: every level up
-  to 18 gives a skill point. Q/W/E go to rank 5, R to rank 3 (at levels 6/11/16). Levels 19-21 only
-  give stats.
+Destroy the enemy **Nexus** to win. On **Two Lanes**, destroy a lane's turrets and inhibitor to
+open up the two Nexus turrets. The Nexus is vulnerable only while at least one inhibitor and both
+Nexus turrets are down. A destroyed inhibitor gives the opposing team super minions in that lane
+until it respawns five minutes later. On **Bridge**, clear the lane turrets to expose the Nexus.
+Your fountain heals and refills mana; the enemy fountain deals damage.
+
+- **Levels & abilities:** XP comes from nearby kills, not elapsed time. The level cap is 21.
+  You start with one skill point and earn one per level up to 18; levels 19-21 only give stats. Q/W/E go to rank 5, R to rank 3
+  (at levels 6/11/16).
 - **Stats & mana:** health, mana (casters only - abilities cost mana), attack damage, ability power,
   attack speed, armor, magic resist, crit, ability haste, penetration, life steal/omnivamp, tenacity,
   move speed... shown in the bottom-left panel.
-- **Gold & items:** you start with 500 gold and earn it over time, from last-hitting minions (22/16),
-  champion kills (300, assists share 150) and towers (150 for the team). The shop has ~180 League of
+- **Gold & items:** you start with 500 gold and earn passive gold from 1:50. Melee/caster last hits
+  grant 20/14 gold, champion kills grant 300 (assists share 150), and turret kills grant 50 to each
+  enemy player. The shop has ~180 League of
   Legends items from patches 10.23-13.24 (mythics, legendaries, components, boots, potions, elixirs,
   jungle items) with their stats and effects; recipes subtract owned components, only one Mythic and
   one pair of boots. Sell for 70%.
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
+- **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
+  build for that character in order (the item, or its most expensive affordable component). Make a
+  build in the shop (Ctrl+click items or "Add to build") - until then it follows a recommended build
+  for your character's role. Builds are saved per character.
+- **Summoner spells:** pick two in the lobby (next to "Spells"): Flash, Ghost, Heal, Barrier, Exhaust,
+  Ignite, Cleanse, Teleport (channel 4s to an allied tower; minions and wards too after 10:00) and
+  Smite (there are no jungle camps - it hits minions and pets), plus the ARAM spells Clarity and Mark
+  (snowball - recast to dash to whoever it hit). Values are from LoL patch 13.24. They're JSON files
+  in `summoners/`, so you can edit them or make your own (see MODDING.md).
 
 ## Playing with friends
 1. Host: **Host game** (default UDP port 7777). The lobby shows your local IPs.
@@ -102,11 +137,41 @@ godot --path . -- --auto=practice --map=arena --selftest --only=ember
 
 ## Maps
 `maps/*.json`: size, walls (rectangles), spawn, nexus, lanes (lists of points from blue to red),
-towers (lane + order: 0 = outermost) and minion wave settings. With `"mirror": true` you only
+towers (lane + order: 0 = outermost) and minion wave settings. A tower entry can use
+`"kind": "inhibitor"` for a lane inhibitor or `"kind": "nexus_turret"` for a base turret.
+`"waves": {"rift": true, ...}` enables cannon and super minions. With `"mirror": true` you only
 describe the blue half. Optional `"tower_stats"`, `"nexus_stats"` and
-`"minion_stats": {"melee": {...}, "ranged": {...}}` override the default stats (same names as
+`"inhibitor_stats"` and `"minion_stats": {"melee": {...}, "ranged": {...}}` override the default stats (same names as
 character stats). Also `"fog": false` (no fog of war), `"start_gold"`, `"start_level"`,
 `"gold_per_second"`, `"shop_anywhere"` and `"cheats"` (F1-F4 online). See `two_lanes.json`, `bridge.json` and `arena.json`.
+
+### League-scale balance branch
+
+Health and damage use direct values (no hidden multiplier). One world coordinate unit is the
+distance unit for attack range, spell geometry and pathing; movement speed is in units per second.
+Champion art is nominally 100 units tall, separate from the gameplay hitbox. A 500-unit range is
+five champion art heights before adding the hitbox radii for basic attacks. Unbuffed champions
+walk at about 248-259 world units per second, compared with lane minions at about 233.
+The default camera zoom is 0.8x. Walking pace, camera zoom, and map dimensions are independent
+of spell ranges, dash speeds, and projectile speeds.
+
+Basic attacks show a windup before damage or projectile launch. Moving out of reach before release
+cancels the attack. Spells with a cast time show a startup cue with an arrow for aimed casts.
+The custom maps keep their own layouts: Two Lanes is 14,400 by 7,800 units,
+Bridge is 7,560 by 2,340, and Training Arena is 2,880 by 1,800.
+
+Benchmarks include 465 HP melee minions, 284 HP casters, 750-range turrets, 4,000 HP inhibitors,
+and a 5,500 HP Nexus. Two Lanes uses the classic 1:05 first wave, a 30-second wave interval, and
+cannons that become more frequent later in the match. The [League of Legends Wiki](https://wiki.leagueoflegends.com/en-us/Minion)
+is a reference for scale, not a patch lock: custom spells, map layouts, minion growth, and the
+existing item catalog are not replicas. Jungle camps, epic monsters, and turret plates are not included.
+
+Run the lane and base siege integration test:
+
+```
+godot --headless --path . -- --auto=practice --map=two_lanes --selftest=balance
+godot --headless --path . -- --auto=practice --map=arena --char=ember --selftest=windup
+```
 
 ## Visual effects
 Hit impacts, slashes, explosions and smoke use the pixel-art packs in the project root
@@ -120,24 +185,31 @@ particles, telegraphs, the map art) is drawn procedurally.
 - `scripts/game.gd` - lobby, networking (Godot ENet), sends characters to clients
 - `scripts/world/world.gd` - a match: spawning, snapshots to clients, waves, rules, input
 - `scripts/units/` - Unit base + champion, minion, tower/nexus, summon, dummy
+- `scripts/ai/` - bot AI: `bot_kit.gd` (reads abilities/items, builds) and `bot_brain.gd` (decisions, the three difficulties)
 - `scripts/combat/effects.gd` - the effect interpreter behind every ability
 - `scripts/content.gd` - loads character/map/item folders
 - `scripts/world/fog.gd` - fog of war (vision, wall occlusion, fog rendering)
-- `scripts/ui/hud.gd`, `shop.gd`, `item_ui.gd` - in-match UI
+- `scripts/ui/hud.gd`, `shop.gd`, `item_ui.gd` - in-match UI; `settings_menu.gd` + `scripts/controls.gd` - settings and key bindings
 
 The host simulates everything; clients send commands and receive ~20 snapshots per second.
 Practice mode is just a host without other players.
 
 Testing helpers (command line, after `--`): `--auto=practice|host|join`, `--char=`, `--map=`,
-`--bots_blue=N`, `--bots_red=N`, `--autopilot`, `--speed=4`, `--shots=5,10 --shot=prefix`, `--quit_at=20`,
-`--fog=0`, `--itemtest=...` (see MODDING.md).
+`--bots_blue=N`, `--bots_red=N`, `--bot_difficulty=brick|normal|scripting` (or `--blue_difficulty=` /
+`--red_difficulty=`), `--blue_char=a,b` / `--red_char=a,b,c` (bot characters in order), `--autopilot[=difficulty]`,
+`--speed=4`, `--shots=5,10 --shot=prefix`, `--quit_at=20`,
+`--fog=0`, `--wasd`, `--autobuy`, `--settings_at=2`, `--itemtest=...` (see MODDING.md).
+AI tests: `--aitest=dodge --difficulty=scripting --char=sir_bonk --shooter=gizmo --slot=q` (how many perfectly
+led skillshots hit the bot) and `--aitest=watch` (bot stats and AI time per frame during a match).
+Settings and key bindings are saved in Godot's user folder (`settings.cfg`; on Windows
+`%APPDATA%\Godot\app_userdata\CusOba`).
 
 ## Known limitations
-- No jungle camps, smite, brush or summoner spells - jungle items are adapted (they grow from minion kills).
+- No jungle camps or brush - jungle items are adapted (they grow from minion kills) and Smite hits minions/pets.
 - Item effects are faithful where the effect system allows; a few League mechanics are approximated
   (see the item descriptions in the shop).
 - Fog of war is visual + targeting rules; the host still sends every unit's position to clients
   (fine among friends, not cheat-proof).
 - No client-side prediction: on a laggy connection your own movement reacts with your ping.
-- Bots are simple and somewhat suicidal.
+- Bots see only what their team sees (fog of war); they don't use wards.
 - Exported builds load `characters/` and `maps/` from the folder next to the executable.
