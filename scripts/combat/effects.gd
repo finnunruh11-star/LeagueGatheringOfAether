@@ -516,6 +516,7 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			if u and not _blocked(u, ctx, bool(e.get("spellshieldable", false))):
 				var amt := num(e.get("amount"), ctx, 50.0) * rmult
 				var hit := _hit(e, ctx, u)
+				hit.cast = int(ctx.get("cast_id", 0))   # shared by every hit of one ability cast (kits' "dealt" hook)
 				var c := _caster(ctx)
 				if bool(e.get("can_crit", false)) and c and randf() < c.stats.crit_chance:
 					amt *= c.stats.crit_damage
@@ -532,6 +533,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				var amt := num(e.get("amount"), ctx, 50.0) * rmult
 				if c:
 					amt *= 1.0 + c.stats.get("heal_power", 0.0)
+					if c.hooks.has("heal_mult"):
+						amt *= float(c.hooks.heal_mult.call(c, ctx))
 					if c is Champion and c.rune_state != null and c.rune_state.has(8224) and ctx.get("src_slot") == "r":
 						amt *= 1.14
 				var healed := u.heal(amt, c, bool(e.get("show", true)), bool(e.get("convert", true)))
@@ -614,6 +617,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				if bool(e.get("decay", false)):
 					sl.decay_from = sl.amount
 					sl.total = maxf(sl.time, 0.05)
+				if bool(e.get("additive", false)):
+					sl.additive = true
 				_add(u, sl, e, ctx)
 				_cc_event(type, u, ctx)
 		"dot", "hot":
@@ -621,6 +626,9 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			if u and (type == "hot" or not _blocked(u, ctx)):
 				var iv := maxf(num(e.get("interval"), ctx, 0.5), 0.1)
 				var amount := num(e.get("amount"), ctx, 20.0) * rmult
+				var hc := _caster(ctx)
+				if type == "hot" and hc and hc.hooks.has("heal_mult"):
+					amount *= float(hc.hooks.heal_mult.call(hc, ctx))
 				var duration := num(e.get("duration"), ctx, 3.0)
 				_add(u, {"type": type, "amount": amount, "interval": iv, "tick": iv,
 					"time": duration, "dtype": str(e.get("damage_type", "magic")), "col": _color(e, ctx),

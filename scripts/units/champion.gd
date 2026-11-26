@@ -78,6 +78,8 @@ var disabled_slots: Dictionary = {}   # ability slot -> true: can't be cast (set
 var slot_offers: Dictionary = {}      # slot -> button text: the HUD shows a button above it that sends "slot_offer" (G.'s "UP")
 var slot_marks: Dictionary = {}       # slot -> Color: the HUD draws a glowing border (e.g. an empowered ability)
 var slot_badges: Dictionary = {}      # slot ("p", "q"...) -> short text drawn in the slot's corner (e.g. passive stacks)
+var choice_buttons: Array = []        # [{text, color, cmd, args, enabled, tip}]: buttons the HUD shows above the ability bar (a kit's choice, e.g. Sniff's Red / Black)
+var _cast_serial := 0                 # host: numbers each cast (ctx.cast_id, passed on to its hits as hit.cast)
 var cs := 0                    # minions and summons killed (host)
 var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
 var target_id := 0
@@ -379,7 +381,10 @@ func ability_cost(ab: Dictionary, ctx := {}) -> float:
 		return 0.0
 	if ctx.is_empty():
 		ctx = {"caster": self, "rank": maxi(int(ranks.get(ab.slot, 1)), 1)}
-	return maxf(Effects.num(ab.cost, ctx, 0.0), 0.0)
+	var cost := maxf(Effects.num(ab.cost, ctx, 0.0), 0.0)
+	if hooks.has("ability_cost") and ab.cost_type != "health":
+		cost = maxf(float(hooks.ability_cost.call(self, ab, cost)), 0.0)
+	return cost
 
 
 static func sell_value(it: Dictionary) -> int:
@@ -470,6 +475,11 @@ func base_ability(slot: String):
 	var ab = def.abilities.get(slot)
 	if ab != null and empowered.get(slot, false) and ab.get("empowered") is Dictionary:
 		return ab.empowered
+	# A character kit can switch the slot to one of its "variants" (Sniff's Red / Black abilities).
+	if ab != null and hooks.has("ability_variant") and ab.get("variants") is Dictionary:
+		var v := str(hooks.ability_variant.call(self, slot))
+		if v != "" and ab.variants.has(v):
+			return ab.variants[v]
 	return ab
 
 
@@ -524,8 +534,10 @@ func _close_recast(slot: String) -> void:
 
 func _make_ctx(ab: Dictionary, aim: Vector2, tid: int) -> Dictionary:
 	var r := maxi(int(ranks.get(ab.slot, 1)), 1)
+	_cast_serial += 1
 	var ctx := {"caster": self, "team": team, "ability": ab.name, "char": char_id, "color": color,
-		"origin": global_position, "target": self, "i": 0, "rank": r, "src_slot": ab.slot, "tid": tid}
+		"origin": global_position, "target": self, "i": 0, "rank": r, "src_slot": ab.slot, "tid": tid,
+		"cast_id": _cast_serial}
 	if ab.get("auto_rank", false) and ab.slot in SLOTS:
 		ctx.rank_mult = 1.0 + (0.5 if ab.slot == "r" else 0.25) * (r - 1)
 	var rng := Effects.num(ab.range, ctx, 700.0)

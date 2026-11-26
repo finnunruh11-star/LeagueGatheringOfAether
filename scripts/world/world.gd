@@ -876,6 +876,12 @@ func can_see(u: Unit, viewer_team: int) -> bool:
 
 ## Whether an effect at this spot should be shown to the local player (fog of war).
 func _fx_visible(kind: String, data: Dictionary) -> bool:
+	# "only_team": only that team sees it (e.g. a stealthed champion's blink). "always": everyone sees it,
+	# even through fog of war (Sniff's Bane circle).
+	if data.has("only_team") and int(data.only_team) != local_team:
+		return false
+	if data.get("always", false):
+		return true
 	if fog == null or not fog.enabled or ended or kind in ["kill", "announce", "notice", "gold", "buy", "rankup", "click"]:
 		return true
 	if data.has("team") and int(data.team) == local_team:
@@ -967,6 +973,11 @@ func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> vo
 
 
 func on_unit_died(u: Unit, killer) -> void:
+	# Character kits can watch every death ("unit_died" hook, e.g. Sniff's takedown and mark stacks).
+	# The victim's marks and damagers are still there at this point.
+	for ch in champions.values():
+		if ch.hooks.has("unit_died"):
+			ch.hooks.unit_died.call(ch, u, killer)
 	if u is Minion or u is Monster:
 		for ch in champions.values():
 			if ch.team != u.team and not ch.dead and ch.rune_state != null and ch.rune_state.has(8451) and ch.global_position.distance_to(u.global_position) <= 1400:

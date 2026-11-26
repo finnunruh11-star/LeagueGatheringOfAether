@@ -36,6 +36,7 @@ extends Node
 ##   summons        list A's living summons (kind, HP, distance to A, statuses)
 ##   counter:ID=V   set A's counter ID to V (e.g. counter:g_stacks=50)   cmdarg:NAME=ARG   A runs a command with one argument
 ##   kit            print A's counters and the HUD's kit state (slot_offers, slot_marks, slot_badges)
+##   bar_mark       print the HP mark A's kit draws on B's health bar (Sniff's Assassinate kill line)
 
 var world: World
 var a: Champion
@@ -278,6 +279,10 @@ func _ready() -> void:
 				var kv3 := arg.split("=")
 				a.command(kv3[0], [kv3[1] if kv3.size() > 1 else ""])
 				await _wait(0.15)
+			"bar_mark":
+				# The HP mark A's kit draws on B's health bar (e.g. Sniff's Assassinate kill line).
+				var bm = a.hooks.get("bar_mark")
+				print("[itemtest] bar_mark on B: %s (B hp %.0f/%.0f)" % [str(snappedf(float(bm.call(a, b)), 0.1)) if bm is Callable else "none", b.hp, b.stats.max_hp])
 			"kit":
 				print("[itemtest] kit counters=%s offers=%s marks=%s badges=%s ranks=%s skill_points=%d" % [str(a.counters), str(a.slot_offers),
 					str(a.slot_marks.keys()), str(a.slot_badges), str(a.ranks), a.skill_points])
