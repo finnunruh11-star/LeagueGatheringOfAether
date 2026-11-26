@@ -482,7 +482,7 @@ func _rank(c: Champion, slot: String) -> int:
 
 
 func _ready_slot(c: Champion, slot: String) -> bool:
-	if _rank(c, slot) <= 0 or c.def.abilities.get(slot) == null:
+	if _rank(c, slot) <= 0 or c.base_ability(slot) == null:
 		return false
 	return not _knows_cds(c) or float(c.cooldowns.get(slot, 0.0)) <= 0.0
 
@@ -613,7 +613,7 @@ func _parts(c: Champion, t: Unit) -> Dictionary:
 		if pr == null or not _ready_slot(c, slot):
 			continue
 		var r := _rank(c, slot)
-		var cost := c.ability_cost(c.def.abilities.get(slot))
+		var cost := c.ability_cost(c.base_ability(slot))
 		if c.uses_mana() and pr.cost_type != "health" and cost > mana:
 			continue
 		mana -= cost

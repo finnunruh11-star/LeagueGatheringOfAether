@@ -300,7 +300,8 @@ func _act(delta: float) -> void:
 func _move_toward(goal: Vector2, delta: float, chasing: bool) -> bool:
 	path_timer -= delta
 	if path.is_empty() or path_goal.distance_to(goal) > (50.0 if chasing else 4.0) or (chasing and path_timer <= 0.0):
-		path = world.map.find_path(global_position, goal)
+		# Stat "phase_walls" above 0: walk straight through terrain (Sniff's Black 9 out of combat).
+		path = PackedVector2Array([world.map.clamp_inside(goal)]) if stats.get("phase_walls", 0.0) > 0.0 else world.map.find_path(global_position, goal)
 		path_goal = goal
 		path_timer = 0.3
 	while path.size() > 0 and global_position.distance_to(path[0]) < 6.0:
@@ -506,9 +507,17 @@ func _begin_attack_recovery(elapsed_windup: float) -> void:
 
 func perform_attack(t: Unit, _elapsed_windup: float) -> void:
 	var a: Dictionary = attack_def
+	# A character kit can change this one attack ("attack_override" hook: keys to replace, e.g. Sniff's
+	# dagger {"ranged": false, "damage_mult": 1.2} against enemies in melee range).
+	if hooks.has("attack_override"):
+		var ov = hooks.attack_override.call(self, t)
+		if ov is Dictionary and not ov.is_empty():
+			a = a.duplicate()
+			a.merge(ov, true)
 	var dmg := attack_damage_against(t)
 	if a.has("damage"):
 		dmg = maxf(Effects.num(a.damage, attack_ctx(t, a), dmg), 0.0)
+	dmg *= float(a.get("damage_mult", 1.0))
 	# Decided when the attack starts, like its damage (not when a projectile lands).
 	var pierce: bool = a.has("pierce") and Effects.num(a.pierce, attack_ctx(t, a), 0.0) != 0.0
 	var crit: bool = stats.crit_chance > 0.0 and not t.is_structure and randf() < stats.crit_chance
@@ -726,6 +735,9 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			add_status({"type": "hot", "time": 10.0, "tick": 1.0, "interval": 1.0, "amount": amount_per_second}, self, "rune:second_wind")
 	if src != null and not friendly:
 		src.trigger("deal_damage", self, null, _hit_vars(hit, dealt, dtype, raw_dealt))
+		# A character kit's "dealt" hook sees every hit its champion lands (after armor/MR and shields).
+		if src.hooks.has("dealt"):
+			src.hooks.dealt.call(src, self, dealt, dtype, hit)
 	if not dead:
 		trigger("take_damage", src, null, _hit_vars(hit, dealt, dtype, raw_dealt))
 		if hit.get("attack", false) and src != null:
@@ -995,6 +1007,7 @@ func recompute_stats() -> void:
 	var mult := {}
 	_extra_stats(st, mult)
 	var slow := 0.0
+	var slow_add := 0.0   # "additive" slows stack on top of the strongest one (Sniff's extra slow)
 	for s in statuses:
 		if s.type == "buff":
 			for k in s.add:
@@ -1004,7 +1017,10 @@ func recompute_stats() -> void:
 			for k in s.mult:
 				mult[k] = float(mult.get(k, 1.0)) * s.mult[k]
 		elif s.type == "slow":
-			slow = maxf(slow, s.amount)
+			if s.get("additive", false):
+				slow_add += s.amount
+			else:
+				slow = maxf(slow, s.amount)
 		elif s.type == "guard":
 			slow = maxf(slow, float(s.get("slow", 0.0)))
 	if not mult.is_empty():
@@ -1014,6 +1030,7 @@ func recompute_stats() -> void:
 	for k in mult:
 		st[k] = float(st.get(k, 0.0)) * mult[k]
 	_finish_attack_speed(st)
+	slow = minf(slow + slow_add, 0.99)
 	slow *= 1.0 - clampf(st.slow_resist, 0.0, 1.0)
 	var ms: float = st.move_speed * maxf(1.0 + st.move_speed_bonus, 0.0) * (1.0 - slow)
 	if self is Champion and self.rune_state != null and self.rune_state.has(8234):
@@ -1037,6 +1054,8 @@ func recompute_stats() -> void:
 		mana += st.max_mana - old_mana
 	mana = clampf(mana, 0.0, st.max_mana)
 	set_radius(base_radius * st.size)
+	if not is_structure:
+		collision_mask = 0 if st.get("phase_walls", 0.0) > 0.0 else 1
 	_refresh_attack()
 	stats_dirty = false
 
@@ -1918,6 +1937,15 @@ func _draw_overlay(n: Node2D) -> void:
 			var tx := x + w * v / total
 			n.draw_line(Vector2(tx, top), Vector2(tx, top + (h if int(v) % 1000 == 0 else h * 0.55)), Color(0, 0, 0, 0.55), 1.0)
 			v += 100.0
+	# The local champion's kit can mark an HP value on other units' bars ("bar_mark" hook: Sniff's
+	# Assassinate kill line). Only that player sees it.
+	var lc = world.local_champion if world != null else null
+	if is_instance_valid(lc) and lc != self and lc.hooks.has("bar_mark"):
+		var mv := float(lc.hooks.bar_mark.call(lc, self))
+		if mv > 0.0:
+			var mx := x + w * clampf(mv / total, 0.0, 1.0)
+			n.draw_line(Vector2(mx, top - 3), Vector2(mx, top + h + 3), Color(0.0, 0.0, 0.0, 0.9), 4.0)
+			n.draw_line(Vector2(mx, top - 3), Vector2(mx, top + h + 3), Color(1.0, 1.0, 1.0), 2.0)
 	if flags & F_PROTECTED:
 		n.draw_string(ThemeDB.fallback_font, Vector2(x, top - 3), "protected", HORIZONTAL_ALIGNMENT_CENTER, w, 12, Color(0.8, 0.8, 0.8))
 	if colorblind and world != null and team != 2 and team != world.local_team:

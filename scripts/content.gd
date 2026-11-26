@@ -544,6 +544,24 @@ static func _ability(a: Dictionary, slot: String, def: Dictionary, errors: Packe
 		ab.empowered = _ability(merged, slot, def, errors)
 	elif a.has("empowered"):
 		errors.append("%s %s: \"empowered\" must be an object { ... } on q, w, e or r" % [def.id, slot])
+	# Named variants: the same ability with the listed keys replaced. A character kit's
+	# "ability_variant" hook picks one (Sniff's Red and Black versions).
+	ab.erase("variants")
+	if a.get("variants") is Dictionary and slot in SLOTS:
+		var vs := {}
+		for vname in a.variants:
+			var vd = a.variants[vname]
+			if not (vd is Dictionary):
+				errors.append("%s %s: variant \"%s\" must be an object { ... }" % [def.id, slot, vname])
+				continue
+			var mv := a.duplicate(true)
+			mv.erase("variants")
+			mv.erase("empowered")
+			mv.merge(vd.duplicate(true), true)
+			vs[str(vname)] = _ability(mv, slot, def, errors)
+		ab.variants = vs
+	elif a.has("variants"):
+		errors.append("%s %s: \"variants\" must be an object {\"name\": { ... }} on q, w, e or r" % [def.id, slot])
 	return ab
 
 

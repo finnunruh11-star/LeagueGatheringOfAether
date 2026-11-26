@@ -70,6 +70,8 @@ var ui_root: Control
 var settings_menu: SettingsMenu = null
 var plus_buttons := {}
 var offer_buttons := {}       # slot -> Button for Champion.slot_offers (character kits, e.g. G.'s "UP")
+var choice_row: HBoxContainer = null   # Champion.choice_buttons (a character kit's choice, e.g. Sniff's Red / Black)
+var _choice_key := ""
 var shop: Shop
 var notice_label: Label
 var _notice_t := 9.0
@@ -221,6 +223,11 @@ func _ready() -> void:
 			ob.visible = false
 			bar.add_child(ob)
 			offer_buttons[key] = ob
+	choice_row = HBoxContainer.new()
+	choice_row.position = Vector2(SLOT_X, -96)
+	choice_row.add_theme_constant_override("separation", 8)
+	choice_row.visible = false
+	bar.add_child(choice_row)
 	_ability_tip = PanelContainer.new()
 	_ability_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ability_tip.z_index = 1
@@ -731,6 +738,39 @@ func _process(_delta: float) -> void:
 		scores.queue_redraw()
 
 
+## Buttons a character kit puts above the ability bar (Champion.choice_buttons): each sends its
+## command when clicked. Rebuilt only when the list changes.
+func _update_choice_row(ch: Champion) -> void:
+	var key := str(ch.choice_buttons)
+	if key == _choice_key:
+		return
+	_choice_key = key
+	for c in choice_row.get_children():
+		c.queue_free()
+	choice_row.visible = not ch.choice_buttons.is_empty()
+	for b in ch.choice_buttons:
+		if not (b is Dictionary):
+			continue
+		if str(b.get("cmd", "")) == "":
+			var l := Label.new()
+			l.text = str(b.get("text", ""))
+			l.add_theme_color_override("font_color", b.get("color", Color(0.9, 0.9, 0.95)))
+			l.add_theme_font_size_override("font_size", 14)
+			choice_row.add_child(l)
+			continue
+		var btn := Button.new()
+		btn.text = str(b.get("text", ""))
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 14)
+		btn.add_theme_color_override("font_color", b.get("color", Color.WHITE))
+		btn.disabled = not bool(b.get("enabled", true))
+		btn.tooltip_text = str(b.get("tip", ""))
+		var cmd := str(b.cmd)
+		var args: Array = b.get("args", [])
+		btn.pressed.connect(func(): world.send_command(cmd, args))
+		choice_row.add_child(btn)
+
+
 func _update_rank_ui(ch: Champion) -> void:
 	for slot in plus_buttons:
 		var b: Button = plus_buttons[slot]
@@ -744,6 +784,7 @@ func _update_rank_ui(ch: Champion) -> void:
 		ob.visible = ch.slot_offers.has(slot)
 		if ob.visible:
 			ob.text = str(ch.slot_offers[slot])
+	_update_choice_row(ch)
 	var key := "%s|%s|%d|%s|%d" % [str(ch.ranks), str(ch.level), int(ch.stats.ability_haste), str(ch.empowered), ch.empower_points]
 	if key != _tooltip_key:
 		_tooltip_key = key
@@ -826,9 +867,15 @@ func _update_ability_tip(ch: Champion, delta: float) -> void:
 
 func _ability_tip_content(ch: Champion, slot: String, expanded: bool) -> String:
 	var hint := "Release Shift for summary" if expanded else "Hold Shift for details"
+	# A character kit can add live text under a tooltip ("tip_extra" hook, e.g. Sniff's nine choices).
+	var extra := ""
+	if ch.hooks.has("tip_extra"):
+		extra = str(ch.hooks.tip_extra.call(ch, slot, expanded))
+		if extra != "":
+			extra = "\n" + extra
 	if slot == "p":
 		var p: Dictionary = ch.def.passive
-		return "Passive - %s\n%s\n\n%s" % [p.name, _ability_description(p, expanded, {"caster": ch, "rank": 1}), hint]
+		return "Passive - %s\n%s%s\n\n%s" % [p.name, _ability_description(p, expanded, {"caster": ch, "rank": 1}), extra, hint]
 	var base = ch.base_ability(slot)
 	if base == null:
 		return "(no ability)"
@@ -848,6 +895,8 @@ func _ability_tip_content(ch: Champion, slot: String, expanded: bool) -> String:
 		lines.append(_ability_description(emp, expanded, {"caster": ch, "rank": maxi(rank, 1)}))
 	if expanded and ab.auto_rank:
 		lines.append("Damage, healing and shielding: +%d%% per rank after rank 1 (additive)." % (50 if slot == "r" else 25))
+	if extra != "":
+		lines.append(extra)
 	if rank == 0:
 		lines.append("Not learned: Ctrl+%s or + to level up." % Controls.label("ability_" + slot))
 	lines.append("\n" + hint)
@@ -1178,7 +1227,16 @@ func _draw_kit_rows(c: Control, ch: Champion, y: float) -> float:
 			args.append(not checked)
 			_score_boxes.append([box.grow(4), str(row.get("cmd", "")), args])
 			x += 26.0
-		c.draw_string(font, Vector2(x, y - 16), str(row.get("text", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+		if row.get("parts") is Array:
+			# A row in several colors: [{"text", "color"}, ...] drawn one after another.
+			for part in row.parts:
+				if part is Dictionary:
+					var pt := str(part.get("text", ""))
+					var pc: Color = part.get("color", col)
+					c.draw_string(font, Vector2(x, y - 16), pt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, pc)
+					x += font.get_string_size(pt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		else:
+			c.draw_string(font, Vector2(x, y - 16), str(row.get("text", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
 		y += 24.0
 	return y
 

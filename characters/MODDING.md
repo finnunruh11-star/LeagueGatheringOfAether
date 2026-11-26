@@ -69,6 +69,7 @@ Percent stats are fractions (`0.3` = 30%). Regen is per second.
 | `vision` | 1350 | sight radius for fog of war (minions 650, turrets 1095, summons 600) |
 | `summoner_haste` | 0 | like ability haste, for summoner spells |
 | `ghost` | 0 | above 0: walk through other units (Ghost; e.g. a buff `"add": {"ghost": 1}`) |
+| `phase_walls` | 0 | above 0: walk straight through terrain (Sniff's Black 9 out of combat) |
 
 `per_level` stats define growth (defaults: +100 HP, +3.5 AD, +2 armor, +1 MR, +0.12 regen,
 +8 AP, +2.5% attack speed). Each new level applies `0.65 + 0.035 * new_level` times the
@@ -151,6 +152,12 @@ with the `empower_point` effect; the player spends one with **Alt+Q/W/E/R** (or 
 to switch that ability to its empowered version for the rest of the game. Expressions can check
 `empowered('r')`, and the `empower` trigger fires afterwards (`slot`). See `g/`.
 
+#### Variants
+An ability can have named `"variants": {"red": { ... }, "black": { ... }}`: each is the same ability with
+the listed keys replaced (any keys: `name`, texts, `targeting`, `range`, `cooldown`, `effects`...). A
+character kit's `ability_variant` hook picks which one the slot uses right now (`""` = the plain ability);
+tooltips, casting and bots all follow it. See `sniff/` (his Red and Black abilities).
+
 A passive can show a number on its icon with `"display": "counter('stacks')"`.
 
 ## Effects
@@ -214,7 +221,7 @@ and math functions, but cannot access object properties or call arbitrary engine
 | `busy` | `duration` 1: can't move, attack or cast (not crowd control - for an ability that plays itself out, e.g. Clorinde's R) |
 | `spellshield` | blocks the next enemy ability hit; `duration` (default: until popped) |
 | `grievous` | healing reduction: `amount` 0.4, `duration` 3 |
-| `slow` | `amount` 0.3 (0-1), `duration` 2, `decay` (fades out over the duration) |
+| `slow` | `amount` 0.3 (0-1), `duration` 2, `decay` (fades out over the duration), `additive` (adds on top of the strongest other slow instead of only the strongest counting) |
 | `dot` / `hot` | `amount` per second 20, `duration` 3, `interval` 0.5, `damage_type`, `raw`, `vamp` (as on `damage`) |
 | `buff` | `duration` 4, `add` {stat: value}, `multiply` {stat: factor}; stacking: `max_stacks` 5 (+`stacks` per application, `refresh` true) - each stack adds the values again; `hidden` (no buff icon/particles); `attack` {...}: replaces basic-attack keys while it lasts (same keys as the character's `attack`, e.g. `{"ranged": true, "damage": "...", "damage_type": "magic", "on_hit": [...]}` - add `attack_range` with `add`) |
 | `mark` | invisible stackable marker for bookkeeping: `id` (required), `duration` 5, `stacks` 1, `max_stacks` |
@@ -401,6 +408,35 @@ G.'s `"rules"` keys (read by GKit, `scripts/combat/g_kit.gd`; any character can 
 Effect types GKit adds: `knockup` (`duration` 0.5: airborne in place, can't move/attack/cast) and
 `unstoppable` (`duration`: enemy stuns, roots, silences, taunts, knockbacks and pulls don't land; slows still do;
 give it an `id` to `remove` it early). A `dash` can take `hit_radius` (default: your radius + 10) for its `on_hit`.
+
+Sniff's `"rules"` block is `"sniff"` (read by SniffKit, `scripts/combat/sniff_kit.gd`): stacks (`max_stacks`,
+`level_every`, `level_max_stacks`), `first_item_bonus`, `colors`, `out_of_combat`, `wall_grace`, `first_hit`,
+`extra_slow`, `black_debt`, `red_gold`, `red_bonus`, `black_bonus`, `charge`, `r_mark`, `umbris`, `bot_colors`
+(see `characters/sniff/character.json`; the numbers there are the ones the kit uses). Effect types it adds:
+`sniff_charge` (start Red charge stacks), `sniff_discharge` (Red W), `sniff_bane` (Black W), `sniff_pmv`
+(Red E), `sniff_umbris` (Black E with charges), `sniff_assassinate` (Black R). Command: `sniff_pick` ["red"/"black"]. It also adds the generic effect `settle`
+(put it in a terrain-crossing dash's `on_end`: if the caster ended inside a wall, it moves to the nearest open ground).
+Its counters (`sniff_stacks`, `sniff_picks`, `sniff_c1`..`sniff_c9` = 1 Red / 2 Black, `sniff_color`,
+`sniff_charge`, `sniff_echarges`, `sniff_ooc`) can be read in expressions and set with the itemtest `counter:` step.
+
+More hooks any kit can install (all optional, champions without them pay nothing):
+- `dealt`(ch, victim, dealt, dtype, hit): every hit the champion lands, after armor/MR (not on friendly fire).
+  `hit` has `attack`, `ability` (slot), `item`, `dot`, `aoe`, `proc`, and `cast`: a number shared by every hit of one
+  ability cast (`ctx.cast_id`), so a kit can tell "the first enemy this cast hit" apart from later ones.
+- `unit_died`(ch, unit, killer): every death in the match, before the victim's marks and damagers are cleared.
+- `ability_variant`(ch, slot) -> String: which `variants` entry the slot uses.
+- `ability_cost`(ch, ability, cost) -> float: changes mana costs (Sniff's Black 5: +10).
+- `heal_mult`(caster, ctx) -> float: multiplies `heal` / `hot` effects the champion gives (ctx has `item`, `src_slot`).
+- `attack_override`(ch, target) -> Dictionary: attack keys for this one attack, e.g. `{"ranged": false,
+  "damage_mult": 1.2, "hit_vfx": "slash"}` (Sniff's dagger in melee range). `damage_mult` works in any `attack`.
+- `tip_extra`(ch, slot, expanded) -> String: extra live lines under a tooltip (`"p"` = passive).
+- `bar_mark`(local_champion, unit) -> float: an HP value marked on other units' health bars, drawn only for that
+  player (Sniff's Assassinate kill line; 0 = none). The itemtest step `bar_mark` prints it for the enemy.
+- `champion.choice_buttons = [{"text", "color", "cmd", "args", "enabled", "tip"}]`: buttons above the ability bar that
+  send `cmd` (a row without `cmd` is a label). Sniff uses it for his Red / Black choice.
+- Scoreboard rows (`scoreboard_rows`) can be `{"parts": [{"text", "color"}, ...]}` to draw one row in several colors.
+- fx data keys: `"only_team": T` (only that team sees it, e.g. a stealthed champion's blink) and `"always": true`
+  (everyone sees it, even in fog of war).
 
 Generic engine fields used by these (any kit can set them): `champion.slot_offers[slot] = "UP"` (button above
 the slot, sends the `slot_offer` command), `champion.slot_marks[slot] = Color` (glowing border),
@@ -591,8 +627,8 @@ Run the self-test, which casts each ability at a training dummy and prints damag
 ```
 godot --path <project folder> -- --auto=practice --map=arena --selftest --only=my_character
 ```
-Ava and G. have scripted tests with the expected numbers in `characters/ava/TEST.md` and
-`characters/g/TEST.md`. Extra itemtest steps for kits: `counter:ID=V`, `cmdarg:NAME=ARG` (e.g.
+Ava, G. and Sniff have scripted tests with the expected numbers in `characters/ava/TEST.md`,
+`characters/g/TEST.md` and `characters/sniff/TEST.md`. Extra itemtest steps for kits: `counter:ID=V`, `cmdarg:NAME=ARG` (e.g.
 `cmdarg:rank_up=q`), `kit` (prints counters, offers, marks and badges).
 
 For combos, the item test harness also works without items and logs every hit, heal, status and
