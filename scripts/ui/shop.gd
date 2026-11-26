@@ -187,7 +187,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if not _search.has_focus():
 		# Shift+click adds items to your build here: don't let the Shift press reach a game key
-		# bound to it (summoner spell 2 in the WASD layout would cast at the hidden cursor).
+		# bound to it (a summoner spell in the WASD and Action layouts would cast at the hidden cursor).
 		if event is InputEventKey and event.keycode == KEY_SHIFT and event.pressed and not event.is_action("shop") \
 				and get_global_rect().has_point(get_global_mouse_position()):
 			get_viewport().set_input_as_handled()

@@ -20,6 +20,7 @@ const TRINKET := {"name": "Stealth Ward", "slot": "trinket", "targeting": "point
 const TRINKET_CHARGES := 2
 const TRINKET_WARD_LIMIT := 3
 const WARD_COLOR := Color("f2d95c")
+const TAP_TIME := 0.3          # Action controls: an attack button press shorter than this is a tap (one attack)
 
 var peer := 0
 var def := {}
@@ -49,6 +50,11 @@ var pending_cast = null        # host: a targeted cast waiting until we walk int
 var amove = null
 var amove_mode := "cursor"     # attack-move picks the enemy closest to its point ("cursor") or to you ("champion")
 var move_dir := Vector2.ZERO   # WASD steering (host): walk this way while it isn't zero
+var hold_attack := false       # Action controls (host): attack button held - keep attacking, also while walking
+var attack_once := false       # Action controls (host): attack button tapped - one attack, then stop
+var _hold_swings := 0          # attacks made since the attack button went down
+var _hold_since := 0.0
+var _once_until := 0.0
 var build: Array = []          # autobuy: the player's build (item ids, in order)
 var autobuy := false
 var _built := {}               # build items autobuy already finished (not bought again after selling)
@@ -203,7 +209,27 @@ func command(cmd: String, args: Array) -> void:
 				bot_difficulty = BotBrain.level_name(args[1])
 			if not is_bot:
 				move_dir = Vector2.ZERO
+			hold_attack = false
+			attack_once = false
 			pending_cast = null
+			return
+		"hold_attack":
+			# Action controls: the attack button went down (true) or up (false). Letting go finishes a
+			# swing that is already winding up, and a quick tap still makes its one attack; otherwise
+			# letting go stops at once.
+			if args.size() > 0 and args[0] is bool:
+				hold_attack = args[0]
+				attack_once = false
+				if hold_attack:
+					_hold_swings = 0
+					_hold_since = world.time
+				elif is_instance_valid(attack_target) and not dead \
+						and (attack_starting or (_hold_swings == 0 and world.time - _hold_since < TAP_TIME)):
+					attack_once = true
+					_once_until = world.time + 1.0 + 1.0 / maxf(stats.attack_speed, 0.25)
+				elif attack_target != null and not dead:
+					cancel_attack_windup()
+					attack_target = null
 			return
 		"item":
 			if args.size() >= 3 and (args[0] is int or args[0] is float) and args[1] is Vector2 and (args[2] is int or args[2] is float):
@@ -238,10 +264,11 @@ func command(cmd: String, args: Array) -> void:
 					if casting != null and casting.ctx.get("hexflash", false):
 						casting = null
 						clear_windup()
-					cancel_attack_windup()
+					if not _kiting():
+						cancel_attack_windup()
+						attack_target = null
 					move_goal = null
 					amove = null
-					attack_target = null
 					pending_cast = null
 					path = PackedVector2Array()
 					_cancel_recall()
@@ -263,6 +290,8 @@ func command(cmd: String, args: Array) -> void:
 			return
 	if dead:
 		return
+	if cmd == "attack" and args.size() > 1 and args[1] is bool and args[1] and (pending_cast != null or recall_timer > 0.0):
+		return  # Action controls re-targeting while the attack button is held: keep a walk-in-range cast or a recall going
 	if casting != null and casting.ctx.get("hexflash", false) and cmd in ["move", "attack", "amove", "stop"]:
 		casting = null
 		clear_windup()
@@ -1834,6 +1863,9 @@ func _think(delta: float) -> void:
 			move_goal = amove
 			if global_position.distance_to(amove) < 12.0:
 				amove = null
+	if attack_once and world.time > _once_until and not attack_starting:
+		attack_once = false  # a tapped attack that never got in reach
+		attack_target = null
 
 
 func _tick_items(delta: float) -> void:
@@ -1862,7 +1894,8 @@ func _act(delta: float) -> void:
 	if (casting != null and not _zeri_nova_casting()) or recall_timer > 0.0 or has_status("stasis"):
 		velocity = Vector2.ZERO
 		return
-	if move_dir != Vector2.ZERO and attack_target == null and not attack_starting and not attack_action_locked():
+	if move_dir != Vector2.ZERO and not attack_starting and not attack_action_locked() \
+			and (attack_target == null or (_kiting() and not _swing_ready())):
 		velocity = Vector2.ZERO
 		if can_move():
 			velocity = move_dir * stats.move_speed
@@ -1871,14 +1904,29 @@ func _act(delta: float) -> void:
 	super._act(delta)
 
 
-## WASD steering: an attack command interrupts it for one attack, then you keep walking.
+## Action controls: while the attack button is held (or was just tapped), walking with the keys
+## attacks whenever an attack is ready and the target is in reach, and keeps walking otherwise.
+func _kiting() -> bool:
+	return (hold_attack or attack_once) and not is_bot
+
+
+func _swing_ready() -> bool:
+	var t = attack_target
+	return valid_target(t) and attackable(t) and not t.is_protected() and attack_cd <= 0.0 and can_attack() \
+		and global_position.distance_to(t.global_position) <= attack_reach(t)
+
+
+## WASD steering: an attack command interrupts it for one attack, then you keep walking. With the
+## Action controls the attack button decides: held = keep attacking, tapped = one attack.
 func perform_attack(t: Unit, elapsed_windup: float) -> void:
 	world.brush_reveal(self, t)
 	if char_id == "zeri":
 		ZeriKit.zap(self, t)
 	else:
 		super.perform_attack(t, elapsed_windup)
-	if move_dir != Vector2.ZERO:
+	_hold_swings += 1
+	if attack_once or (move_dir != Vector2.ZERO and not hold_attack):
+		attack_once = false
 		attack_target = null
 		amove = null
 
@@ -2083,6 +2131,7 @@ func _on_death() -> void:
 	pending_cast = null
 	recall_timer = 0.0
 	amove = null
+	attack_once = false
 	energy = 0.0
 	zeri_charge = 0.0
 	for slot in recasts.keys():

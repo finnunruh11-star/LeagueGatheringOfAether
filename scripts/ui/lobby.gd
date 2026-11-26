@@ -88,7 +88,7 @@ func _ready() -> void:
 	start_btn.add_theme_font_size_override("font_size", 26)
 	start_btn.custom_minimum_size = Vector2(0, 56)
 	start_btn.visible = Game.is_host()
-	UiKit.button(left, "Settings (keys, WASD, camera, autobuy)", func(): add_child(SettingsMenu.new()))
+	UiKit.button(left, "Settings (controls: classic / WASD / Action, keys, camera, autobuy)", func(): add_child(SettingsMenu.new()))
 	UiKit.button(left, "Leave", _leave)
 
 	var mid := VBoxContainer.new()

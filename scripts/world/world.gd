@@ -19,6 +19,7 @@ const RELIC_FIRST := 75.0
 const RELIC_RESPAWN := 90.0
 const RELIC_COLOR := Color("78f5a8")
 const PINGS := preload("res://scripts/ui/team_pings.gd")
+const ActionAim := preload("res://scripts/action_aim.gd")
 
 var config := {}
 var online := false
@@ -93,6 +94,12 @@ var _steer_sent := Vector2.ZERO    # last WASD direction sent to the host
 var _sion_q_held := false
 var _sion_steer_timer := 0.0
 var _champs_toggle := false        # target-champions-only switched on by its key ("toggle" mode)
+var soft_target: Unit = null       # Action controls: the enemy an attack goes for right now (white marker)
+var aiming := false                # Action controls: right mouse held - attacks and skills go where you point
+var _attack_held := false          # Action controls: left mouse held for attacks
+var _sticky: Unit = null           # Action controls: the unit you fight keeps targeting priority for a while
+var _sticky_t := -100.0
+var _retarget_t := 0.0
 var pings := PINGS.new()
 
 
@@ -146,7 +153,7 @@ func start(cfg: Dictionary) -> void:
 	camera.make_current()
 	camera.global_position = map.spawn_point(local_team)
 	camera.reset_smoothing()
-	cam_locked = bool(Game.prefs.camera_locked)
+	cam_locked = bool(Game.prefs.camera_locked) or action_mode()
 	hud = Hud.new()
 	hud.world = self
 	add_child(hud)
@@ -1193,6 +1200,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				if dematerializer_armed and mb.pressed:
 					dematerializer_armed = false
 					return
+				if action_mode():
+					# Action controls: hold to aim at the cursor yourself (like Genshin's aim mode).
+					if mb.pressed:
+						if aim_slot != "":
+							aim_slot = ""
+						else:
+							aiming = true
+					return
 				rmb_held = mb.pressed
 				if mb.pressed:
 					if aim_slot != "":
@@ -1213,6 +1228,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					if aim_slot != "":
 						_cast(aim_slot, click_world)
 						aim_slot = ""
+					elif action_mode() and not amove_armed:
+						_action_attack_press(click_world)
 					elif amove_armed or Game.prefs.move_mode == "wasd":
 						if amove_armed:
 							amove_armed = false
@@ -1267,7 +1284,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if slot == "q" and local_champion != null and local_champion.sion != null:
 			if pressed:
-				_cast(slot)
+				if action_mode() and not aiming:
+					_action_cast(slot)
+				else:
+					_cast(slot)
 				_sion_q_held = true
 				aim_slot = ""
 				amove_armed = false
@@ -1277,6 +1297,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if pressed:
 			var ab = aim_ability(slot)
 			amove_armed = false
+			if action_mode() and not aiming:
+				aim_slot = ""
+				_action_cast(slot)
+				return
 			if Game.prefs.cast_mode == "quick" or (ab != null and ab.targeting == "self") or channeling(slot):
 				aim_slot = ""
 				_cast(slot)
@@ -1341,6 +1365,193 @@ func attack_move(at := Vector2.INF) -> void:
 	_amove_ring = 0.35
 
 
+# ---------------------------------------------- Action (Genshin-style) controls ---
+
+func action_mode() -> bool:
+	return Game.prefs.move_mode == "action"
+
+
+## Where the player points in the world: the cursor, or that spot of the map while the cursor is
+## over the minimap.
+func cursor_world() -> Vector2:
+	if test_aim != null:
+		return test_aim
+	var mouse := get_viewport().get_mouse_position()
+	var mm := hud.minimap.get_global_rect() if hud != null else Rect2()
+	if mm.has_point(mouse):
+		return (mouse - mm.position) / mm.size * map.size
+	return get_global_mouse_position()
+
+
+## The direction you look: toward the mouse (the camera in Genshin), or where your champion faces
+## while the mouse sits on it.
+func look_dir() -> Vector2:
+	var c := local_champion
+	if c == null:
+		return Vector2.ZERO
+	var to := cursor_world() - c.global_position
+	return to.normalized() if to.length() > 40.0 else Vector2.from_angle(c.face_angle)
+
+
+## The part of the world on screen (auto-targeting only picks what you can see).
+func view_rect() -> Rect2:
+	var size := get_viewport_rect().size / camera.zoom
+	return Rect2(camera.get_screen_center_position() - size * 0.5, size)
+
+
+static func _now() -> float:
+	return Time.get_ticks_msec() * 0.001
+
+
+## Targeting options for ActionAim from the mouse, the movement keys and the screen.
+func _aim_opts() -> Dictionary:
+	var m := cursor_world()
+	var tol := ActionAim.HOVER_PX / maxf(camera.zoom.x, 0.05)
+	var champs := target_champions_only()
+	if _now() - _sticky_t > ActionAim.STICKY_TIME or not is_instance_valid(_sticky):
+		_sticky = null
+	var over_ui := test_aim == null and get_viewport().gui_get_hovered_control() != null
+	return {"look": look_dir(), "steer": _steer_sent, "cursor": m, "view": view_rect(), "champs_only": champs, "sticky": _sticky,
+		"hover": null if over_ui else pick_unit(m, local_team, true, tol, true, champs, true),
+		"hover_ally": null if over_ui else pick_unit(m, local_team, false, tol, false)}
+
+
+## The unit your champion is attacking (null when none, or it can't be attacked any more).
+func _attack_target_of(c: Champion) -> Unit:
+	var t = c.attack_target if is_server else entities.get(c.target_id)
+	if is_instance_valid(t) and t is Unit and not t.dead and t.targetable() and can_see(t, local_team) \
+			and not (t.is_structure and t.is_protected()):
+		return t
+	return null
+
+
+## The enemy the attack button goes for: the best-scoring one (ActionAim), or while aiming the one
+## you point at. With `keep` (button held) the current target stays until it dies, leaves sight
+## or - while you walk - the targeting zone, unless you point at another enemy or an enemy
+## champion shows up while you hit something else.
+func _soft_pick(keep: bool) -> Unit:
+	var c := local_champion
+	var o := _aim_opts()
+	if aiming:
+		return pick_unit(o.cursor, local_team, true, 40.0 / maxf(camera.zoom.x, 0.05), true, o.champs_only, true)
+	o.attack = true
+	o.structures = true
+	o.wards = true
+	var best := ActionAim.pick_enemy(c, o)
+	var cur := _attack_target_of(c) if keep else null
+	if cur == null or (_steer_sent != Vector2.ZERO and ActionAim.score(c.global_position, Vector2.ZERO, cur, ActionAim.attack_zone(c, cur)) < 0.0):
+		return best
+	if best != null and (is_same(best, o.hover) or (best.is_champion and not cur.is_champion)):
+		return best
+	return cur
+
+
+func _attack(t: Unit, soft := false) -> void:
+	send_command("attack", [t.net_id, soft])
+	_sticky = t
+	_sticky_t = _now()
+
+
+## Left mouse went down: attack the marked enemy. The host knows the button state - held keeps
+## attacking (also while walking), a tap makes one attack. Nothing to attack: inspect what's there.
+func _action_attack_press(click_world: Vector2) -> void:
+	var c := local_champion
+	if c == null or ended:
+		return
+	_attack_held = true
+	_retarget_t = 0.15
+	send_command("hold_attack", [true])
+	soft_target = _soft_pick(false)
+	if soft_target != null and not c.dead:
+		_attack(soft_target)
+	else:
+		inspect_at(click_world)
+
+
+## Casts what `slot` holds at the auto-target (see ActionAim.aim_ability).
+func _action_cast(slot: String) -> void:
+	var c := local_champion
+	var ab = aim_ability(slot)
+	if c == null or ab == null or ended:
+		return
+	if c.dead or channeling(slot) or (c.sion != null and c.sion.form == SionKit.ZOMBIE):
+		_cast(slot)
+		return
+	var o := _aim_opts()
+	o.slot = slot
+	if slot.begins_with("s"):
+		var sp = c.summoner_def(int(slot.substr(1)))
+		o.hint = str(sp.bot) if sp != null else ""
+	var r := ActionAim.aim_ability(c, ab, o)
+	if r.has("fail"):
+		if _slot_ready(slot):
+			hud.notice(str(r.fail))
+		else:
+			_cast(slot)  # the usual "not learned" / "on cooldown" / "no charges" handling
+		return
+	var t = entities.get(int(r.tid))
+	if t is Unit and t.team != local_team:
+		_sticky = t
+		_sticky_t = _now()
+	_cast(slot, r.aim, int(r.tid))
+
+
+func _slot_ready(slot: String) -> bool:
+	var c := local_champion
+	if slot in Champion.SLOTS:
+		return int(c.ranks.get(slot, 0)) > 0 and c.cooldowns.get(slot, 0.0) <= 0.0
+	if slot.begins_with("s"):
+		var i := int(slot.substr(1))
+		return i < c.sum_cd.size() and c.sum_cd[i] <= 0.0
+	if slot.begins_with("i"):
+		var inst = c.items[int(slot.substr(1))]
+		return inst != null and inst.cd <= 0.0
+	return true
+
+
+## Every frame: notices let-go mouse buttons, keeps the camera on you, picks the marked target and,
+## while the attack button is held, moves on to the next enemy (or a better one between attacks).
+func _action_process(delta: float) -> void:
+	if not cam_locked and Controls.code_of("camera_lock") == "":
+		cam_locked = true
+	if aiming and (not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or not keys_free()):
+		aiming = false
+	if _attack_held and (not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or not keys_free() or hud.shop_open()):
+		_attack_held = false
+		send_command("hold_attack", [false])
+	soft_target = null
+	var c := local_champion
+	if c == null or c.dead or ended or closing:
+		return
+	soft_target = _soft_pick(_attack_held)
+	var cur := _attack_target_of(c)
+	if cur != null and is_same(cur, _sticky):
+		_sticky_t = _now()
+	_retarget_t -= delta
+	if _attack_held and soft_target != null and not is_same(soft_target, cur) and _retarget_t <= 0.0 and c.windup_left <= 0.0:
+		_retarget_t = 0.15
+		_attack(soft_target, true)
+
+
+## Genshin's white marker above the enemy your attacks and skills go for; while aiming yourself
+## (right mouse), your attack range and a line to the cursor.
+func _draw_action(n: Node2D, c: Champion) -> void:
+	var t := soft_target
+	if aiming:
+		n.draw_arc(c.global_position, c.stats.attack_range + c.radius, 0, TAU, 64, Color(1, 0.35, 0.3, 0.35), 2.0, true)
+		n.draw_dashed_line(c.global_position, cursor_world(), Color(1, 1, 1, 0.3), 2.0, 10.0)
+		return
+	if not is_instance_valid(t) or t.dead:
+		return
+	var tip := t.global_position + Vector2(0, t.bar_top() - 24.0 + 3.0 * sin(_now() * 8.0))
+	var arrow := PackedVector2Array([tip, tip + Vector2(-12, -15), tip + Vector2(12, -15)])
+	n.draw_colored_polygon(arrow, Color(1, 1, 1, 0.95))
+	n.draw_polyline(PackedVector2Array([arrow[0], arrow[1], arrow[2], arrow[0]]), Color(0, 0, 0, 0.55), 1.5, true)
+	n.draw_set_transform(t.global_position + Vector2(0, t.radius * 0.75), 0.0, Vector2(1.0, 0.45))
+	n.draw_arc(Vector2.ZERO, t.radius * 1.45, 0, TAU, 40, Color(1, 1, 1, 0.7), 3.0, true)
+	n.draw_set_transform(Vector2.ZERO)
+
+
 ## Sends this player's autobuy setting and build (for the current character) to the host.
 func send_build() -> void:
 	if local_champion == null or ended:
@@ -1365,10 +1576,10 @@ func keys_free() -> bool:
 	return focus and not (get_viewport().gui_get_focus_owner() is LineEdit) and not hud.modal_open()
 
 
-## WASD mode: sends the movement direction to the host whenever it changes.
+## WASD and Action controls: sends the movement direction to the host whenever it changes.
 func _steer() -> void:
 	var dir := Vector2.ZERO
-	if Game.prefs.move_mode == "wasd" and local_champion != null and not ended and keys_free():
+	if Controls.walks_with_keys(Game.prefs.move_mode) and local_champion != null and not ended and keys_free():
 		dir = Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if not dir.is_equal_approx(_steer_sent):
 		_steer_sent = dir
@@ -1420,20 +1631,24 @@ func _right_click(with_fx: bool) -> void:
 	rmb_timer = 0.15
 
 
-func _cast(slot: String, at := Vector2.INF) -> void:
+## Casts `slot` at `at` (default: the cursor). `tid_override` >= 0 sends that target instead of
+## the unit under `at` (Action controls pick their own).
+func _cast(slot: String, at := Vector2.INF, tid_override := -1) -> void:
 	var c := local_champion
 	if c == null or ended:
 		return
 	var ab = aim_ability(slot)
 	if ab == null or (c.dead and not (not slot in Champion.SLOTS and ab.get("while_dead", false))):
 		return
-	var m := at if at.is_finite() else get_global_mouse_position()
+	var m := at if at.is_finite() else (cursor_world() if action_mode() else get_global_mouse_position())
 	if c.sion != null and slot in Champion.SLOTS:
 		if c.sion.form == SionKit.ZOMBIE or (slot == "r" and c.sion.action == SionKit.CHARGE):
 			send_command("cast", [slot, m, 0])
 			return
 	var tid := 0
-	if ab.targeting == "unit" or ab.targeting == "ally":
+	if tid_override >= 0:
+		tid = tid_override
+	elif ab.targeting == "unit" or ab.targeting == "ally":
 		var t := pick_unit(m, local_team, ab.targeting == "unit", 14.0, bool(ab.get("structures", false)), target_champions_only())
 		if t != null:
 			tid = t.net_id
@@ -1483,13 +1698,26 @@ func _process(delta: float) -> void:
 		relic_art.queue_redraw()
 	camera.zoom = camera.zoom.lerp(Vector2.ONE * cam_zoom, minf(10.0 * delta, 1.0))
 	_steer()
+	if action_mode():
+		_action_process(delta)
 	if _sion_q_held and not Input.is_action_pressed("ability_q"):
 		_release_sion_q()
 	if local_champion != null and local_champion.sion != null and local_champion.sion.action == SionKit.CHARGE and not ended:
 		_sion_steer_timer -= delta
 		if _sion_steer_timer <= 0.0:
 			_sion_steer_timer = 0.1
-			send_command("sion_steer", [test_aim if test_aim != null else get_global_mouse_position()])
+			var steer_to: Vector2 = test_aim if test_aim != null else get_global_mouse_position()
+			if action_mode() and not aiming:
+				# Action controls: steer the rush with the keys, else it chases the champion it was
+				# cast at (or keeps going straight).
+				var sc := local_champion
+				if _steer_sent != Vector2.ZERO:
+					steer_to = sc.global_position + _steer_sent * 600.0
+				elif is_instance_valid(_sticky) and _sticky.is_champion and not _sticky.dead:
+					steer_to = _sticky.global_position
+				else:
+					steer_to = sc.global_position + Vector2.from_angle(sc.face_angle) * 600.0
+			send_command("sion_steer", [steer_to])
 	else:
 		_sion_steer_timer = 0.0
 	_amove_ring = maxf(_amove_ring - delta, 0.0)
@@ -1539,9 +1767,11 @@ func _process(delta: float) -> void:
 		_shake = 0.0
 		camera.offset = Vector2.ZERO
 	hover_unit = null
-	if local_champion != null and not ended and not closing and get_viewport().gui_get_hovered_control() == null:
+	if action_mode():
+		hover_unit = soft_target if aiming and is_instance_valid(soft_target) else null
+	elif local_champion != null and not ended and not closing and get_viewport().gui_get_hovered_control() == null:
 		hover_unit = pick_unit(get_global_mouse_position(), local_team, true, 10.0, true, target_champions_only(), true)
-	var want_attack := hover_unit != null or amove_armed
+	var want_attack := aiming if action_mode() else (hover_unit != null or amove_armed)
 	if want_attack != _cursor_attack:
 		_cursor_attack = want_attack
 		Input.set_custom_mouse_cursor(Cursors.attack() if want_attack else null, Input.CURSOR_ARROW, Vector2(15, 15) if want_attack else Vector2.ZERO)
@@ -1566,6 +1796,8 @@ func _draw_indicator(n: Node2D) -> void:
 	if amove_armed or _amove_ring > 0.0:
 		var a := 0.7 if amove_armed else 0.7 * _amove_ring / 0.35
 		n.draw_arc(p, c.stats.attack_range + c.radius, 0, TAU, 64, Color(1, 0.35, 0.3, a), 2.0, true)
+	if action_mode():
+		_draw_action(n, c)
 	if aim_slot == "":
 		return
 	var ab = aim_ability(aim_slot)
@@ -1582,7 +1814,7 @@ func _draw_indicator(n: Node2D) -> void:
 		var spd = c.summoner_def(int(aim_slot.substr(1)))
 		on_cd = spd != null and c.sum_cd[int(aim_slot.substr(1))] > 0.0 and ab == spd.active
 	var col := Color(0.6, 0.6, 0.6) if on_cd else Color(0.45, 0.82, 1.0)
-	var m: Vector2 = test_aim if test_aim != null else get_global_mouse_position()
+	var m: Vector2 = cursor_world() if action_mode() else (test_aim if test_aim != null else get_global_mouse_position())
 	var to := m - p
 	var dir := to.normalized() if to.length() > 1.0 else Vector2(c.facing, 0)
 	var end := p + dir * minf(to.length(), rng)

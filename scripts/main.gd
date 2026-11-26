@@ -48,6 +48,8 @@ func _on_match_started(cfg: Dictionary) -> void:
 		add_child(preload("res://scripts/itemtest.gd").new())
 	if Game.cmdline.has("inputtest"):
 		add_child(preload("res://scripts/inputtest.gd").new())
+	if Game.cmdline.has("actiontest"):
+		add_child(preload("res://scripts/actiontest.gd").new())
 	if Game.cmdline.has("aitest"):
 		add_child(preload("res://scripts/aitest.gd").new())
 

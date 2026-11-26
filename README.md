@@ -70,9 +70,27 @@ crossed swords and the victim, in blue (your team) or red (enemies). The minimap
 their portraits in blue or red circles (yours in gold) and draws the route you're walking as a white
 line. Your keystone rune sits on your portrait with its cooldown and stacks.
 
-**WASD mode** (Settings > Movement): W A S D walk, **left-click directly targets an enemy**
+**WASD mode** (Settings > Controls): W A S D walk, **left-click directly targets an enemy**
 (one attack, then you keep walking while you hold a direction), right-click still moves/attacks.
 Abilities move to Q E R F, summoner spells to Space / Shift, attack-move to X - all changeable.
+
+**Action mode** (Settings > Controls > Action, Genshin-style) plays like an action game: W A S D walk,
+the camera always stays on you, and attacks and skills **target automatically**, like Genshin Impact.
+Each goes to the enemy with the best score - 70% how close it is, 30% how close it is to where your
+mouse points - with enemy champions counting 1.5x, the enemy you're already fighting 1.2x, and only
+units on screen. A white arrow marks that enemy; pointing right at a unit picks it.
+
+| Action mode | |
+|---|---|
+| Left mouse | attack the marked enemy. **Hold** to keep fighting: moves on to the next enemy and switches to an enemy champion that shows up. Hold it **while walking** to attack whenever an attack is ready and keep walking in between. A tap is exactly one attack. |
+| E / R / F | your first three abilities, cast instantly at the marked enemy (leading moving targets). Heals and shields go to the most wounded ally (or you), dashes and blinks where you walk (else toward the mouse), wards where you point. With no enemy on screen, skills go toward the mouse. |
+| Q | ultimate (Genshin's "burst"); targeted ultimates never go to minions |
+| Shift / Space | summoner spells 1 / 2: Flash blinks where you walk; Ignite and Exhaust only pick champions |
+| Hold right mouse | aim yourself: attacks hit what you point at, skills go exactly to the mouse (Settings > Ability casting applies here) |
+
+Everything else works as above (Ctrl + E R F Q levels up, items 1 2 3 5 6 7, ward 4, B, P, Tab, G / V / H),
+and every key can be changed. Test it with
+`godot --headless --path . -- --auto=practice --map=arena --char=gizmo --action --fog=0 --bots_red=1 --actiontest`.
 
 Key bindings saved by an older version keep working; new actions (like the ward trinket) take their
 default key only if it's free, otherwise a spare one (the trinket then uses T).
@@ -360,6 +378,7 @@ The script regenerates both the Blender file and the PNGs, overwriting any manua
 - `scripts/content.gd` - loads character/map/item folders
 - `scripts/world/fog.gd` - fog of war (vision, wall occlusion, brush, fog rendering)
 - `scripts/ui/hud.gd`, `shop.gd`, `item_ui.gd` - in-match UI; `settings_menu.gd` + `scripts/controls.gd` - settings and key bindings
+- `scripts/action_aim.gd` - Action mode auto-targeting (target scores, which ally/enemy/direction each skill goes to, leading)
 
 The host simulates everything; clients send commands and receive ~20 snapshots per second.
 Practice mode is just a host without other players.
@@ -368,7 +387,7 @@ Testing helpers (command line, after `--`): `--auto=practice|host|join`, `--char
 `--bots_blue=N`, `--bots_red=N`, `--bot_difficulty=brick|normal|scripting` (or `--blue_difficulty=` /
 `--red_difficulty=`), `--blue_char=a,b` / `--red_char=a,b,c` (bot characters in order), `--autopilot[=difficulty]`,
 `--speed=4`, `--shots=5,10 --shot=prefix`, `--quit_at=20`, `--cam=x,y --zoom=0.5` (fixed camera for screenshots),
-`--fog=0`, `--wasd`, `--autobuy`, `--settings_at=2`, `--itemtest=...` (see MODDING.md).
+`--fog=0`, `--wasd`, `--action` (control scheme), `--autobuy`, `--settings_at=2`, `--itemtest=...` (see MODDING.md).
 AI tests: `--aitest=dodge --difficulty=scripting --char=sir_bonk --shooter=gizmo --slot=q` (how many perfectly
 led skillshots hit the bot) and `--aitest=watch` (bot stats and AI time per frame during a match).
 Settings and key bindings are saved in Godot's user folder (`settings.cfg`; on Windows
