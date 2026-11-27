@@ -5,72 +5,72 @@
   "color": "#6b2fa0",
   "sprite": {
     "directions": 8,
-    "scale": 2.3,
+    "scale": 1.15,
     "offset": [0, 30],
-    "top": 51,
+    "top": 102,
     "filter": "linear",
     "blend": 0.12,
     "animations": {
-      "idle": {"sheet": "sprites/idle.webp", "frame_width": 100, "frame_height": 116, "frames": 15, "fps": 10},
-      "fidget": {"sheet": "sprites/fidget.webp", "frame_width": 110, "frame_height": 128, "frames": 15, "fps": 10},
-      "walk": {"sheet": "sprites/walk.webp", "frame_width": 100, "frame_height": 116, "frames": 15, "fps": 16, "speed": 190},
-      "run": {"sheet": "sprites/run.webp", "frame_width": 128, "frame_height": 128, "frames": 15, "fps": 22, "speed": 360},
+      "idle": {"sheet": "sprites/idle.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 10},
+      "fidget": {"sheet": "sprites/fidget.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 10},
+      "walk": {"sheet": "sprites/walk.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 16, "speed": 190},
+      "run": {"sheet": "sprites/run.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 22, "speed": 360},
       "attack": [
-        {"sheet": "sprites/attack.webp", "frame_width": 108, "frame_height": 120, "frames": 15, "fps": 22, "hit": 7},
-        {"sheet": "sprites/attack2.webp", "frame_width": 112, "frame_height": 120, "frames": 15, "fps": 22, "hit": 7}
+        {"sheet": "sprites/attack.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 22, "hit": 7},
+        {"sheet": "sprites/attack2.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 22, "hit": 7}
       ],
-      "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 118, "frame_height": 128, "frames": 15, "fps": 20, "hit": 10},
-      "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 110, "frame_height": 124, "frames": 13, "fps": 30},
-      "guard": {"sheet": "sprites/guard.webp", "frame_width": 112, "frame_height": 126, "frames": 15, "fps": 10},
-      "cast_e": {"sheet": "sprites/cast_e.webp", "frame_width": 114, "frame_height": 120, "frames": 15, "fps": 24, "hit": 6},
-      "cast_r": {"sheet": "sprites/cast_r.webp", "frame_width": 104, "frame_height": 124, "frames": 15, "fps": 20, "hit": 11},
-      "hurt": {"sheet": "sprites/hurt.webp", "frame_width": 104, "frame_height": 122, "frames": 15, "fps": 28},
-      "stun": {"sheet": "sprites/stun.webp", "frame_width": 102, "frame_height": 124, "frames": 12, "fps": 18, "loop_from": 5, "loop_fps": 9},
-      "recall": {"sheet": "sprites/recall.webp", "frame_width": 114, "frame_height": 114, "frames": 15, "fps": 14, "loop_from": 5, "loop_fps": 7},
-      "spawn": {"sheet": "sprites/spawn.webp", "frame_width": 116, "frame_height": 128, "frames": 15, "fps": 16},
-      "death": {"sheet": "sprites/death.webp", "frame_width": 128, "frame_height": 122, "frames": 15, "fps": 14}
+      "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 20, "hit": 10},
+      "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 254, "frame_height": 256, "frames": 13, "fps": 30},
+      "guard": {"sheet": "sprites/guard.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 10},
+      "cast_e": {"sheet": "sprites/cast_e.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 24, "hit": 6},
+      "cast_r": {"sheet": "sprites/cast_r.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 20, "hit": 11},
+      "hurt": {"sheet": "sprites/hurt.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 28},
+      "stun": {"sheet": "sprites/stun.webp", "frame_width": 254, "frame_height": 256, "frames": 12, "fps": 18, "loop_from": 5, "loop_fps": 9},
+      "recall": {"sheet": "sprites/recall.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 14, "loop_from": 5, "loop_fps": 7},
+      "spawn": {"sheet": "sprites/spawn.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 16},
+      "death": {"sheet": "sprites/death.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 14}
     },
     "forms": {
       "block": {
-        "idle": {"sheet": "sprites/guard.webp", "frame_width": 112, "frame_height": 126, "frames": 15, "fps": 10},
-        "walk": {"sheet": "sprites/guard_walk.webp", "frame_width": 110, "frame_height": 124, "frames": 15, "fps": 14, "speed": 120},
-        "run": {"sheet": "sprites/guard_walk.webp", "frame_width": 110, "frame_height": 124, "frames": 15, "fps": 14, "speed": 120}
+        "idle": {"sheet": "sprites/guard.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 10},
+        "walk": {"sheet": "sprites/guard_walk.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 14, "speed": 120},
+        "run": {"sheet": "sprites/guard_walk.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 14, "speed": 120}
       },
       "weapon": {
-        "idle": {"sheet": "sprites/w_idle.webp", "frame_width": 128, "frame_height": 128, "frames": 15, "fps": 12},
-        "guard": {"sheet": "sprites/w_idle.webp", "frame_width": 128, "frame_height": 128, "frames": 15, "fps": 12},
-        "fidget": {"sheet": "sprites/w_idle.webp", "frame_width": 128, "frame_height": 128, "frames": 15, "fps": 12},
-        "walk": {"sheet": "sprites/w_run.webp", "frame_width": 128, "frame_height": 128, "frames": 15, "fps": 24, "speed": 520},
-        "run": {"sheet": "sprites/w_run.webp", "frame_width": 128, "frame_height": 128, "frames": 15, "fps": 24, "speed": 520},
-        "attack": {"sheet": "sprites/w_attack.webp", "frame_width": 128, "frame_height": 128, "frames": 15, "fps": 22, "hit": 6},
-        "cast_w": {"sheet": "sprites/w_cast_w.webp", "frame_width": 128, "frame_height": 128, "frames": 15, "fps": 25}
+        "idle": {"sheet": "sprites/w_idle.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 12},
+        "guard": {"sheet": "sprites/w_idle.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 12},
+        "fidget": {"sheet": "sprites/w_idle.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 12},
+        "walk": {"sheet": "sprites/w_run.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 24, "speed": 520},
+        "run": {"sheet": "sprites/w_run.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 24, "speed": 520},
+        "attack": {"sheet": "sprites/w_attack.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 22, "hit": 6},
+        "cast_w": {"sheet": "sprites/w_cast_w.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 25}
       }
     }
   },
   "summon_sprites": {
     "jurgen": {
-      "directions": 8, "scale": 1.5, "filter": "linear", "blend": 0.1, "shadow": false,
+      "directions": 8, "scale": 0.75, "filter": "linear", "blend": 0.1, "shadow": false,
       "animations": {
-        "idle": {"sheet": "sprites/jurgen_fly.webp", "frame_width": 100, "frame_height": 106, "frames": 12, "fps": 16},
-        "walk": {"sheet": "sprites/jurgen_fly.webp", "frame_width": 100, "frame_height": 106, "frames": 12, "fps": 18}
+        "idle": {"sheet": "sprites/jurgen_fly.webp", "frame_width": 202, "frame_height": 214, "frames": 12, "fps": 16},
+        "walk": {"sheet": "sprites/jurgen_fly.webp", "frame_width": 202, "frame_height": 214, "frames": 12, "fps": 18}
       },
       "forms": {
         "perch": {
-          "idle": {"sheet": "sprites/jurgen_perch.webp", "frame_width": 42, "frame_height": 54, "frames": 10, "fps": 8},
-          "walk": {"sheet": "sprites/jurgen_perch.webp", "frame_width": 42, "frame_height": 54, "frames": 10, "fps": 8}
+          "idle": {"sheet": "sprites/jurgen_perch.webp", "frame_width": 84, "frame_height": 110, "frames": 10, "fps": 8},
+          "walk": {"sheet": "sprites/jurgen_perch.webp", "frame_width": 84, "frame_height": 110, "frames": 10, "fps": 8}
         }
       }
     },
     "scarab": {
-      "directions": 8, "scale": 0.65, "filter": "linear", "blend": 0.08,
+      "directions": 8, "scale": 0.325, "filter": "linear", "blend": 0.08,
       "animations": {
-        "idle": {"sheet": "sprites/scarab_fly.webp", "frame_width": 96, "frame_height": 98, "frames": 8, "fps": 20},
-        "walk": {"sheet": "sprites/scarab_fly.webp", "frame_width": 96, "frame_height": 98, "frames": 8, "fps": 24}
+        "idle": {"sheet": "sprites/scarab_fly.webp", "frame_width": 194, "frame_height": 198, "frames": 8, "fps": 20},
+        "walk": {"sheet": "sprites/scarab_fly.webp", "frame_width": 194, "frame_height": 198, "frames": 8, "fps": 24}
       },
       "forms": {
         "cling": {
-          "idle": {"sheet": "sprites/scarab_cling.webp", "frame_width": 78, "frame_height": 76, "frames": 8, "fps": 14},
-          "walk": {"sheet": "sprites/scarab_cling.webp", "frame_width": 78, "frame_height": 76, "frames": 8, "fps": 14}
+          "idle": {"sheet": "sprites/scarab_cling.webp", "frame_width": 154, "frame_height": 152, "frames": 8, "fps": 14},
+          "walk": {"sheet": "sprites/scarab_cling.webp", "frame_width": 154, "frame_height": 152, "frames": 8, "fps": 14}
         }
       }
     }

@@ -2,21 +2,35 @@
 
   python tools/ava_sprites/pack.py [render dir]      (needs Pillow; default render dir: %TEMP%/ava_render)
 
-Each animation: 8 rows (directions) x N frames, downscaled 2x from the 256 px renders (smooth
-supersampling), cropped to the smallest box symmetric around the cell center (the character's
-root stays at the center, like Sir Bonk's build_sir_bonk.py). Lossless WebP into
-characters/ava/sprites/. Prints the frame sizes and the head height ("top") for character.json.
+Each animation: 8 rows (directions) x N frames at the full render resolution (no downscale, so the sprite
+stays sharp at its in-game size), cropped to the smallest box symmetric around the cell center (the
+character's root stays at the center, like Sir Bonk's build_sir_bonk.py). High-quality WebP into
+characters/ava/sprites/. The new frame sizes are written into characters/ava/character.json; it also
+prints the head height ("top").
 """
 import glob
 import os
+import re
 import sys
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.environ.get("TEMP", "/tmp"), "ava_render")
 OUT = os.path.join(HERE, "..", "..", "characters", "ava", "sprites")
+JSON = os.path.join(HERE, "..", "..", "characters", "ava", "character.json")
 DIRS = 8
-CELL = 128
+CELL = 256
+SIZES = {}
+
+
+def update_json():
+    with open(JSON, encoding="utf-8") as f:
+        text = f.read()
+    for name, (w, h) in SIZES.items():
+        pat = r'("sheet": "sprites/%s\.webp", "frame_width": )\d+(, "frame_height": )\d+' % re.escape(name)
+        text = re.sub(pat, lambda m: "%s%d%s%d" % (m.group(1), w, m.group(2), h), text)
+    with open(JSON, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
 
 
 def load(what, anim):
@@ -55,7 +69,8 @@ def pack(what, anim, out_name):
         top = c - b[1]
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, out_name + ".webp")
-    sheet.save(path, "WEBP", lossless=True, quality=100, method=6)
+    sheet.save(path, "WEBP", quality=94, alpha_quality=100, method=4)
+    SIZES[out_name] = (w, h)
     print('%-14s "frame_width": %d, "frame_height": %d, "frames": %d   top %d   (%d KB)' % (out_name, w, h, n, top, os.path.getsize(path) // 1024))
     return w, h, n, top
 
@@ -69,6 +84,7 @@ def main():
         pack("jurgen", a, "jurgen_" + a)
     for a in ("fly", "cling"):
         pack("scarab", a, "scarab_" + a)
+    update_json()
     p = os.path.join(SRC, "ava", "portrait.png")
     if os.path.exists(p):
         im = Image.open(p).convert("RGBA").resize((96, 96), Image.LANCZOS)

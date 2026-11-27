@@ -69,7 +69,7 @@ const EFFECT_TYPES := [
 	"untargetable", "modify_damage", "transform", "vfx", "attack_reset", "item_cooldown",
 	"shield_break", "fire_event", "passive_cooldown", "reveal", "level_up", "xp", "bond_of_life",
 	"empower_point",
-	"tether", "taunt", "guard",
+	"tether", "taunt", "guard", "disarm",
 	"busy", "camera", "animation",
 ]
 const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break"]

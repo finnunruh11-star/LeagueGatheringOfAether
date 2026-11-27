@@ -37,6 +37,7 @@ extends Node
 ##   counter:ID=V   set A's counter ID to V (e.g. counter:g_stacks=50)   cmdarg:NAME=ARG   A runs a command with one argument
 ##   kit            print A's counters and the HUD's kit state (slot_offers, slot_marks, slot_badges)
 ##   bar_mark       print the HP mark A's kit draws on B's health bar (Sniff's Assassinate kill line)
+##   kill_tower     the closest enemy tower dies with A's credit   cs:N   set A's creep score to N
 
 var world: World
 var a: Champion
@@ -202,6 +203,20 @@ func _ready() -> void:
 			"kill":
 				b.take_damage(99999.0, a, "true", {"ability": "q"})
 				await _wait(0.5)
+			"kill_tower":
+				# The closest enemy tower dies with A's credit.
+				var tw: Unit = null
+				for s in world.structures:
+					if s.team != a.team and s is Tower and not s.dead and (tw == null or s.global_position.distance_to(a.global_position) < tw.global_position.distance_to(a.global_position)):
+						tw = s
+				if tw != null:
+					tw.take_damage(999999.0, a, "true", {"raw": true})
+				print("[itemtest] tower killed: %s" % (tw.display_name if tw != null else "none"))
+				await _wait(0.3)
+			"cs":
+				a.cs = int(v)
+				await _wait(0.2)
+				print("[itemtest] cs = %d" % a.cs)
 			"assist":
 				b.take_damage(50.0, a, "true", {"ability": "q"})
 				b.last_champion_hit = null

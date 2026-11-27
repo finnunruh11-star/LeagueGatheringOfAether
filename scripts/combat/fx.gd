@@ -25,6 +25,10 @@ func _process(delta: float) -> void:
 	if t >= dur:
 		queue_free()
 		return
+	if d.has("follow") and Game.world != null:
+		var u = Game.world.entities.get(int(d.follow))
+		if is_instance_valid(u) and u is Node2D:
+			d.pos = u.global_position
 	queue_redraw()
 
 

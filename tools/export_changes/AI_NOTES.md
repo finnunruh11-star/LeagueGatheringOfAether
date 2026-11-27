@@ -100,6 +100,16 @@ Hooks a kit may set, and where they are called:
 ### scripts/world/world.gd
 - Ability key input: abilities with `"cast_on_release": true` (G.'s Q) show their range while the
   key is held and cast on release, unless the player chose "normal" cast mode (`_casts_on_release`).
+
+### Smaller generic additions (used by G. and Sniff)
+- `disarm` effect/status (`effects.gd`, `content.gd` EFFECT_TYPES, `Unit.can_attack`): no basic attacks.
+- `vfx` telegraph `"follow": true` (`effects.gd`, `fx.gd` `_process`): the warning circle follows its caster.
+- Projectiles (`effects.gd` spawn data, `projectile.gd`): `sprite_size`, `spin` (deg/s), and `"return_hits": false`
+  for a visual-only boomerang return (`_turn_back`, on_end runs at the turn via `_run_end`).
+- `attack_override` may return `"finisher_anim": true` (`unit.gd` attack start): plays `attack_finisher`.
+- Sniff's kit: `sprite_form` hook returns "red" / "black"; stacks from towers and every 30 CS (`cs_every`).
+- Sprites are packed at full render resolution (Ava 256 px cells scale 1.15, G. 320 px scale 1.45,
+  Sniff 320 px scale 1.0); the pack scripts write frame sizes into character.json themselves.
 - `spawn("tether")` plus a `Kits.new_entity(kind)` fallback before "Unknown entity kind".
 - Kill handling: if a teammate dealt the killing blow (Ava's execution), the `ally_kill` hook
   runs, the `kill` fx carries `"x"` (the executor), and no gold goes to that teammate.

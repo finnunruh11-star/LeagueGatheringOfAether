@@ -28,6 +28,11 @@ var pierce := 0
 var hit_radius := -1.0       # collision radius if different from the visual radius
 var stop_on_champion := false
 var returning := false
+var return_hits := true      # false: the way back is only visual ("return_hits": false)
+var _ended := false
+var sprite_size := 0.0       # drawn size of the sprite (0 = from the radius)
+var spin := 0.0              # sprite spin in degrees per second
+var _spin_a := 0.0
 var affects := "enemies"
 var hits_structures := false
 var through_walls := true   # abilities fly over terrain unless their effect says "through_walls": false
@@ -52,6 +57,8 @@ func setup(d: Dictionary) -> void:
 	var spr := str(d.get("sprite", ""))
 	if spr != "":
 		tex = Content.char_texture(str(d.get("char", "")), spr)
+	sprite_size = float(d.get("sprite_size", 0.0))
+	spin = float(d.get("spin", 0.0))
 	net_from = global_position
 	net_to = global_position
 	rotation = dir.angle()
@@ -85,6 +92,7 @@ func init_ability(e: Dictionary, c: Dictionary, d: Vector2, homing_target) -> vo
 	through_walls = bool(e.get("through_walls", true))
 	hit_radius = Effects.num(e.get("hit_radius"), c, -1.0)
 	stop_on_champion = bool(e.get("stop_on_champion", false))
+	return_hits = bool(e.get("return_hits", true))
 	target = homing_target
 
 
@@ -131,6 +139,8 @@ func _physics_process(delta: float) -> void:
 	if not through_walls and world.map.is_wall(global_position):
 		_finish()
 		return
+	if returning and not return_hits:
+		return
 	for u in world.query(global_position, hit_radius if hit_radius >= 0.0 else radius, team, affects, hits_structures):
 		if u == ctx.get("caster") or hit_ids.has(u.net_id):
 			continue
@@ -139,16 +149,27 @@ func _physics_process(delta: float) -> void:
 		if done:
 			return
 		if pierce == 0 or (stop_on_champion and u.is_champion):
-			_finish()
+			if bool(effect.get("returns", false)) and not returning:
+				_turn_back()
+			else:
+				_finish()
 			return
 		if pierce > 0:
 			pierce -= 1
 	if not returning and traveled >= max_dist:
 		if bool(effect.get("returns", false)):
-			returning = true
-			hit_ids.clear()
+			_turn_back()
 		else:
 			_finish()
+
+
+## Boomerangs fly back to the caster. With "return_hits": false the way back hits nothing and on_end
+## runs here, where it turned.
+func _turn_back() -> void:
+	returning = true
+	hit_ids.clear()
+	if not return_hits:
+		_run_end()
 
 
 func _attack_step(delta: float) -> void:
@@ -214,10 +235,17 @@ func _finish() -> void:
 	if done:
 		return
 	done = true
+	_run_end()
+	world.despawn(self)
+
+
+func _run_end() -> void:
+	if _ended:
+		return
+	_ended = true
 	if effect.has("on_end"):
 		var t = last_hit if is_instance_valid(last_hit) else null
 		Effects.run(effect.on_end, Effects.sub(ctx, {"target": t, "pos": global_position, "origin": global_position}))
-	world.despawn(self)
 
 
 func net_state() -> PackedFloat32Array:
@@ -277,6 +305,9 @@ func _process(delta: float) -> void:
 	if puppet:
 		net_t = minf(net_t + delta / World.SNAP_DT, 1.0)
 		global_position = net_from.lerp(net_to, net_t)
+	if spin != 0.0:
+		_spin_a += deg_to_rad(spin) * delta
+		queue_redraw()
 	if trail.get_point_count() == 0 or trail.get_point_position(0).distance_to(global_position) > 3.0:
 		trail.add_point(global_position, 0)
 		if trail.get_point_count() > 10:
@@ -285,8 +316,10 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	if tex != null:
-		var s := radius * 2.6 / maxf(tex.get_width(), tex.get_height())
+		var s := (sprite_size if sprite_size > 0.0 else radius * 2.6) / maxf(tex.get_width(), tex.get_height())
 		var size := Vector2(tex.get_width(), tex.get_height()) * s
+		if spin != 0.0:
+			draw_set_transform(Vector2.ZERO, _spin_a - rotation)
 		draw_texture_rect(tex, Rect2(-size * 0.5, size), false)
 		return
 	draw_circle(Vector2.ZERO, radius, color)

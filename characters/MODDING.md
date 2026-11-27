@@ -215,6 +215,7 @@ and math functions, but cannot access object properties or call arbitrary engine
 | `shield` | `amount` 100, `duration` 3, `damage_type` "all" / "magic" / "physical" (only blocks that type), `decay` (shrinks to 0 over the duration) |
 | `stun`, `root`, `silence` | `duration` 1 (shortened by tenacity) |
 | `taunt` | `duration` 0.5 (tenacity): the target must attack you, can't move otherwise or cast |
+| `disarm` | `duration` 1: no basic attacks (moving and casting still work). Give it an `id` to `remove` it early (G.'s R spin) |
 | `guard` | `duration` 1: damage taken (not true damage) loses `flat` before armor/MR, then only `cut` (e.g. 0.33) of the rest gets through; can't attack or cast; slowed by `slow` (0-1) |
 | `tether` | links you to the target: `effects` every `interval` (0.1) while it stays within `range`, `on_complete` after `duration` (3) still in range, `on_break` when it leaves first. Both teams see the link. Untargetable doesn't break it |
 | `invulnerable`, `stasis`, `untargetable`, `stealth` | `duration` 1. Stasis = invulnerable + untargetable + can't act (Zhonya's) |
@@ -270,7 +271,7 @@ completely fires the `bond_cleared` trigger.
 ### Spawners
 | type | keys |
 |---|---|
-| `projectile` | `speed` 900, `range` (ability range), `radius` 12, `color`, `sprite`, `count` 1, `spread` (degrees, 360 = ring), `pierce` false/true/number, `stop_on_champion` (pierce, but stop at the first champion), `hit_radius` (collision radius if wider than the visual `radius`), `homing`, `returns` (boomerang), `through_walls` (default true: projectiles fly over terrain; false stops them at walls), `affects` "enemies"/"allies"/"all", `hits_structures`, `on_hit` [...], `on_end` [... when it stops] |
+| `projectile` | `speed` 900, `range` (ability range), `radius` 12, `color`, `sprite` (an image in your folder, drawn instead of the orb; `sprite_size` its size in units, `spin` degrees per second it turns, e.g. G.'s thrown axe), `count` 1, `spread` (degrees, 360 = ring), `pierce` false/true/number, `stop_on_champion` (pierce, but stop at the first champion), `hit_radius` (collision radius if wider than the visual `radius`), `homing`, `returns` (boomerang; with `"return_hits": false` the way back hits nothing and `on_end` runs where it turns), `through_walls` (default true: projectiles fly over terrain; false stops them at walls), `affects` "enemies"/"allies"/"all", `hits_structures`, `on_hit` [...], `on_end` [... when it stops] |
 | `area` | instant explosion. `at` "pos" (default) / "self" / "target", `radius` 150, `delay` (shows a warning circle first), `scatter` (random offset), `angle` (cone toward the aim, e.g. 70), `affects`, `hits_structures`, `color`, `show` (false = no blast visual, for auras), `filter` "champions"/"minions"/"summons"/"non_champions", `offset` (move the center forward along your aim), `exclude_target`, `exclude_self`, `sort` "nearest"/"farthest"/"lowest_hp"/"lowest_hp_percent"/"champions_first"/"champions_lowest_hp"/"random", `max_targets`, `wards` (also hit wards - normally abilities ignore them), `inner_radius` (only units at least this far from the center: the outer ring; on a cone the aiming indicator marks it), `outer_cut` (only units closer than this), `effects` [... per unit inside]. `"affects": "all"` also hits allies (friendly fire): the attacker gets no healing, kill credit or item procs from it, and an ally it kills counts as an execution |
 | `beam` | instant line from you. `length` (ability range), `width` 70, `delay`, `affects`, `effects` [...] |
 | `zone` | lingering circle. `radius` 160, `duration` 4, `interval` 0.5, `follow` (true = aura around you), `affects`, `effects` [... each tick], `on_expire` [...] |
@@ -300,7 +301,7 @@ lime, c2 red, c3 violet, c4 orange, c5 cyan), and `none`. They come from `assets
 | `repeat` | `count` 3, `interval` 0.25, `effects` [...] |
 | `random` | `options`: [effect or [effects], ...] - one is picked |
 | `text` | floating text: `text`, `color`, `size` 28, `at` "target" |
-| `vfx` | a visual only: `kind` "ring" (`at`, `radius`) / "blast" (`at`, `radius`, `vfx`) / "line" or "beam" (`from`, `to`, `width`) / "telegraph" (a warning both teams see for `dur` seconds: circle, or a cone with `angle` toward the aim and its edge beyond `inner` marked; good in `start_effects`) / "particles" (`at`, `radius`, `style`: "sparks", "embers", "debris" or several joined with "+"). Any `vfx` / `hit_vfx` style can also get those bursts on top, e.g. `"slash2_c2+sparks+embers"` |
+| `vfx` | a visual only: `kind` "ring" (`at`, `radius`) / "blast" (`at`, `radius`, `vfx`) / "line" or "beam" (`from`, `to`, `width`) / "telegraph" (a warning both teams see for `dur` seconds: circle, or a cone with `angle` toward the aim and its edge beyond `inner` marked; `"follow": true` keeps it on the caster while he moves; good in `start_effects`) / "particles" (`at`, `radius`, `style`: "sparks", "embers", "debris" or several joined with "+"). Any `vfx` / `hit_vfx` style can also get those bursts on top, e.g. `"slash2_c2+sparks+embers"` |
 | `sound` | `file` (.wav/.ogg in your folder), `volume` (dB), `at` "self" |
 | `animation` | replays one of the caster's sprite animations: `action` "attack" / "cast" / "cast_q" ... "cast_r" / "cast_r_recast", `windup` 0 |
 | `camera` | points the caster's camera at the target (`focus` "target", or "self") for `duration` 1 second |
@@ -429,6 +430,7 @@ More hooks any kit can install (all optional, champions without them pay nothing
 - `heal_mult`(caster, ctx) -> float: multiplies `heal` / `hot` effects the champion gives (ctx has `item`, `src_slot`).
 - `attack_override`(ch, target) -> Dictionary: attack keys for this one attack, e.g. `{"ranged": false,
   "damage_mult": 1.2, "hit_vfx": "slash"}` (Sniff's dagger in melee range). `damage_mult` works in any `attack`.
+  `"finisher_anim": true` plays the sprite's `attack_finisher` clip for that attack (Sniff's dagger stab).
 - `tip_extra`(ch, slot, expanded) -> String: extra live lines under a tooltip (`"p"` = passive).
 - `bar_mark`(local_champion, unit) -> float: an HP value marked on other units' health bars, drawn only for that
   player (Sniff's Assassinate kill line; 0 = none). The itemtest step `bar_mark` prints it for the enemy.

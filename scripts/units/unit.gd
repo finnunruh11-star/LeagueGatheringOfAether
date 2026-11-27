@@ -286,7 +286,13 @@ func _act(delta: float) -> void:
 				var period := 1.0 / maxf(stats.attack_speed, 0.05)
 				var duration := minf(0.45, period * attack_windup_ratio())
 				begin_windup(ANIM_ATTACK, duration, global_position.direction_to(attack_target.global_position))
-				start_action(ANIM_ATTACK, _attack_variant(), duration, minf(0.3, (period - duration) * 0.8))
+				var variant := _attack_variant()
+				# An attack_override with "finisher_anim" (Sniff's dagger) plays the "attack_finisher" clip.
+				if hooks.has("attack_override"):
+					var ov = hooks.attack_override.call(self, attack_target)
+					if ov is Dictionary and bool(ov.get("finisher_anim", false)):
+						variant = ACT_FINISHER
+				start_action(ANIM_ATTACK, variant, duration, minf(0.3, (period - duration) * 0.8))
 			return
 		if can_move():
 			_move_toward(attack_target.global_position, delta, true)
@@ -410,7 +416,7 @@ func can_move() -> bool:
 
 func can_attack() -> bool:
 	return not dead and forced == null and stats.attack_damage > 0.0 and not has_status("stun") and not has_status("stasis") \
-		and not has_status("guard") and not has_status("busy")
+		and not has_status("guard") and not has_status("busy") and not has_status("disarm")
 
 
 ## `over_attacks`: the ability may interrupt a basic attack that is about to land or recovering.

@@ -59,6 +59,8 @@ static func install(ch: Champion) -> void:
 	ch.hooks["attack_override"] = func(c: Champion, t) -> Dictionary: return attack_override(c, t)
 	ch.hooks["tip_extra"] = func(c: Champion, slot: String, expanded: bool) -> String: return tip_extra(c, slot, expanded)
 	ch.hooks["bar_mark"] = func(c: Champion, u: Unit) -> float: return bar_mark(c, u)
+	# Red and Black Sniff use the "red" / "black" sprite forms (host and clients: the color is a synced counter).
+	ch.hooks["sprite_form"] = func(u: Unit) -> String: return ["", "red", "black"][clampi(color_of(u), 0, 2)]
 
 
 static func cfg(u) -> Dictionary:
@@ -159,7 +161,7 @@ static func attack_override(ch: Champion, t) -> Dictionary:
 		return {}
 	var f := clampf((ch.level - 1) / 17.0, 0.0, 1.0)
 	var m := lerpf(float(bb.get("dagger_mult_1", 0.1)), float(bb.get("dagger_mult_18", 0.3)), f)
-	return {"ranged": false, "damage_mult": 1.0 + m, "hit_vfx": "slash2_c5"}
+	return {"ranged": false, "damage_mult": 1.0 + m, "hit_vfx": "slash2_c5", "finisher_anim": true}
 
 
 ## The "item_stats" hook: first-item bonus, the picks, the color bonus and charge stacks.
@@ -344,7 +346,7 @@ static func on_dealt(ch: Champion, victim: Unit, _dealt: float, dtype: String, h
 			s.root_last[vid] = {"key": key, "t": w.time}
 
 
-## Host: every death in the match. Takedowns, epic monsters and R's mark give stacks.
+## Host: every death in the match. Takedowns, epic monsters, towers and R's mark give stacks.
 static func on_unit_died(ch: Champion, u: Unit, killer) -> void:
 	if not is_instance_valid(u) or u.team == ch.team:
 		return
@@ -363,6 +365,11 @@ static func on_unit_died(ch: Champion, u: Unit, killer) -> void:
 	elif u is Monster and u.epic:
 		if credit == ch or (helped and is_instance_valid(credit) and credit is Champion and credit.team == ch.team):
 			add_stacks(ch, 1, "epic monster")
+	elif u is Tower and not ch.dead:
+		# A tower kill or assist: he hit it lately or was close when his team took it.
+		var near: bool = ch.global_position.distance_to(u.global_position) <= float(cfg(ch).get("tower_assist_range", 1200.0))
+		if credit == ch or helped or near:
+			add_stacks(ch, 1, "tower")
 
 
 static func add_stacks(ch: Champion, n: int, why: String) -> void:
@@ -461,6 +468,12 @@ static func tick(ch: Champion, delta: float) -> void:
 		var gain := want - int(s.lvl_stacks)
 		s.lvl_stacks = want
 		add_stacks(ch, gain, "level %d" % ch.level)
+	# Every 30 CS (minions, monsters and pets killed) gives a stack.
+	var cs_every := int(c.get("cs_every", 30))
+	if cs_every > 0 and int(ch.cs / cs_every) > int(s.get("cs_stacks", 0)):
+		var got := int(ch.cs / cs_every) - int(s.get("cs_stacks", 0))
+		s.cs_stacks = int(ch.cs / cs_every)
+		add_stacks(ch, got, "%d CS" % ch.cs)
 	# Out of combat: 5 s without dealing or taking damage.
 	var since: float = w.time - maxf(ch.hurt_t, float(s.last_dealt))
 	var ooc: bool = since >= float(c.get("out_of_combat", 5.0)) and not ch.dead

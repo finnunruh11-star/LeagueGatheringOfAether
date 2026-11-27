@@ -4,6 +4,65 @@
   "description": "Ranged AD or AP fighter who earns up to nine stacks by fighting. Each stack is a choice between a Red and a Black bonus, picked in base. At nine stacks the color he picked more often turns all four abilities Red (fast burst, a hypercarry) or Black (safe poke, roots, stealth).",
   "color": "#3d7dff",
   "gameplay_radius": 65,
+  "sprite": {
+    "directions": 8,
+    "scale": 1.0,
+    "offset": [0, 30],
+    "top": 118,
+    "filter": "linear",
+    "blend": 0.12,
+    "animations": {
+      "idle": {"sheet": "sprites/idle.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 10},
+      "fidget": {"sheet": "sprites/fidget.webp", "frame_width": 316, "frame_height": 320, "frames": 15, "fps": 10},
+      "walk": {"sheet": "sprites/walk.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 16, "speed": 190},
+      "run": {"sheet": "sprites/run.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 22, "speed": 360},
+      "attack": {"sheet": "sprites/attack.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 22, "hit": 7},
+      "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 320, "frame_height": 320, "frames": 15, "fps": 22, "hit": 9},
+      "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 318, "frame_height": 320, "frames": 13, "fps": 20, "hit": 8},
+      "cast_e": {"sheet": "sprites/cast_e.webp", "frame_width": 318, "frame_height": 320, "frames": 12, "fps": 20, "hit": 2},
+      "cast_r": {"sheet": "sprites/cast_r.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 18, "hit": 8},
+      "hurt": {"sheet": "sprites/hurt.webp", "frame_width": 318, "frame_height": 320, "frames": 12, "fps": 28},
+      "stun": {"sheet": "sprites/stun.webp", "frame_width": 318, "frame_height": 320, "frames": 12, "fps": 18, "loop_from": 5, "loop_fps": 9},
+      "recall": {"sheet": "sprites/recall.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 14, "loop_from": 5, "loop_fps": 7},
+      "spawn": {"sheet": "sprites/spawn.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 16},
+      "death": {"sheet": "sprites/death.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 14}
+    },
+    "forms": {
+      "red": {
+        "idle": {"sheet": "sprites/red_idle.webp", "frame_width": 316, "frame_height": 320, "frames": 15, "fps": 10},
+        "fidget": {"sheet": "sprites/red_fidget.webp", "frame_width": 316, "frame_height": 320, "frames": 15, "fps": 10},
+        "walk": {"sheet": "sprites/red_walk.webp", "frame_width": 316, "frame_height": 320, "frames": 15, "fps": 16, "speed": 190},
+        "run": {"sheet": "sprites/red_run.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 22, "speed": 360},
+        "attack": {"sheet": "sprites/red_attack.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 22, "hit": 7},
+        "cast_q": {"sheet": "sprites/red_cast_q.webp", "frame_width": 320, "frame_height": 320, "frames": 15, "fps": 22, "hit": 9},
+        "cast_w": {"sheet": "sprites/red_cast_w.webp", "frame_width": 318, "frame_height": 320, "frames": 13, "fps": 20, "hit": 8},
+        "cast_e": {"sheet": "sprites/red_cast_e.webp", "frame_width": 318, "frame_height": 320, "frames": 12, "fps": 20, "hit": 2},
+        "cast_r": {"sheet": "sprites/red_cast_r.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 18, "hit": 8},
+        "hurt": {"sheet": "sprites/red_hurt.webp", "frame_width": 316, "frame_height": 320, "frames": 12, "fps": 28},
+        "stun": {"sheet": "sprites/red_stun.webp", "frame_width": 316, "frame_height": 320, "frames": 12, "fps": 18, "loop_from": 5, "loop_fps": 9},
+        "recall": {"sheet": "sprites/red_recall.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 14, "loop_from": 5, "loop_fps": 7},
+        "spawn": {"sheet": "sprites/red_spawn.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 16},
+        "death": {"sheet": "sprites/red_death.webp", "frame_width": 320, "frame_height": 320, "frames": 15, "fps": 14}
+      },
+      "black": {
+        "idle": {"sheet": "sprites/black_idle.webp", "frame_width": 316, "frame_height": 320, "frames": 15, "fps": 10},
+        "fidget": {"sheet": "sprites/black_fidget.webp", "frame_width": 316, "frame_height": 320, "frames": 15, "fps": 10},
+        "walk": {"sheet": "sprites/black_walk.webp", "frame_width": 316, "frame_height": 320, "frames": 15, "fps": 16, "speed": 190},
+        "run": {"sheet": "sprites/black_run.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 22, "speed": 360},
+        "attack": {"sheet": "sprites/black_attack.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 22, "hit": 7},
+        "cast_q": {"sheet": "sprites/black_cast_q.webp", "frame_width": 320, "frame_height": 320, "frames": 15, "fps": 22, "hit": 9},
+        "cast_w": {"sheet": "sprites/black_cast_w.webp", "frame_width": 318, "frame_height": 320, "frames": 13, "fps": 20, "hit": 8},
+        "cast_e": {"sheet": "sprites/black_cast_e.webp", "frame_width": 318, "frame_height": 320, "frames": 12, "fps": 20, "hit": 2},
+        "cast_r": {"sheet": "sprites/black_cast_r.webp", "frame_width": 320, "frame_height": 320, "frames": 15, "fps": 18, "hit": 8},
+        "hurt": {"sheet": "sprites/black_hurt.webp", "frame_width": 316, "frame_height": 320, "frames": 12, "fps": 28},
+        "stun": {"sheet": "sprites/black_stun.webp", "frame_width": 318, "frame_height": 320, "frames": 12, "fps": 18, "loop_from": 5, "loop_fps": 9},
+        "recall": {"sheet": "sprites/black_recall.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 14, "loop_from": 5, "loop_fps": 7},
+        "spawn": {"sheet": "sprites/black_spawn.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 16},
+        "death": {"sheet": "sprites/black_death.webp", "frame_width": 318, "frame_height": 320, "frames": 15, "fps": 14},
+        "attack_finisher": {"sheet": "sprites/black_attack_finisher.webp", "frame_width": 318, "frame_height": 320, "frames": 12, "fps": 24, "hit": 5}
+      }
+    }
+  },
   "rules": {
     "sniff": {
       "max_stacks": 9,
@@ -40,8 +99,8 @@
   "attack": {"ranged": true, "projectile_speed": 2000, "projectile_color": "#7fb0ff", "projectile_size": 6},
   "passive": {
     "name": "Uncertain Artificer",
-    "short_description": "Sniff's first legendary or mythic item is 20% stronger. He earns up to 9 stacks by fighting and leveling, and each one lets him pick a Red or a Black bonus in base. At 9 stacks the color he picked more often changes all his abilities.",
-    "description": "First item: Sniff's first legendary or mythic item gives 20% more flat stats and 20% more healing.\nStacks: Sniff gains a stack for every champion takedown, every epic monster takedown and every third level, up to 9. Each stack lets him choose a Red or a Black bonus. He can only choose in his base.\nColor: at 9 stacks, the color he chose more often becomes his color. His abilities change to that color and he gains its bonus.\nRed bonus: +20% attack speed. Once per combat, Sniff's first damage to a champion deals an extra 100 (+20% AP) magic damage and (+20% AD) physical damage.\nBlack bonus: +100 attack range. In melee range Sniff attacks with a dagger for 10 - 30% (by level) more damage. Hitting the same enemy with two attacks or abilities within 2.5s roots it for 1s (40 - 15s cooldown per enemy, by level).",
+    "short_description": "Sniff's first legendary or mythic item is 20% stronger. He earns up to 9 stacks by fighting, taking towers, farming and leveling, and each one lets him pick a Red or a Black bonus in base. At 9 stacks the color he picked more often changes all his abilities.",
+    "description": "First item: Sniff's first legendary or mythic item gives 20% more flat stats and 20% more healing.\nStacks: Sniff gains a stack for every champion takedown, every epic monster takedown, every tower kill or assist, every 30 CS and every third level, up to 9. Each stack lets him choose a Red or a Black bonus. He can only choose in his base.\nColor: at 9 stacks, the color he chose more often becomes his color. His abilities change to that color and he gains its bonus.\nRed bonus: +20% attack speed. Once per combat, Sniff's first damage to a champion deals an extra 100 (+20% AP) magic damage and (+20% AD) physical damage.\nBlack bonus: +100 attack range. In melee range Sniff attacks with a dagger for 10 - 30% (by level) more damage. Hitting the same enemy with two attacks or abilities within 2.5s roots it for 1s (40 - 15s cooldown per enemy, by level).",
     "triggers": [
       {"on": "attack_launch", "effects": [{"type": "remove", "target": "self", "id": "sniff_stealth"}]},
       {"on": "item_used", "effects": [{"type": "remove", "target": "self", "id": "sniff_stealth"}]},
@@ -91,11 +150,11 @@
     "w": {
       "name": "Mind",
       "short_description": "Sniff marks a circle that grows and then pops, dealing {[50, 75, 100, 125, 150][rank - 1] + 0.35 * ap} magic damage and slowing enemies inside.",
-      "description": "Sniff marks a circle with 225 radius. It grows for 0.8s and then pops, dealing 50 / 75 / 100 / 125 / 150 (+35% AP) magic damage and slowing enemies inside by 30 / 35 / 40 / 45 / 50% for 1.5s.",
+      "description": "Sniff marks a circle with 259 radius. It grows for 1.4s and then pops, dealing 50 / 75 / 100 / 125 / 150 (+35% AP) magic damage and slowing enemies inside by 30 / 35 / 40 / 45 / 50% for 1.5s.",
       "cost": [70, 75, 80, 85, 90], "cooldown": [14, 13, 12, 11, 10],
       "targeting": "point", "range": 1100, "cast_time": 0.25,
       "effects": [
-        {"type": "area", "at": "pos", "radius": 225, "delay": 0.8, "color": "#3d7dff", "vfx": "magic",
+        {"type": "area", "at": "pos", "radius": 259, "delay": 1.4, "color": "#3d7dff", "vfx": "magic",
          "effects": [
            {"type": "damage", "damage_type": "magic", "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.35 * ap"},
            {"type": "slow", "amount": [0.3, 0.35, 0.4, 0.45, 0.5], "duration": 1.5}
@@ -113,8 +172,8 @@
         "black": {
           "name": "Bane",
           "short_description": "Sniff marks a larger circle that grows and then pops, dealing {[50, 75, 100, 125, 150][rank - 1] + 0.35 * ap} magic damage. It silences enemies while it grows and stuns them when it pops.",
-          "description": "Sniff marks a circle with 325 radius. It grows for 0.8s, then pops for 50 / 75 / 100 / 125 / 150 (+35% AP) magic damage and stuns for 0.75s (no slow).\nBlack - Bane: while it grows, enemies inside take 20 / 30 / 40 / 50 / 60 (+10% AP) magic damage and are silenced after the first 0.25s. The circle is always visible to enemies, even when Sniff is invisible.",
-          "effects": [{"type": "sniff_bane", "radius": 325, "grow": 0.8, "silence_after": 0.25, "ticks": 8,
+          "description": "Sniff marks a circle with 374 radius. It grows for 1.4s, then pops for 50 / 75 / 100 / 125 / 150 (+35% AP) magic damage and stuns for 0.75s (no slow).\nBlack - Bane: while it grows, enemies inside take 20 / 30 / 40 / 50 / 60 (+10% AP) magic damage and are silenced after the first 0.25s. The circle is always visible to enemies, even when Sniff is invisible.",
+          "effects": [{"type": "sniff_bane", "radius": 374, "grow": 1.4, "silence_after": 0.25, "ticks": 14,
                        "grow_damage": "[20, 30, 40, 50, 60][rank - 1] + 0.1 * ap",
                        "damage": "[50, 75, 100, 125, 150][rank - 1] + 0.35 * ap", "stun": 0.75, "color": "#4a5490"}]
         }
@@ -139,8 +198,8 @@
         "black": {
           "name": "Umbris",
           "short_description": "Sniff blinks and deals {[40, 60, 80, 100, 120][rank - 1] + 0.3 * ap} magic damage where he arrives. Holds 3 charges.",
-          "description": "Sniff blinks up to 600 units, also across walls. Enemies within 270 range of where he arrives take 40 / 60 / 80 / 100 / 120 (+30% AP) magic damage. Holds 3 charges. A charge returns after 30 / 28 / 26 / 24 / 22s, and there are 2s between blinks.",
-          "targeting": "point", "range": 600, "cooldown": 2,
+          "description": "Sniff blinks up to 600 units, also across walls (aimed further, he blinks the full 600). Enemies within 270 range of where he arrives take 40 / 60 / 80 / 100 / 120 (+30% AP) magic damage. Holds 3 charges. A charge returns after 30 / 28 / 26 / 24 / 22s, and there are 2s between blinks.",
+          "targeting": "point", "range": 600, "cooldown": 2, "approach": false,
           "effects": [{"type": "sniff_umbris", "radius": 270, "damage": "[40, 60, 80, 100, 120][rank - 1] + 0.3 * ap", "color": "#4a5490"}]
         }
       }
@@ -148,14 +207,14 @@
     "r": {
       "name": "Complaints",
       "short_description": "Sniff deals {[100, 150, 200][rank - 1] + 0.4 * ap} magic damage to enemies around him and marks champions hit. If a marked champion dies within a minute, Sniff gains a stack.",
-      "description": "Sniff deals 100 / 150 / 200 (+40% AP) magic damage to enemies within 450 range. Champions hit are marked for 1 minute. If a marked champion dies, Sniff gains a passive stack (2 if he gets the takedown).",
+      "description": "Sniff deals 100 / 150 / 200 (+40% AP) magic damage to enemies within 450 range. Champions hit are marked for 1 minute. If a marked champion dies, Sniff gains a passive stack (2 if he gets the takedown, also when R itself kills).",
       "cost": 100, "cooldown": [100, 85, 70],
       "targeting": "self", "range": 450, "cast_time": 0,
       "effects": [
         {"type": "area", "at": "self", "radius": 450, "color": "#3d7dff", "vfx": "magic",
          "effects": [
-           {"type": "damage", "damage_type": "magic", "amount": "[100, 150, 200][rank - 1] + 0.4 * ap"},
-           {"type": "mark", "if": "t_champion", "id": "sniff_r_mark", "duration": 60}
+           {"type": "mark", "if": "t_champion", "id": "sniff_r_mark", "duration": 60},
+           {"type": "damage", "damage_type": "magic", "amount": "[100, 150, 200][rank - 1] + 0.4 * ap"}
          ]}
       ],
       "variants": {
@@ -169,8 +228,8 @@
             {"type": "dash", "to": "direction", "distance": 600, "speed": 2200,
              "on_end": [{"type": "area", "at": "self", "radius": 450, "color": "#c8405e", "vfx": "streaks_red",
                          "effects": [
-                           {"type": "damage", "damage_type": "magic", "amount": "[100, 150, 200][rank - 1] + 0.4 * ap"},
-                           {"type": "mark", "if": "t_champion", "id": "sniff_r_mark", "duration": 60}
+                           {"type": "mark", "if": "t_champion", "id": "sniff_r_mark", "duration": 60},
+                           {"type": "damage", "damage_type": "magic", "amount": "[100, 150, 200][rank - 1] + 0.4 * ap"}
                          ]}]}
           ]
         },

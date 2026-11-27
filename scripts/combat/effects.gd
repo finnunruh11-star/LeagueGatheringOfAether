@@ -806,6 +806,11 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				w.fx("text", {"pos": u.global_position + Vector2(0, -60), "text": "Taunted!", "color": Color(1.0, 0.45, 0.35), "size": 18})
 		"tether":
 			Tether.effect_run(e, ctx)
+		"disarm":
+			# Can't basic attack for `duration` (moving and casting still work). Give it an "id" to remove it early.
+			var u := _unit(e, ctx)
+			if u:
+				_add(u, {"type": "disarm", "time": num(e.get("duration"), ctx, 1.0)}, e, ctx)
 		"delay":
 			var c2 := sub(ctx)
 			w.schedule(num(e.get("time", e.get("duration")), ctx, 1.0), func(): run(e.get("effects"), c2))
@@ -1008,9 +1013,14 @@ static func _vfx(e: Dictionary, ctx: Dictionary) -> void:
 				"style": str(e.get("style", "sparks")), "team": int(ctx.get("team", 0))})
 		"telegraph":
 			# A warning both teams see: circle, or cone with "angle" (plus an "inner" ring), for "dur" seconds.
-			w.fx("telegraph", {"pos": _pos(e.get("at", "self"), ctx), "radius": num(e.get("radius"), ctx, 100.0), "color": col,
+			# "follow": true keeps it centered on the caster while he moves.
+			var tg := {"pos": _pos(e.get("at", "self"), ctx), "radius": num(e.get("radius"), ctx, 100.0), "color": col,
 				"dur": num(e.get("dur"), ctx, 0.5), "angle": num(e.get("angle"), ctx, 360.0), "inner": num(e.get("inner"), ctx, 0.0),
-				"dir": Vector2(ctx.get("dir", Vector2.RIGHT)), "team": int(ctx.get("team", 0))})
+				"dir": Vector2(ctx.get("dir", Vector2.RIGHT)), "team": int(ctx.get("team", 0))}
+			var fc := _caster(ctx)
+			if bool(e.get("follow", false)) and fc != null:
+				tg.follow = fc.net_id
+			w.fx("telegraph", tg)
 		_:
 			w.fx("ring", {"pos": _pos(e.get("at", "target"), ctx), "radius": num(e.get("radius"), ctx, 80.0), "color": col, "team": int(ctx.get("team", 0))})
 
@@ -1203,6 +1213,7 @@ static func _projectile(e: Dictionary, ctx: Dictionary) -> void:
 		var p = w.spawn("projectile", {
 			"pos": start, "dir": d, "radius": num(e.get("radius"), ctx, 12.0), "color": _color(e, ctx), "team": int(ctx.get("team", 0)),
 			"sprite": str(e.get("sprite", "")), "char": str(ctx.get("char", "")),
+			"sprite_size": num(e.get("sprite_size"), ctx, 0.0), "spin": num(e.get("spin"), ctx, 0.0),
 		})
 		p.init_ability(e, sub(ctx, {"aoe": false}), d, homing_target)
 

@@ -530,6 +530,26 @@ def gmain():
                 apply_g(dict(G_ANIMS[name][1](t), fx_t=t), yaw(d))
                 render_to(os.path.join(OUT, "preview", "%s_d%d.png" % (name, d)))
         return
+    if WHAT == "axe":
+        # The thrown axe for E's projectile: seen straight from above, haft centered (the game spins it).
+        cam = s.camera
+        cam.location = (0.0, 0.0, 20.0)
+        cam.rotation_euler = (0.0, 0.0, 0.0)
+        cam.data.ortho_scale = 1.75
+        s.render.resolution_x = s.render.resolution_y = 256
+        ax = FX["axe"]
+        apply_g(P(), 0.0)
+        ax.parent = None
+        ax.location = (0.0, 0.39, 1.0)
+        ax.rotation_euler = (0.0, 0.0, 0.0)
+        keep = set(ax.children) - {FX["axe_fire"]}
+        for o in s.objects:
+            if o.type in ("MESH", "CURVE"):
+                o.hide_render = o not in keep
+        FX["edge_a"].hide_render = FX["edge_b"].hide_render = False
+        os.makedirs(os.path.join(OUT, "g"), exist_ok=True)
+        render_to(os.path.join(OUT, "g", "axe.png"))
+        return
     if WHAT == "portrait":
         cam = s.camera
         cam.data.type = "PERSP"

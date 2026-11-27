@@ -29,7 +29,7 @@ godot --headless --path . -- --auto=practice --map=arena --itemtest= --char=snif
 |---|---|
 | first `cast:q` | **213.5** magic `aoe ab:q` (290 + 35% AP = 296.3 before MR) |
 | second `cast:q` (B 1200 away) | no damage: the projectile hits nothing and does **not** burst |
-| `cast:w` | after the 0.8 s circle: **112.6** magic, `slow 1.50s 0.5` |
+| `cast:w` | after the 1.4 s circle: **112.6** magic, `slow 1.50s 0.5` |
 | `cast:e`, `pos` | Sniff dashed **375** (A x 900 -> **1275**) |
 | `cast:r` | **149.3** magic, `mark:sniff_r_mark 60.00s` |
 
@@ -86,7 +86,7 @@ godot --headless --path . -- --auto=practice --map=arena --itemtest= --char=snif
 | `stats` | HP **1432**, AD **91.3**, AP **29.4**, armor **40.1**, MR **16.4**, mpen **0.05**, omnivamp **0.10**, range **600** |
 | `attack:2.2` (B 150 away) | dagger hits **70.2** (x 1.218 at level 11); the second one: `Sir Bonk gets root 1.00s`; B is slowed **10%** (`slow:sniff_slow`) |
 | `cast:q` (B 1700 away) | nothing hit, but the burst at the end of its range (1425 + 390) still hits: **224.2** magic |
-| `cast:w` | 8 ticks of **5.7** magic, `silence` from 0.25 s after the circle appears until the pop, then **117.1** magic + `stun 0.75s` |
+| `cast:w` | 14 ticks of about **3.3** magic over the 1.4 s, `silence` from 0.25 s after the circle appears until the pop, then **117.1** magic + `stun 0.75s` |
 | `try:e` x4 | blink 1 (**94.1**, `charges left 2`), refused 2 s gap (`cooldown 1.77 -> false`), blink 2, blink 3 (`charges left 0`) |
 | `kit` | `sniff_echarges 0`, badge e **0** |
 
