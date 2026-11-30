@@ -2,3 +2,18 @@
 /android/
 export/
 *.tmp
+
+# Godot 4 extras
+.mono/
+data_*/
+mono_crash.*.json
+/builds/
+/build/
+
+# Tools and OS junk
+__pycache__/
+*.pyc
+*.blend1
+.DS_Store
+Thumbs.db
+desktop.ini
