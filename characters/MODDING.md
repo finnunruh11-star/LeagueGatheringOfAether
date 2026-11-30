@@ -114,6 +114,9 @@ More ability keys:
   the mana stays spent and the ability goes on this cooldown instead of its full one.
 - `"uninterruptible": true` - crowd control doesn't cancel the cast time (only death does).
 - `"manual_recast": true` - casting doesn't open the `recast` by itself; a character kit opens it.
+- `"cooldown_min": 10` - ability haste (and cooldown cuts like Shojin's) can't take the cooldown below this.
+- `"cooldown_delay": 6` - the cooldown only starts this many seconds after the cast (a buff that has to end
+  first, Null's W); the tooltip shows the cooldown without it.
 
 #### Recasts
 Give an ability a `"recast": { ... }` (any ability keys) to make it castable again for a while:
@@ -203,6 +206,8 @@ and math functions, but cannot access object properties or call arbitrary engine
 | `guard` | `duration` 1: damage taken (not true damage) loses `flat` before armor/MR, then only `cut` (e.g. 0.33) of the rest gets through; can't attack or cast; slowed by `slow` (0-1) |
 | `tether` | links you to the target: `effects` every `interval` (0.1) while it stays within `range`, `on_complete` after `duration` (3) still in range, `on_break` when it leaves first. Both teams see the link. Untargetable doesn't break it |
 | `invulnerable`, `stasis`, `untargetable`, `stealth` | `duration` 1. Stasis = invulnerable + untargetable + can't act (Zhonya's) |
+| `disarm` | `duration` 1: can't basic attack (not crowd control - e.g. Null's Q wind-up). Give it an `id` to `remove` it early |
+| `no_summoners` | `duration` 1: can't use summoner spells (Null can't Flash once his R dash started) |
 | `busy` | `duration` 1: can't move, attack or cast (not crowd control - for an ability that plays itself out, e.g. Clorinde's R) |
 | `spellshield` | blocks the next enemy ability hit; `duration` (default: until popped) |
 | `grievous` | healing reduction: `amount` 0.4, `duration` 3 |
@@ -213,7 +218,7 @@ and math functions, but cannot access object properties or call arbitrary engine
 | `remove` | removes your status with `id` from the target (`any_source`: from anyone), or `status`: "slow" (a whole type) |
 | `shield_break` | reduces the target's current shields by `amount` (0.5 = half); with `duration`, shields they gain meanwhile are reduced too |
 | `cleanse` | removes stun/root/slow/silence/dot/grievous (`cc_only`: only stun/root/slow/silence) |
-| `knockback` | `distance` 220, `duration` 0.25, `from` "origin" (center of the blast / projectile) or "self" |
+| `knockback` | `distance` 220, `duration` 0.25, `from` "origin" (center of the blast / projectile) or "self", `over_walls` (carried over terrain, lands on the nearest open ground) |
 | `pull` | toward you; `distance` (default: all the way), `duration` 0.25 |
 | `swap` | you and the target swap places |
 | `mana` | restore `amount` mana (negative drains) |
@@ -387,6 +392,11 @@ G.'s `"rules"` keys (read by GKit, `scripts/combat/g_kit.gd`; any character can 
 - `badges` {slot: expression}: a number drawn in the slot's corner (`"p"` = passive), e.g. stacks.
 - `role` "mage" / "marksman" / "bruiser" (engine, any character): what bots and the shop's recommended
   build treat you as. Without it, any champion with mana counts as a mage.
+- `stat_conversions` [{"from", "to", "ratio"}] (engine, any character): part of one stat is added to another,
+  after items and buffs, e.g. Null's `{"from": "lethality", "to": "attack_damage", "ratio": 0.5}`. The added
+  amount counts as a bonus stat (`bonus_ad`).
+- A `dash` with `"stop_on": "champions"` (and `stop_on_hit`) only stops at champions; minions and monsters it
+  passes through still get its `on_hit` (Null's R checks `t_champion` there).
 
 Effect types GKit adds: `knockup` (`duration` 0.5: airborne in place, can't move/attack/cast) and
 `unstoppable` (`duration`: enemy stuns, roots, silences, taunts, knockbacks and pulls don't land; slows still do;
@@ -593,6 +603,10 @@ godot --headless --path . -- --auto=practice --map=arena --itemtest= --char=clor
     --steps=behind,cast:e,attack:2.4,cast:e,stats
 ```
 Or just pick Practice, choose the Training Arena map and hit the dummies (they show DPS).
+
+Null has scripted tests in `characters/null/TEST.md`. To test against jungle monsters (damage caps), the
+itemtest steps `monster:KIND` (e.g. `monster:red_brambleback`, spawned where the enemy stands; the enemy
+steps away), `mcast:q`, `mattack:S` and `mhp` cast at, attack and print that monster.
 
 ### League unit calibration: Prism Gauge
 

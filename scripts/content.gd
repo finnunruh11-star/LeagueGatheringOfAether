@@ -70,7 +70,7 @@ const EFFECT_TYPES := [
 	"shield_break", "fire_event", "passive_cooldown", "reveal", "level_up", "xp", "bond_of_life",
 	"empower_point",
 	"tether", "taunt", "guard",
-	"busy", "camera", "animation",
+	"busy", "camera", "animation", "disarm", "no_summoners",
 ]
 const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).

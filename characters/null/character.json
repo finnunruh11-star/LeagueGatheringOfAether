@@ -1,0 +1,141 @@
+{
+  "name": "Null",
+  "title": "The Deleter",
+  "description": "Ranged attacker with slightly short range, slightly low AD and solid attack speed. He walks through units and is built around Q and W: on-hit AP, AD crit, or a full AP mage who deals percent-health damage. E makes him a possible jungler.",
+  "color": "#22c3e6",
+  "gameplay_radius": 65,
+  "rules": {
+    "stat_conversions": [
+      {"from": "lethality", "to": "attack_damage", "ratio": 0.5},
+      {"from": "magic_pen", "to": "ability_power", "ratio": 1.0}
+    ],
+    "role": "marksman"
+  },
+  "stats": {
+    "max_hp": 600, "hp_regen": 0.7, "max_mana": 340, "mana_regen": 1.6,
+    "attack_damage": 55, "ability_power": 0, "attack_speed": 0.68, "attack_range": 525,
+    "armor": 26, "magic_resist": 30, "move_speed": 330, "ghost": 1
+  },
+  "per_level": {
+    "max_hp": 100, "hp_regen": 0.11, "max_mana": 40, "mana_regen": 0.14, "attack_damage": 2.8,
+    "bonus_attack_speed": 0.03, "armor": 4.5, "magic_resist": 1.3, "ability_power": 0
+  },
+  "attack": {"ranged": true, "projectile_speed": 2000, "projectile_color": "#7ff0ff", "projectile_size": 6},
+  "passive": {
+    "name": "Power",
+    "short_description": "Null walks through champions and minions. Lethality also gives him AD, and magic penetration also gives him AP.",
+    "description": "Null ignores collision with champions and minions.\nHe also gains 0.5 AD for every point of lethality and 1 AP for every point of flat magic penetration. Percent penetration gives nothing.",
+    "triggers": [
+      {"on": "attack_launch", "effects": [{"type": "remove", "target": "self", "id": "null_stealth"}]},
+      {"on": "cast", "if": "slot != 'w'", "effects": [{"type": "remove", "target": "self", "id": "null_stealth"}]},
+      {"on": "deal_damage", "effects": [{"type": "remove", "target": "self", "id": "null_stealth"}]},
+      {"on": "summoner", "if": "slot == 'ignite' or slot == 'exhaust' or slot == 'smite'", "effects": [{"type": "remove", "target": "self", "id": "null_stealth"}]},
+      {"on": "attack", "if": "t_has('null_e')", "effects": [
+        {"type": "mark", "id": "null_e_hits", "duration": 8},
+        {"type": "text", "if": "t_stacks('null_e_hits') < 4", "text": "Select", "color": "#22c3e6", "size": 18},
+        {"type": "damage", "if": "t_stacks('null_e_hits') >= 4", "damage_type": "magic", "color": "#22c3e6", "vfx": "magic",
+         "amount": "clamp(1.5 * t_hp * ([0.08, 0.10, 0.12, 0.14, 0.16][rank_of('e') - 1] + 0.04 * ap / 100.0 + 0.03 * bonus_ad / 100.0), [60.0, 90.0, 120.0, 150.0, 180.0][rank_of('e') - 1], [250.0, 325.0, 400.0, 475.0, 550.0][rank_of('e') - 1]) if t_monster else t_hp * ([0.08, 0.10, 0.12, 0.14, 0.16][rank_of('e') - 1] + 0.04 * ap / 100.0 + 0.03 * bonus_ad / 100.0)"},
+        {"type": "remove", "if": "t_stacks('null_e_hits') >= 4", "id": "null_e"},
+        {"type": "remove", "if": "not t_has('null_e')", "id": "null_e_hits"}
+      ]}
+    ]
+  },
+  "abilities": {
+    "q": {
+      "name": "Tab",
+      "short_description": "Null winds up for a second and flings a fast projectile from where he stands. It bursts on the first enemy hit, dealing {([70, 110, 150, 190, 230][rank - 1] + [0.8, 0.9, 1.0, 1.1, 1.2][rank - 1] * bonus_ad + [0.5, 0.55, 0.6, 0.65, 0.7][rank - 1] * ap) * (1 + 0.5 * min(crit, 1.0))} physical damage and slowing enemies in the area. He can move during the wind-up but can't attack.",
+      "description": "Null winds up for 1s and then flings a fast projectile in the chosen direction, from wherever he is standing by then. He can move, blink and cast during the wind-up, but he can't attack. Crowd control does not stop it.\nThe projectile bursts on the first enemy hit or at the end of its range. Enemies in the burst take 70 / 110 / 150 / 190 / 230 (+80 / 90 / 100 / 110 / 120% bonus AD) (+50 / 55 / 60 / 65 / 70% AP) physical damage, increased by up to 50% with his crit chance.\nThey are also slowed by 25 / 37.5 / 50 / 62.5 / 75%, fading over 1s.\nDeals at most 250 / 325 / 400 / 475 / 550 damage to monsters.",
+      "cost": [50, 55, 60, 65, 70], "cooldown": [13, 11, 9, 7, 5],
+      "targeting": "direction", "range": 900,
+      "effects": [
+        {"type": "disarm", "target": "self", "id": "null_q_windup", "duration": 1.0},
+        {"type": "vfx", "kind": "particles", "at": "self", "radius": 60, "style": "sparks", "color": "#22c3e6"},
+        {"type": "delay", "time": 1.0, "effects": [
+          {"type": "projectile", "if": "hp > 0", "speed": 2400, "range": 900, "radius": 16, "hit_radius": 40, "color": "#22c3e6",
+           "on_end": [{"type": "area", "at": "pos", "radius": 175, "color": "#22c3e6", "vfx": "burst",
+             "effects": [
+               {"type": "damage", "damage_type": "physical",
+                "amount": "min(([70, 110, 150, 190, 230][rank - 1] + [0.8, 0.9, 1.0, 1.1, 1.2][rank - 1] * bonus_ad + [0.5, 0.55, 0.6, 0.65, 0.7][rank - 1] * ap) * (1 + 0.5 * min(crit, 1.0)), [250.0, 325.0, 400.0, 475.0, 550.0][rank - 1]) if t_monster else ([70, 110, 150, 190, 230][rank - 1] + [0.8, 0.9, 1.0, 1.1, 1.2][rank - 1] * bonus_ad + [0.5, 0.55, 0.6, 0.65, 0.7][rank - 1] * ap) * (1 + 0.5 * min(crit, 1.0))"},
+               {"type": "slow", "amount": [0.25, 0.375, 0.5, 0.625, 0.75], "duration": 1.0, "decay": true}
+             ]}]}
+        ]}
+      ]
+    },
+    "w": {
+      "name": "Shift",
+      "short_description": "Null blinks, turns invisible for a moment and gains a burst of move speed. For 6 seconds he gains {round(100 * [0.25, 0.35, 0.45, 0.55, 0.65][rank - 1])}% attack speed and {[50, 75, 100, 125, 150][rank - 1]} attack range, and his attacks deal {[20, 35, 50, 65, 80][rank - 1] + 0.2 * ap} extra magic damage that can crit.",
+      "description": "Null blinks to the target spot. He turns invisible for 1s, or until he attacks, casts an ability or uses anything hostile, and gains 40% move speed that fades over 1s.\nFor 6s from the cast he also gains 25 / 35 / 45 / 55 / 65% attack speed and 50 / 75 / 100 / 125 / 150 attack range, and his attacks deal an extra 20 / 35 / 50 / 65 / 80 (+20% AP) magic damage on hit. This extra damage can crit.\nThe on-hit damage is at most 120 against monsters.\nThe cooldown starts when the buff ends and is never below 10s.",
+      "cost": 70, "cooldown": [24, 21, 18, 15, 12], "cooldown_min": 10, "cooldown_delay": 6,
+      "targeting": "point", "range": 450,
+      "effects": [
+        {"type": "teleport", "to": "pos", "color": "#22c3e6"},
+        {"type": "stealth", "target": "self", "id": "null_stealth", "duration": 1.0},
+        {"type": "repeat", "count": 10, "interval": 0.1, "effects": [
+          {"type": "buff", "target": "self", "id": "null_w_speed", "hidden": true, "duration": 0.12, "add": {"move_speed_bonus": "0.4 * (1 - i / 10.0)"}}
+        ]},
+        {"type": "buff", "target": "self", "id": "null_w", "duration": 6,
+         "add": {"bonus_attack_speed": [0.25, 0.35, 0.45, 0.55, 0.65], "attack_range": [50, 75, 100, 125, 150]},
+         "triggers": [
+           {"on": "attack", "if": "not t_structure", "effects": [
+             {"type": "damage", "damage_type": "magic", "onhit": true, "color": "#22c3e6",
+              "amount": "min(([20, 35, 50, 65, 80][rank_of('w') - 1] + 0.2 * ap) * (stat('crit_damage') if crit_hit else 1.0), 120.0) if t_monster else ([20, 35, 50, 65, 80][rank_of('w') - 1] + 0.2 * ap) * (stat('crit_damage') if crit_hit else 1.0)"}
+           ]}
+         ]}
+      ]
+    },
+    "e": {
+      "name": "Select",
+      "short_description": "Null marks an enemy. His 4th attack on it deals {round(100 * ([0.08, 0.10, 0.12, 0.14, 0.16][rank - 1] + 0.04 * ap / 100.0 + 0.03 * bonus_ad / 100.0))}% of its current health as magic damage. Stronger against monsters.",
+      "description": "Null marks an enemy for 8s. His 4th basic attack on it deals magic damage equal to 8 / 10 / 12 / 14 / 16% (+4% per 100 AP) (+3% per 100 bonus AD) of its current health.\nAgainst monsters this deals 50% more: at least 60 / 90 / 120 / 150 / 180 and at most 250 / 325 / 400 / 475 / 550.",
+      "cost": 40, "cooldown": [14, 13, 12, 11, 10],
+      "targeting": "unit", "range": 600,
+      "effects": [
+        {"type": "remove", "id": "null_e_hits"},
+        {"type": "buff", "id": "null_e", "duration": 8, "add": {}},
+        {"type": "vfx", "kind": "ring", "at": "target", "radius": 90, "color": "#22c3e6"}
+      ]
+    },
+    "r": {
+      "name": "Delete",
+      "short_description": "Null dashes forward. A champion in his way stops him, takes {[100, 150, 200][rank - 1] + 0.5 * bonus_ad + 0.4 * ap} physical damage and is knocked up. He then kicks in a wide arc, dealing {[200, 300, 400][rank - 1] + bonus_ad + 0.7 * ap} physical damage, more to low-health enemies, and sends everyone hit flying back. Crowd control can't stop him during any of it.",
+      "description": "Null dashes forward. He can Flash in the brief moment before the dash starts, but not after. He is unstoppable during the dash, and the kick cannot be stopped either. The first enemy champion he hits stops the dash, takes 100 / 150 / 200 (+50% bonus AD) (+40% AP) physical damage and is knocked up for 0.55s.\nAfter 0.6s he kicks in a wide arc in front of him. Enemies hit take 200 / 300 / 400 (+100% bonus AD) (+70% AP) physical damage, increased by up to 50% the lower their health is, and are kicked 800 units away, even over walls. The champion that stopped the dash is always hit.\nEach hit deals at most 400 / 600 / 800 damage to monsters.",
+      "cost": 100, "cooldown": [120, 100, 80],
+      "targeting": "direction", "range": 700,
+      "effects": [
+        {"type": "unstoppable", "target": "self", "id": "null_r", "duration": 2.5},
+        {"type": "busy", "target": "self", "id": "null_r_startup", "duration": 0.2},
+        {"type": "delay", "time": 0.2, "effects": [
+          {"type": "no_summoners", "target": "self", "id": "null_r_noflash", "duration": 2.5},
+          {"type": "dash", "if": "hp > 0", "to": "direction", "distance": 700, "speed": 1600, "stop_on_hit": true, "stop_on": "champions",
+           "on_hit": [
+             {"type": "damage", "if": "t_champion", "damage_type": "physical", "color": "#22c3e6",
+              "amount": "[100, 150, 200][rank - 1] + 0.5 * bonus_ad + 0.4 * ap"},
+             {"type": "knockup", "if": "t_champion", "duration": 0.55},
+             {"type": "mark", "if": "t_champion", "id": "null_r_stop", "duration": 3}
+           ],
+           "on_end": [
+             {"type": "busy", "target": "self", "id": "null_r_kick", "duration": 0.6},
+             {"type": "vfx", "kind": "telegraph", "at": "self", "radius": 650, "angle": 130, "dur": 0.6, "color": "#22c3e6"},
+             {"type": "delay", "time": 0.6, "effects": [
+               {"type": "area", "if": "hp > 0", "at": "self", "radius": 650, "angle": 130, "color": "#22c3e6", "vfx": "slash",
+                "effects": [
+                  {"type": "damage", "if": "not t_has('null_r_stop')", "damage_type": "physical",
+                   "amount": "min(([200, 300, 400][rank - 1] + bonus_ad + 0.7 * ap) * (1 + 0.5 * t_missing_hp / max(t_max_hp, 1.0)), [400.0, 600.0, 800.0][rank - 1]) if t_monster else ([200, 300, 400][rank - 1] + bonus_ad + 0.7 * ap) * (1 + 0.5 * t_missing_hp / max(t_max_hp, 1.0))"},
+                  {"type": "knockback", "if": "not t_has('null_r_stop')", "from": "self", "distance": 800, "duration": 0.6, "over_walls": true}
+                ]},
+               {"type": "area", "if": "hp > 0", "at": "self", "radius": 5000, "filter": "champions", "show": false,
+                "effects": [
+                  {"type": "damage", "if": "t_has('null_r_stop')", "damage_type": "physical",
+                   "amount": "([200, 300, 400][rank - 1] + bonus_ad + 0.7 * ap) * (1 + 0.5 * t_missing_hp / max(t_max_hp, 1.0))"},
+                  {"type": "knockback", "if": "t_has('null_r_stop')", "from": "self", "distance": 800, "duration": 0.6, "over_walls": true},
+                  {"type": "remove", "id": "null_r_stop"}
+                ]},
+               {"type": "remove", "target": "self", "id": "null_r"},
+               {"type": "remove", "target": "self", "id": "null_r_noflash"}
+             ]}
+           ]}
+        ]}
+      ]
+    }
+  }
+}

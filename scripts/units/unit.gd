@@ -154,6 +154,7 @@ var life := 0.0
 var squash := 0.0
 var kick := Vector2.ZERO
 var hp_ghost := 0.0
+var stat_conversions: Array = []   # [{from, to, ratio}]: part of one stat added to another (Null's passive)
 var _ghost_hold := 0.0
 var _prev_hp := 0.0
 var _last_pos := Vector2.INF
@@ -407,7 +408,7 @@ func can_move() -> bool:
 
 func can_attack() -> bool:
 	return not dead and forced == null and stats.attack_damage > 0.0 and not has_status("stun") and not has_status("stasis") \
-		and not has_status("guard") and not has_status("busy")
+		and not has_status("guard") and not has_status("busy") and not has_status("disarm")
 
 
 ## `over_attacks`: the ability may interrupt a basic attack that is about to land or recovering.
@@ -992,6 +993,8 @@ func recompute_stats() -> void:
 		if s.type == "buff":
 			for k in s.add:
 				st[k] = float(st.get(k, 0.0)) + s.add[k]
+	for cv in stat_conversions:   # rules.stat_conversions: e.g. Null's lethality -> AD
+		st[cv.to] = float(st.get(cv.to, 0.0)) + float(st.get(cv.from, 0.0)) * float(cv.ratio)
 	for s in statuses:
 		if s.type == "buff":
 			for k in s.mult:
@@ -1133,7 +1136,7 @@ func _forced_process(delta: float) -> void:
 	velocity = f.vel
 	var phased: bool = f.dash and bool(f.e.get("phase_terrain", false))
 	var collided := false
-	if phased:
+	if phased or f.get("phase", false):   # "phase": knockbacks with "over_walls"
 		global_position += velocity * minf(delta, float(f.time))
 	elif f.dash and bool(f.e.get("precise_distance", false)):
 		collided = move_and_collide(velocity * minf(delta, float(f.time))) != null
@@ -1153,7 +1156,7 @@ func _forced_process(delta: float) -> void:
 			Effects.run(e.on_hit, Effects.sub(f.ctx, {"target": u, "pos": u.global_position, "origin": global_position}))
 			if not is_same(forced, f):
 				return
-			if bool(e.get("stop_on_hit", false)):
+			if bool(e.get("stop_on_hit", false)) and (str(e.get("stop_on", "")) != "champions" or u.is_champion):
 				f.time = 0.0
 				break
 	if is_same(forced, f) and (f.time <= 0.0 or collided):

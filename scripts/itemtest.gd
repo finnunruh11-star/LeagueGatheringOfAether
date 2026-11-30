@@ -31,6 +31,8 @@ extends Node
 ##   steer:DEG      A steers (WASD) toward DEG degrees (0 = right, 90 = down); steer:off stops
 ##   amove:D        A attack-moves to a point D units past the enemy (closest to that point)
 ##   cmd:NAME       A runs a champion command without arguments (e.g. cmd:stop)
+##   monster:KIND   spawn a jungle monster (e.g. red_brambleback) where B stands; B steps 3000 units away
+##   mcast:q / mattack:S   A casts q at / basic-attacks the monster     mhp   print the monster's HP
 ##   time:S         set the match clock to S seconds     ally_minion   spawn an allied minion 500 units behind A
 ##   sum_minion:N   A uses summoner N on that allied minion        kill_ally_minion   it dies
 ##   summons        list A's living summons (kind, HP, distance to A, statuses)
@@ -42,6 +44,7 @@ var a: Champion
 var b: Champion
 var ally: Champion = null
 var ally_minion: Unit = null
+var mon: Unit = null
 var spot := Vector2(900, 750)
 
 
@@ -98,6 +101,27 @@ func _ready() -> void:
 				a.mana = a.stats.max_mana
 				print("[itemtest] cast %s -> %s" % [arg, str(a.cast(arg, b.global_position, b.net_id))])
 				await _wait(1.5 if what == "cast" else 0.05)
+			"monster":
+				var at := b.global_position
+				b.teleport(at + Vector2(0, 3000))
+				mon = world.spawn("monster", {"kind": arg, "pos": at, "home": at, "camp": -1, "level": a.level, "leash": 99999.0})
+				mon.passive = true   # a target that doesn't fight back (the arena has no jungle to run its camp)
+				print("[itemtest] monster %s hp %.0f armor %.1f mr %.1f" % [arg, mon.hp, mon.stats.armor, mon.stats.magic_resist])
+				await _wait(0.1)
+			"mcast":
+				if is_instance_valid(mon) and not mon.dead:
+					a.cooldowns[arg] = 0.0
+					a.mana = a.stats.max_mana
+					print("[itemtest] cast %s at monster -> %s" % [arg, str(a.cast(arg, mon.global_position, mon.net_id))])
+					await _wait(1.5)
+			"mattack":
+				if is_instance_valid(mon) and not mon.dead:
+					a.attack_target = mon
+					await _wait(v)
+					a.attack_target = null
+			"mhp":
+				if is_instance_valid(mon):
+					print("[itemtest] monster hp %.1f/%.0f dead=%s" % [mon.hp, mon.stats.max_hp, str(mon.dead)])
 			"try":
 				print("[itemtest] try %s (cooldown %.2f) -> %s" % [arg, a.cooldowns.get(arg, 0.0), str(a.cast(arg, b.global_position, b.net_id))])
 				await _wait(0.05)
