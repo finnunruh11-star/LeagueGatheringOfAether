@@ -98,6 +98,7 @@ var choice_buttons: Array = []        # [{text, color, cmd, args, enabled, tip}]
 var _cast_serial := 0                 # host: numbers each cast (ctx.cast_id, passed on to its hits as hit.cast)
 var cs := 0                    # minions and summons killed (host)
 var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
+var cd_floor_end := {}   # host: slot -> match time before which cooldown cuts stop (abilities with "cooldown_min")
 var target_id := 0
 var aram_shop_locked := false
 var augments: Array = []
@@ -147,6 +148,11 @@ func setup(d: Dictionary) -> void:
 		if Game.summoners.has(str(s)) and summoners.size() < 2:
 			summoners.append(str(s))
 	_rebuild_triggers()
+	var rr = def.get("rules")
+	if rr is Dictionary and rr.get("stat_conversions") is Array:
+		for cv in rr.stat_conversions:
+			if cv is Dictionary and cv.has("from") and cv.has("to"):
+				stat_conversions.append({"from": str(cv.from), "to": str(cv.to), "ratio": float(cv.get("ratio", 1.0))})
 	Kits.install(self)
 
 
@@ -396,6 +402,10 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 				return false
 			mana -= cost
 	var cd := ability_cooldown(ab, ctx)
+	if ab.has("cooldown_delay"):   # the cooldown only starts this many seconds after the cast (Null's W buff)
+		cd += maxf(Effects.num(ab.cooldown_delay, ctx, 0.0), 0.0)
+	if ab.has("cooldown_min"):
+		cd_floor_end[slot] = world.time + cd
 	if not free:
 		cooldowns[slot] = cd
 		cd_total[slot] = maxf(cd, 0.01)
@@ -466,7 +476,10 @@ func ability_cooldown(ab: Dictionary, ctx := {}) -> float:
 		if ab.slot == "r" and rune_state.has(8106): haste += 6 + 5 * rune_state.unique.size()
 		if ab.slot != "r" and rune_state.has(9105): haste += mini(floori(int(rune_state.state.get("legend", 0)) / 25.0), 10) * 1.5
 		if ab.slot == "r" and rune_state.has(8243): cd *= 0.95 - 0.02 * int(rune_state.state.get("hat", 0))
-	return maxf(cd * 100.0 / (100.0 + maxf(haste, -50.0)) * stats.cooldown_mult, 0.0)
+	var final_cd := maxf(cd * 100.0 / (100.0 + maxf(haste, -50.0)) * stats.cooldown_mult, 0.0)
+	if ab.has("cooldown_min"):   # haste can't take it below this (Null's W: 10s)
+		final_cd = maxf(final_cd, Effects.num(ab.cooldown_min, ctx, 0.0))
+	return final_cd
 
 
 func _execute(ab: Dictionary, ctx: Dictionary) -> void:
@@ -753,12 +766,15 @@ func _unit_ok(t: Unit, enemy: bool) -> bool:
 func change_cooldown(slot: String, amount: float, reset: bool, percent := false) -> void:
 	for s in SLOTS:
 		if slot == "all" or slot == s or (slot == "basic" and s != "r"):
+			var before: float = cooldowns[s]
 			if reset:
 				cooldowns[s] = 0.0
 			elif percent:
 				cooldowns[s] = maxf(cooldowns[s] * (1.0 - amount), 0.0)
 			else:
 				cooldowns[s] = maxf(cooldowns[s] - amount, 0.0)
+			if not reset and cd_floor_end.has(s):   # "cooldown_min": cuts (Shojin...) can't go below it either
+				cooldowns[s] = maxf(cooldowns[s], minf(float(cd_floor_end[s]) - world.time, before))
 
 
 func change_item_cooldown(item_id: String, amount: float, reset: bool) -> void:
@@ -1400,6 +1416,8 @@ func summoner_cooldown(i: int, ctx := {}) -> float:
 ## spell. Instant ones (Flash...) also work while an ability charges or channels: the ability then
 ## goes off from wherever you end up (see teleport()).
 func can_use_summoner(ab: Dictionary) -> bool:
+	if has_status("no_summoners") and not dead:
+		return false
 	if dead:
 		return bool(ab.get("while_dead", false))
 	if attack_action_locked() or has_status("stasis") or forced != null:

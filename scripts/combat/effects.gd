@@ -594,7 +594,7 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			if u and not _blocked(u, ctx):
 				_add(u, {"type": type, "time": _cc_time(u, e, ctx, 1.0)}, e, ctx)
 				_cc_event(type, u, ctx)
-		"invulnerable", "stasis", "stealth", "untargetable", "busy":
+		"invulnerable", "stasis", "stealth", "untargetable", "busy", "no_summoners":
 			var u := _unit(e, ctx)
 			if u:
 				_add(u, {"type": type, "time": num(e.get("duration"), ctx, 1.0)}, e, ctx)
@@ -1120,6 +1120,10 @@ static func _knockback(type: String, e: Dictionary, ctx: Dictionary) -> void:
 			dir = ctx.get("dir", Vector2.RIGHT)
 	if dist > 0.0:
 		u.knockback(dir * dist, dur)
+		if bool(e.get("over_walls", false)) and u.forced != null:
+			# Carried over terrain; whoever ends inside a wall is put on the nearest open ground.
+			u.forced["phase"] = true
+			Game.world.schedule(dur + 0.05, func(): if is_instance_valid(u) and not u.dead and Game.world.map.is_wall(u.global_position): u.global_position = Game.world.map.nearest_open(u.global_position))
 		if c is Champion and c.rune_state != null:
 			c.rune_state.crowd_control(u, true, dur)
 		_cc_event(type, u, ctx)
