@@ -252,7 +252,9 @@ traps, knockbacks, beams, zones...), passives and sprites. The bundled character
   blinks her around the target ten times in a second. 3D-rendered 8-direction sprites with a second
   animation set while her pistol is drawn, afterimages and a lightning-spear dash.
 - **G.** - axe bruiser who grows stronger with every kill and empowers abilities of his choice
-  at 50/100/150/200 stacks
+  at 50/100/150/200 stacks. In manual quick casting, hold Q to show its range and release to cast.
+- **Ava** - corrupted summoner with Jürgen and scarab companions, a parrying greatshield and
+  a temporary WEAPON stance.
 - **Zeri** - Summoner's Rift patch 16.23 recreation, with a separate right-click zap and aimed Q,
   terrain-powered W and E, and R chain lightning. Read the green battery bar below mana.
   Stat growth stops at 18 even on maps that allow levels 19-21.
@@ -300,6 +302,8 @@ Terrain and jungle (see `rift.json`):
   river or camp entry can add `"mirror": false` to appear only once (e.g. walls crossing the mirror line).
 - `"brush"`: polygons `[[x, y], ...]` that hide units inside (`"brush_reveal"`: seconds an attacker
   in brush stays revealed, default 2). `"river"`: water polygons (visual; `"river_color"`).
+  Aether Rift has larger jungle patches, side-lane ambush strips and river approach cover;
+  placements rotate symmetrically for both teams, with the bot tri-brush at the jungle mouth.
 - `"camps"`: `{"kind": "blue" | "red" | "gromp" | "wolves" | "raptors" | "krugs" | "scuttle" | "dragon" | "baron",
   "pos": [x, y]}`, optional `"path"` (Scuttler route), `"first"` / `"respawn"` (seconds). Monster stats
   are in `scripts/units/monster.gd`, camp contents and rewards in `scripts/world/jungle.gd`.

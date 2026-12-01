@@ -2357,12 +2357,12 @@ func net_state() -> PackedFloat32Array:
 	s.append_array([keystone_view[1], keystone_view[2], keystone_view[3], cs,
 		goal.x if goal.is_finite() else -1.0, goal.y if goal.is_finite() else -1.0,
 		trinket_charges, trinket_cd, trinket_cd_total])
+	if world.aram:
+		s.append(1.0 if aram_shop_locked else 0.0)
 	s.append(empower_points)
 	for k in SLOTS:
 		s.append(1.0 if empowered[k] else 0.0)
 	s.append(passive_display)
-	if world.aram:
-		s.append(1.0 if aram_shop_locked else 0.0)
 	return s
 
 
@@ -2490,14 +2490,14 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 			trinket_charges = int(s[o + 12])
 			trinket_cd = s[o + 13]
 			trinket_cd_total = s[o + 14]
-	o += 15
+		if world.aram and o + 15 < s.size():
+			aram_shop_locked = s[o + 15] > 0.5
+	o += 15 + (1 if world.aram else 0)
 	if o + 6 <= s.size():
 		empower_points = int(s[o])
 		for i in 4:
 			empowered[SLOTS[i]] = s[o + 1 + i] > 0.5
 		passive_display = s[o + 5]
-	if world.aram and o + 6 < s.size():
-		aram_shop_locked = s[o + 6] > 0.5
 	if changed:
 		_rebuild_triggers()
 

@@ -142,7 +142,8 @@ func _ready() -> void:
 				# What a client would see: apply A's snapshot to a fresh puppet copy.
 				var p := Champion.new()
 				p.puppet = true
-				p.def = a.def
+				p.world = world
+				p.setup({"peer": a.peer, "team": a.team, "character": a.char_id, "pos": a.global_position})
 				p.apply_net_state(a.net_state())
 				print("[itemtest] net: hp %d/%d bond %.0f (host %.0f) level %d cds %s recast %s charges %s (host %s %s)" % [p.hp, p.stats.max_hp,
 					p.bond, a.bond, p.level, str(p.cooldowns.values().map(func(x): return snappedf(x, 0.1))),
@@ -388,7 +389,9 @@ func _ready() -> void:
 				await _wait(0.1)
 				print("[itemtest] fed %d kills: counters=%s empower_points=%d" % [int(v), str(a.counters), a.empower_points])
 			"empower":
-				print("[itemtest] empower %s -> %s (points left %d)" % [arg, str(a.empower(arg)), a.empower_points])
+				a.command("empower", [arg])
+				await _wait(0.1)
+				print("[itemtest] empower %s: points left %d counters=%s empowered=%s" % [arg, a.empower_points, str(a.counters), str(a.empowered)])
 			_:
 				print("[itemtest] UNKNOWN STEP ", what)
 	print("[itemtest] done")

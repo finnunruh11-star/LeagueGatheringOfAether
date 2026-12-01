@@ -12,7 +12,7 @@ Write-Host "Created export\characters.zip"
 $stage = Join-Path $env:TEMP 'CusOba-share\CusOba'
 Remove-Item (Split-Path $stage -Parent) -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage | Out-Null
-$include = 'assets', 'characters', 'items', 'maps', 'scenes', 'scripts', 'icon.svg', 'icon.svg.import', 'project.godot', 'README.md', 'Play.bat'
+$include = 'assets', 'characters', 'docs', 'items', 'maps', 'scenes', 'scripts', 'summoners', 'icon.svg', 'icon.svg.import', 'project.godot', 'README.md', 'Play.bat'
 foreach ($i in $include) {
     $p = Join-Path $root $i
     if (Test-Path $p) { Copy-Item $p $stage -Recurse }

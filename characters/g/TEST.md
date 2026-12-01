@@ -1,10 +1,12 @@
 # G.: scripted tests with expected values
 
-Run from the game folder (Godot 4.7.2 on PATH). Every hit, status and empower choice is printed
+Run from the game folder with Godot 4.7. Every hit, status and empower choice is printed
 (`[dmg]`, `[status]`, `[g]`, `[itemtest]` lines). All runs use `--level=11` (every ability at max rank:
-Q/W/E 5, R 3, no items, no AP) against the default enemy Sir Bonk. `Apply G.bat` runs all of them and saves
-the output in `g-test.log`. **All numbers below were checked by running these exact commands in Godot
-4.7.2 headless** on the package's branch.
+Q/W/E 5, R 3) against the default enemy Sir Bonk. The reference values below come from the
+package's branch without rune bonuses; the current local rune page can add stats, items and procs.
+
+Run the input, empower-threshold and snapshot regression checks with:
+`godot --headless --path . -- --auto=practice --map=arena --char=g --selftest=kits`.
 
 G.'s stats at level 11 (growth factor 8.775): HP **1282**, mana **763**, AD **93.9**, AS **0.94**, armor **55.5**,
 MR **48.2**, move speed **335**. Sir Bonk: armor 58.3 (physical × 0.632), MR 38.8 (magic × 0.720), HP 1620.

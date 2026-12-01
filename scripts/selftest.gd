@@ -60,6 +60,9 @@ func _ready() -> void:
 	if Game.cmdline.get("selftest") == "feedback":
 		await _test_feedback()
 		return
+	if Game.cmdline.get("selftest") == "kits":
+		await _test_kits()
+		return
 	for e in world.entities.values():
 		if e is Dummy:
 			world.despawn(e)
@@ -1114,6 +1117,25 @@ func _test_rift() -> void:
 		ok = _check(not m.is_wall(c.pos) and _reachable(m.spawn_point(0), c.pos), "%s camp (side %d) is reachable" % [c.kind, c.side]) and ok
 
 	# ---- brush
+	var usable_brush := true
+	for patch in m.brushes:
+		var center := Vector2.ZERO
+		for p in patch:
+			center += p
+		center /= patch.size()
+		var brush_id := m.brush_at(center)
+		usable_brush = usable_brush and brush_id > 0 and _reachable(m.spawn_point(0), center)
+		for k in 8:
+			var inside := center + Vector2.from_angle(TAU * k / 8.0) * 120.0
+			usable_brush = usable_brush and not m.is_wall(inside) and m.brush_at(inside) == brush_id
+	ok = _check(usable_brush, "every brush patch is reachable and has room to maneuver while concealed") and ok
+	var covered_routes := true
+	for p in [Vector2(1050, 3600), Vector2(1500, 2100), Vector2(1480, 5800),
+			Vector2(11200, 13750), Vector2(12700, 13300), Vector2(9300, 13380),
+			Vector2(10250, 13000), Vector2(5650, 6200), Vector2(8000, 9000),
+			Vector2(10800, 11500), Vector2(4500, 6100)]:
+		covered_routes = covered_routes and m.brush_at(p) > 0 and m.brush_at(m.size - p) > 0
+	ok = _check(covered_routes, "both sides have brush for lane ambushes, jungle entries and river rotations") and ok
 	var red: Champion = world.spawn("champion", {"peer": 4242, "team": 1, "character": blue.char_id, "name": "Red", "pos": m.size * 0.5})
 	var b: PackedVector2Array = m.brushes[0]
 	var spot := Vector2.ZERO
@@ -1562,4 +1584,82 @@ func _test_feedback() -> void:
 			push_error("[feedback] " + label)
 			passed = false
 	print("[feedback] ", "passed" if passed else "failed")
+	get_tree().quit(0 if passed else 1)
+
+
+## godot --headless --path . -- --auto=practice --map=arena --char=g --selftest=kits
+func _test_kits() -> void:
+	var c := world.local_champion
+	if c == null or c.char_id != "g":
+		push_error("[kits] requires --char=g")
+		get_tree().quit(1)
+		return
+	c.max_ranks()
+	var checks := {}
+	c.counters.g_stacks = 49.0
+	GKit.tick(c, 0.0)
+	checks["no empower choice before 50 stacks"] = c.slot_offers.is_empty() and not GKit.can_empower(c, "q")
+	c.counters.g_stacks = 50.0
+	GKit.tick(c, 0.0)
+	checks["50 stacks offer all four abilities"] = c.slot_offers.size() == 4 and GKit.points(c) == 1
+	Game.prefs.move_mode = "click"
+	Game.prefs.cast_mode = "quick"
+	Controls.bind("ability_q", Controls.to_code("Q"))
+	var key := InputEventKey.new()
+	key.keycode = KEY_Q
+	key.physical_keycode = KEY_Q
+	key.pressed = true
+	key.alt_pressed = true
+	world._unhandled_input(key)
+	checks["Alt+Q spends the kit choice without casting"] = GKit.is_empowered(c, "q") and GKit.points(c) == 0 \
+		and c.cooldowns.q == 0.0 and c.slot_marks.has("q")
+	c.command("empower", ["q"])
+	checks["an empowered slot cannot consume another choice"] = GKit.points(c) == 0
+	c.counters.g_stacks = 200.0
+	GKit.tick(c, 0.0)
+	checks["200 stacks leave three distinct choices"] = GKit.points(c) == 3 and c.slot_offers.size() == 3
+	checks["G Q uses release casting in quick mode"] = world._casts_on_release("q")
+	key.alt_pressed = false
+	world._unhandled_input(key)
+	checks["holding Q arms its indicator instead of casting"] = world.aim_slot == "q" and c.cooldowns.q == 0.0
+	key.pressed = false
+	world._unhandled_input(key)
+	checks["releasing Q clears its indicator"] = world.aim_slot == ""
+	Game.prefs.cast_mode = "normal"
+	checks["normal casting keeps click confirmation"] = not world._casts_on_release("q")
+
+	var old_aram := world.aram
+	var peer := 3000
+	for id in ["g", "ava", "zeri", "sion"]:
+		peer += 1
+		var host: Champion = world.spawn("champion", {"peer": peer, "team": 0, "character": id, "pos": Vector2(700, 700)})
+		peer += 1
+		var copy: Champion = world.spawn("champion", {"peer": peer, "team": 0, "character": id, "pos": Vector2(700, 700)})
+		copy.puppet = true
+		host.cs = 17
+		host.trinket_charges = 2
+		host.empower_points = 2
+		host.empowered.e = true
+		host.passive_display = 123.0
+		host.aram_shop_locked = true
+		for aram in [false, true]:
+			world.aram = aram
+			copy.apply_net_state(host.net_state())
+			checks["%s snapshot preserves HUD and kit fields (ARAM %s)" % [id, aram]] = copy.cs == 17 \
+				and copy.trinket_charges == 2 and copy.empower_points == 2 and copy.empowered.e \
+				and copy.passive_display == 123.0 and (not aram or copy.aram_shop_locked)
+		world.aram = old_aram
+		world.despawn(copy)
+		world.despawn(host)
+		world.champions.erase(peer)
+		world.champions.erase(peer - 1)
+	var passed := true
+	for label in checks:
+		if checks[label]:
+			print("[kits] OK: ", label)
+		else:
+			push_error("[kits] " + label)
+			passed = false
+	await _frames(2)
+	print("[kits] ", "passed" if passed else "failed")
 	get_tree().quit(0 if passed else 1)

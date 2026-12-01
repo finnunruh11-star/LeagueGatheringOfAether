@@ -1320,12 +1320,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if pressed:
 			var ab = aim_ability(slot)
 			amove_armed = false
-			if _casts_on_release(slot) and not channeling(slot):
-				aim_slot = slot
-				return
 			if action_mode() and not aiming:
 				aim_slot = ""
 				_action_cast(slot)
+				return
+			if _casts_on_release(slot) and not channeling(slot):
+				aim_slot = slot
 				return
 			if Game.prefs.cast_mode == "quick" or (ab != null and ab.targeting == "self") or channeling(slot):
 				aim_slot = ""
@@ -1333,10 +1333,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			aim_slot = slot
 		elif aim_slot == slot and (Game.prefs.cast_mode == "indicator" or _casts_on_release(slot)):
-			if action_mode() and not aiming:
-				_action_cast(slot)
-			else:
-				_cast(slot)
+			_cast(slot)
 			aim_slot = ""
 		return
 	match act:

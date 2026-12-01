@@ -1,8 +1,9 @@
 # Ava: scripted tests with expected values
 
-Run from the game folder (Godot 4.7.2 on PATH). Each line prints every hit, heal and status
-(`[itemtest]` lines). All runs use `--level=11` (every ability at max rank, no AP) against the
-default enemy Sir Bonk. `Apply Ava.bat` runs all of them and saves the output in `ava-test.log`.
+Run from the game folder with Godot 4.7. Each line prints every hit, heal and status
+(`[itemtest]` lines). All runs use `--level=11` (every ability at max rank) against the
+default enemy Sir Bonk. The reference values below exclude rune bonuses; the current local
+rune page can add stats and procs.
 
 Ava's stats at level 11 (from character.json and the engine's level curve, growth factor 8.775):
 HP 1560, AD 74.9, armor 67.0, MR 41.7, move speed 394. Sir Bonk: armor 58.3, max HP 1620.

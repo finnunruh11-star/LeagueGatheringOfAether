@@ -212,7 +212,7 @@ static func command(ch: Champion, cmd: String, args: Array) -> bool:
 	if args.is_empty() or not (args[0] is String):
 		return false
 	var slot: String = args[0]
-	if cmd == "slot_offer":
+	if cmd in ["slot_offer", "empower"]:
 		empower(ch, slot)
 		return true
 	if cmd == "rank_up" and can_empower(ch, slot):

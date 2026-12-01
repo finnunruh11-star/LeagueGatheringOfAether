@@ -90,22 +90,30 @@ RIVER = [river_half()]
 
 # ------------------------------------------------------------------ brush ---
 BRUSH = [
-    ellipse(1520, 3050, 170, 400, 10),            # top lane, blue side of the river
-    ellipse(11750, 13230, 400, 170, 10),          # bot lane, blue side of the river
-    [(9850, 12050), (10450, 11950), (10200, 12600)],  # blue tri-brush (bot lane -> Red / river)
-    ellipse(2250, 9260, 260, 170, 10),            # top-side jungle entrance by the wolves
-    ellipse(11420, 11700, 240, 170, 10, 0.8),     # bot river "pixel" brush
-    ellipse(6250, 7880, 170, 320, 10, 0.785),     # mid lane brush (top side)
-    ellipse(7000, 8560, 170, 320, 10, 0.785),     # mid lane brush (bot side)
-    ellipse(4800, 7000, 230, 160, 10, 0.2),       # by Blue Sentinel (toward mid)
-    ellipse(4550, 8650, 250, 160, 10, 0.3),       # wolves -> mid path
-    ellipse(8650, 9500, 240, 160, 10, 0.785),     # river entrance by the dragon pit
-    ellipse(6380, 11050, 260, 180, 10),           # bot-side junction by the base
-    ellipse(7800, 12850, 240, 160, 10, -0.5),     # krugs -> bot lane
-    ellipse(6450, 9450, 220, 150, 10, -0.6),      # raptors -> mid
-    ellipse(8240, 11800, 230, 160, 10, 0.6),      # red -> krugs
-    ellipse(1950, 7000, 200, 150, 10, 0.6),       # gromp -> top lane
-    ellipse(2350, 4750, 250, 160, 10),            # top lane entrance by the outer turret
+    ellipse(1050, 3600, 230, 500, 12),           # top lane: river approach
+    ellipse(1500, 2100, 260, 400, 12, 0.65),     # top lane: bend
+    ellipse(1480, 5800, 230, 480, 12),           # top lane: jungle-side ambush
+    ellipse(11200, 13750, 500, 230, 12),         # bot lane: river approach
+    ellipse(12700, 13300, 400, 260, 12, 0.65),   # bot lane: bend
+    ellipse(9300, 13380, 480, 230, 12),          # bot lane: jungle-side ambush
+    [(9950, 12750), (10600, 12750), (10250, 13400)],  # tri-brush at the bot lane jungle mouth
+    ellipse(2250, 9260, 360, 250, 12),           # top-side jungle entrance by the wolves
+    ellipse(11420, 11700, 340, 250, 12, 0.8),    # bot river "pixel" brush
+    ellipse(6250, 7880, 250, 460, 12, 0.785),    # mid lane brush (top side)
+    ellipse(7000, 8560, 250, 460, 12, 0.785),    # mid lane brush (bot side)
+    ellipse(4800, 7000, 360, 240, 12, 0.2),      # by Blue Sentinel (toward mid)
+    ellipse(4550, 8650, 360, 240, 12, 0.3),      # wolves -> mid path
+    ellipse(8650, 9500, 350, 240, 12, 0.785),    # river entrance by the dragon pit
+    ellipse(6380, 11050, 360, 260, 12),          # bot-side junction by the base
+    ellipse(7800, 12850, 350, 240, 12, -0.5),    # krugs -> bot lane
+    ellipse(6450, 9450, 340, 240, 12, -0.6),     # raptors -> mid
+    ellipse(8240, 11800, 350, 240, 12, 0.6),     # red -> krugs
+    ellipse(1950, 7000, 320, 230, 12, 0.6),      # gromp -> top lane
+    ellipse(2350, 4750, 360, 250, 12),           # top lane entrance by the outer turret
+    ellipse(5650, 6200, 400, 250, 12, 0.785),    # river: approach to mid
+    ellipse(8000, 9000, 380, 250, 12, 0.785),    # river: mid -> dragon rotation
+    ellipse(10800, 11500, 400, 250, 12, 0.785),   # river: downstream of the dragon pit
+    ellipse(4500, 6100, 360, 250, 12, -0.7),     # Blue -> river junction
 ]
 
 # ------------------------------------------------------------------ walls ---
