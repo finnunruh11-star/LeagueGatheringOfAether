@@ -17,7 +17,7 @@ const VARS := [
 	"dmg", "dtype", "crit_hit", "is_attack", "is_ability", "is_dot", "is_aoe", "slot", "amount",
 	"in_combat", "combat_time", "since_hit", "since_combat", "gold", "kills", "deaths", "assists", "energy", "legendaries", "moving",
 	"cc", "t_self", "at_base", "t_summon", "dmg_raw", "shield", "t_shield", "t_ward", "bond", "t_bond",
-	"t_monster", "t_large_monster", "t_epic",
+	"t_monster", "t_large_monster", "t_epic", "cast_dist",
 ]
 const DAMAGE_TYPES := ["physical", "magic", "true"]
 const FORMULA_WORDS := [
@@ -495,6 +495,9 @@ static func _values(ctx: Dictionary) -> Array:
 		vals[75] = 1.0
 		vals[76] = 1.0 if t.large else 0.0
 		vals[77] = 1.0 if t.epic else 0.0
+	# cast_dist: from the caster to the aimed point (ground-targeted abilities, e.g. a crescent at that distance).
+	if cv and ctx.get("pos") is Vector2:
+		vals[78] = c.global_position.distance_to(ctx.pos)
 	return vals
 
 

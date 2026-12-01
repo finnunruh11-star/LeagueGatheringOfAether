@@ -31,7 +31,57 @@ static var _world_id := 0
 
 
 static func register() -> void:
-	pass
+	# "ssk_vfx" effects in character.json turn into "ssk" fx events; ShadowFx draws them on every client.
+	Kits.add_effect("ssk_vfx", func(e: Dictionary, ctx: Dictionary) -> void: vfx(e, ctx))
+	Kits.add_fx("ssk", func(w: World, d: Dictionary) -> void: ShadowFx.play(w, d))
+	Kits.add_fx("ssk_state", func(w: World, d: Dictionary) -> void: ShadowFx.state(w, d))
+
+
+## The "ssk_vfx" effect: {"type": "ssk_vfx", "fx": "<ShadowFx kind>", "at": "self"|"target"|"pos", ...numbers}.
+static func vfx(e: Dictionary, ctx: Dictionary) -> void:
+	var w = Game.world
+	var c = ctx.get("caster")
+	if w == null or not (c is Unit):
+		return
+	var t = ctx.get("target")
+	var k := str(e.get("fx", ""))
+	var dir: Vector2 = ctx.get("dir", Vector2.RIGHT)
+	var d := {"k": k, "c": c.net_id, "dir": dir, "team": c.team, "seed": randi() % 100000}
+	match str(e.get("at", "self")):
+		"target":
+			d.p = t.global_position if t is Unit else c.global_position
+		"pos":
+			d.p = ctx.get("pos", c.global_position)
+		_:
+			d.p = c.global_position
+	if t is Unit and t != c:
+		d.u = t.net_id
+	for key in ["r", "r0", "r1", "ang", "n", "dur", "span", "w", "len"]:
+		if e.has(key):
+			d[key] = Effects.num(e[key], ctx, 0.0)
+	for key in ["x", "up"]:
+		if e.has(key):
+			d[key] = Effects.num(e[key], ctx, 0.0) != 0.0
+	match k:
+		"q":
+			d.a = c.global_position
+			d.b = c.global_position + dir * float(d.get("len", 425.0))
+			d.h = -c.bar_top()
+		"r_hit":
+			d.from = c.global_position
+		"heart":
+			d.only_team = c.team      # enemies only see a few falling feathers where he vanished
+	if bool(e.get("always", false)):
+		d.always = true
+	w.fx("ssk", d)
+
+
+## The "attack_override" hook: R's empowered attack plays the leap-and-drop clip ("attack_finisher").
+static func attack_override(ch: Champion, _t) -> Dictionary:
+	var v = rules(ch).get("visuals")
+	if v is Dictionary and v.has("finisher_status") and not ch.find_status(str(v.finisher_status)).is_empty():
+		return {"finisher_anim": true}
+	return {}
 
 
 static func install(ch: Champion) -> void:
@@ -39,7 +89,7 @@ static func install(ch: Champion) -> void:
 	if r.is_empty():
 		return
 	var any := false
-	for k in ["takedown_upgrades", "rank_stats", "rank_stats_mult", "out_of_combat_stats", "hunt", "kill_reset", "name_tag"]:
+	for k in ["takedown_upgrades", "rank_stats", "rank_stats_mult", "out_of_combat_stats", "hunt", "kill_reset", "name_tag", "visuals"]:
 		if r.has(k):
 			any = true
 	if not any:
@@ -47,8 +97,10 @@ static func install(ch: Champion) -> void:
 	ch.hooks["tick"] = func(c: Champion, delta: float) -> void: tick(c, delta)
 	if r.has("rank_stats") or r.has("rank_stats_mult") or r.has("out_of_combat_stats") or r.has("hunt"):
 		ch.hooks["item_stats"] = func(c: Champion, st: Dictionary, mult: Dictionary, res: Dictionary) -> void: item_stats(c, st, mult, res)
-	if r.has("kill_reset"):
+	if r.has("kill_reset") or r.has("visuals"):
 		ch.hooks["kill"] = func(c: Champion, victim) -> void: on_kill(c, victim)
+	if r.has("visuals"):
+		ch.hooks["attack_override"] = func(c: Champion, t) -> Dictionary: return attack_override(c, t)
 	if r.has("name_tag"):
 		ch.hooks["draw"] = func(c: Champion, n: Node2D) -> void: draw_name(c, n)
 
@@ -149,6 +201,38 @@ static func tick(ch: Champion, delta: float) -> void:
 		_announce(ch, tu, s)
 	if Engine.get_physics_frames() % 6 == 0:
 		_refresh(ch)
+	if r.has("visuals"):
+		_sync_visuals(ch, r.visuals, s)
+
+
+## Host: tells every client who bleeds from him and who he hunts (ShadowFx's overlay draws the rest).
+static func _sync_visuals(ch: Champion, v, s: Dictionary) -> void:
+	var w = Game.world
+	if w == null or not (v is Dictionary):
+		return
+	s.vt = float(s.get("vt", 0.0)) - w.get_physics_process_delta_time()
+	if Engine.get_physics_frames() % 4 != 0:
+		return
+	var bleed_id := str(v.get("bleed", "ssk_bleed"))
+	var mark := str(rules(ch).get("hunt", {}).get("mark", "ssk_hunt"))
+	var b := []
+	var h := []
+	for u in w.units:
+		if u.dead or u.team == ch.team:
+			continue
+		if not u.find_status(bleed_id, ch).is_empty():
+			b.append(u.net_id)
+		if u is Champion and not u.find_status(mark, ch).is_empty():
+			h.append(u.net_id)
+	var tu = rules(ch).get("takedown_upgrades", {})
+	var td: int = int(ch.counters.get(str(tu.get("counter", "takedowns")) if tu is Dictionary else "takedowns", 0.0))
+	var d := {"c": ch.net_id, "b": b, "h": h, "td": td, "tb": td >= int(v.get("true_bleed_at", 15)), "tw": bool(s.get("toward", false)),
+		"always": true}
+	var key := str(d)
+	if key != str(s.get("vsent", "")) or float(s.vt) <= 0.0:
+		s.vsent = key
+		s.vt = 1.0
+		w.fx("ssk_state", d)
 
 
 static func _hunt(ch: Champion, h: Dictionary, s: Dictionary) -> void:
@@ -197,14 +281,10 @@ static func _hunt(ch: Champion, h: Dictionary, s: Dictionary) -> void:
 	if toward != bool(s.toward):
 		s.toward = toward
 		ch.stats_dirty = true
-	# Both teams see the hunted champions: a red ring pulses on them about once a second.
-	if Engine.get_physics_frames() % 60 == 0:
-		for u in marked:
-			_eye(w, u, col)
+	# Both teams see the hunted champions: ShadowFx draws a red wolf eye over them (see _sync_visuals).
 
 
 static func _eye(w: World, u: Unit, col: Color) -> void:
-	w.fx("ring", {"pos": u.global_position, "radius": u.radius + 45.0, "color": col})
 	w.fx("text", {"pos": u.global_position + Vector2(0, -95), "text": "HUNTED", "color": col, "size": 14})
 
 
@@ -231,6 +311,9 @@ static func _announce(ch: Champion, tu: Dictionary, s: Dictionary) -> void:
 
 ## Host: the "kill" hook (before the takedown counter grows for this kill).
 static func on_kill(ch: Champion, victim) -> void:
+	if rules(ch).has("visuals") and victim is Champion and victim.team != ch.team and Game.world != null:
+		# Enemies he kills fall apart into black feathers.
+		Game.world.fx("ssk", {"k": "death", "p": victim.global_position, "team": ch.team, "always": true})
 	var kr = rules(ch).get("kill_reset")
 	if not (kr is Dictionary) or not (victim is Champion) or victim.team == ch.team:
 		return
@@ -250,6 +333,9 @@ static func _reset(ch: Champion, slot: String) -> void:
 	if Game.world != null:
 		Game.world.fx("text", {"pos": ch.global_position + Vector2(0, -80), "text": "%s RESET" % slot.to_upper(),
 			"color": Color(1.0, 0.15, 0.2), "size": 22})
+		if rules(ch).has("visuals"):
+			# The shattered heart pieces itself together and breaks again.
+			Game.world.fx("ssk", {"k": "reform", "c": ch.net_id, "p": ch.global_position, "team": ch.team})
 		if Game.debug_log:
 			print("[kit] t=%.2f %s: %s cooldown reset by a kill" % [Game.world.time, ch.display_name, slot])
 

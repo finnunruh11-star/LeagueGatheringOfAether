@@ -205,6 +205,7 @@ dashes, delays and repeats contain their own effect lists. Any effect may also h
 | `t_summon` | 1 if the target is a summon (turrets, wards, pets...) |
 | `t_ward` | 1 if the target is a ward |
 | `t_monster`, `t_large_monster`, `t_epic` | 1 if the target is a jungle monster / a large one (buffs, Gromp, big camp monsters, Dragon, Baron) / an epic one (Dragon, Baron) |
+| `cast_dist` | distance from the caster to the aimed point (`"targeting": "point"`), e.g. a crescent `area` at the aimed distance: `"radius": "cast_dist + 70"`, `"inner_radius": "cast_dist - 70"` |
 | `bond`, `t_bond` | your / the target's Bond of Life (in HP, so `bond >= max_hp` means 100%) |
 
 Functions: `has('id')` (you have a status/mark with that id or type), `t_has('id')` (target has it, from
@@ -484,6 +485,20 @@ any character can reuse them):
   carries it. Moving toward a marked champion (within `angle` degrees) gives `speed` move speed.
 - `kill_reset` {slot, if}: a champion kill resets the slot's cooldown while `if` is true (after an open recast ends).
 - `name_tag` {color, size}: the champion's name is drawn above its head for everyone, in full.
+- `visuals` {finisher_status, bleed, true_bleed_at}: turns on his drawn effects (`scripts/vfx/shadow_fx.gd`).
+  While he carries `finisher_status`, his basic attack plays the `attack_finisher` clip (R's leap). The host
+  tells every client who carries his `bleed` status and who he hunts, and the overlay draws the dripping blood
+  (heavier at low health, a red skull near death, black with crimson lightning from `true_bleed_at`
+  takedowns), the red wolf eye over hunted champions, claw marks toward them (his screen only), the hunted
+  player's red screen edge, his eye trail, falling feathers, the wolf shadow (9 takedowns) and the burning
+  tanto (15). Enemy champions he kills fall apart into feathers.
+- The `ssk_vfx` effect plays one of those drawn effects: `{"type": "ssk_vfx", "fx": "q", "at": "self"}`.
+  `fx` is `feathers` (`n`), `q` (`len`), `q_hit` (`x`: the X slash and the death symbol), `w_ch`, `w_cres`
+  (`r0`, `r1`, `ang`: the crescent band), `w_circ` (`r`, `up`), `w_slam` (`r`), `chains` / `thorns` (`dur`, on
+  `at: "target"`), `glass`, `howl` (plays `sounds/howl.wav` across the whole map), `heart`, `r_hit`, `wings`
+  (`span`), `wave` (`w`, `len`). Numbers may be expressions. `at` is `self`, `target` or `pos`; `"always": true`
+  shows it through fog of war. The art in `fx/` (`wolf_howl.webp`, `wolf_run.webp`, `death.png`) and the
+  sounds in `sounds/` are rendered or synthesized by `tools/shadow_sprites/` (wolf_blender.py, pack.py).
 
 # Items
 
