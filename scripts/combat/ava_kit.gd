@@ -2,7 +2,7 @@ class_name AvaKit
 extends RefCounted
 ## Character kit (see Kits) for Ava (characters/ava): what the effect system can't express on
 ## its own. Jürgen (the bat pet, see jurgen.gd), the scarabs (scarab.gd), the team vote after
-## friendly fire, heavy armor, the greatshield parry / "WEAPON" form and the low-HP rule.
+## friendly fire, heavy armor, the greatshield block / "WEAPON" form and the low-HP rule.
 ## The engine never calls this file directly: register() adds effect types, entity kinds, fx
 ## events and a command to Kits, and install() puts hooks in a champion's Unit.hooks only when
 ## its character.json "rules" has the matching key. Another character can reuse a part just by
@@ -10,7 +10,7 @@ extends RefCounted
 ##   "team_vote":   {"slots": ["q"], "hp_fraction": 0.5, "window": 30}
 ##   "heavy_armor": {"item_resist_bonus": 0.3, "ms_loss_per_100": 0.065, "ms_loss_max": 0.3}
 ##   "low_hp":      {"enter": 0.25, "exit": 0.30}
-##   "greatshield": {...}  (W: block, parry, "WEAPON" form)
+##   "greatshield": {...}  (W: block, then the "WEAPON" form)
 ##   "jurgen":      {...}  (see Jurgen)
 ##   "scarab":      {...}  (see Scarab)
 
@@ -28,6 +28,7 @@ static func register() -> void:
 	Kits.add_effect("jurgen", func(e: Dictionary, ctx: Dictionary) -> void: jurgen_effect(e, ctx))
 	Kits.add_effect("scarabs", func(e: Dictionary, ctx: Dictionary) -> void: scarabs_effect(e, ctx))
 	Kits.add_effect("greatshield", func(e: Dictionary, ctx: Dictionary) -> void: greatshield_effect(e, ctx))
+	Kits.add_effect("greatshield_end", func(_e: Dictionary, ctx: Dictionary) -> void: greatshield_end(ctx))
 	Kits.add_entity("jurgen", Jurgen)
 	Kits.add_entity("scarab", Scarab)
 	Kits.add_fx("ava_vote", func(w: World, d: Dictionary) -> void: apply_vote_fx(w, d))
@@ -50,7 +51,6 @@ static func install(ch: Champion) -> void:
 		ch.hooks["ally_damage"] = func(c: Champion, victim: Unit, dealt: float) -> void: on_ally_damage(c, victim, dealt)
 		ch.hooks["ally_kill"] = func(c: Champion, victim: Unit) -> void: on_ally_killed(c, victim)
 	if r.has("greatshield"):
-		ch.hooks["guard_hit"] = func(u: Unit, src, hit: Dictionary) -> void: guard_hit(u, src, hit)
 		ch.hooks["sprite_form"] = func(c: Unit) -> String: return sprite_form(c)
 
 
@@ -152,13 +152,9 @@ static func item_stats(ch: Champion, st: Dictionary, mult: Dictionary, item_res:
 		mult["move_speed"] = float(mult.get("move_speed", 1.0)) * (1.0 - loss)
 	if weapon:
 		# Bonus speed per point of armor + MR lost. It is part of her total speed (the penalty applies),
-		# but skips the engine's soft cap so the spec's ~1200 speed after a parry is reachable.
+		# but skips the engine's soft cap.
 		var lost: float = lost_resists(ch)
-		var stt: Dictionary = _w.get(ch.net_id, {})
 		var per: float = float(g.get("speed_per_point", 1.6))
-		if bool(stt.get("parried", false)):
-			var k: float = clampf((Game.world.time - float(stt.get("t0", 0.0))) / maxf(float(stt.get("dur", 4.5)), 0.01), 0.0, 1.0)
-			per = lerpf(float(g.get("speed_per_point_parry", 3.2)), per, k)
 		st["move_speed_uncapped"] = float(st.get("move_speed_uncapped", 0.0)) + per * lost * (1.0 - loss)
 
 
@@ -393,46 +389,34 @@ static func lost_resists(ch: Champion) -> float:
 	return float(_items.get(ch.net_id, 0.0)) * (1.0 + float(h.get("item_resist_bonus", 0.3)) - float(g.get("weapon_item_resist", 0.7)))
 
 
-## The "greatshield" effect (W): a "guard" status for `block_time` (the engine does the damage
-## reduction: a flat amount before resistances, then only `taken` of the rest; can't attack or
-## cast, slowed). Catching an enemy champion's hit is a parry (the "guard_hit" hook below).
+## The "greatshield" effect (W): a "guard" status for up to `block_time` (the engine does the damage
+## reduction: a flat amount before resistances, then only `taken` of the rest; she can move, slowed, but
+## can't attack or cast). After `min_recast` seconds W's recast ends the block early. When the block ends,
+## the "WEAPON" form begins.
 static func greatshield_effect(e: Dictionary, ctx: Dictionary) -> void:
 	var c = ctx.get("caster")
 	if not (is_instance_valid(c) and c is Champion) or c.dead:
 		return
 	_check_world()
-	var dur: float = Effects.num(e.get("block_time"), ctx, 1.0)
+	var dur: float = Effects.num(e.get("block_time"), ctx, 3.0)
 	c.add_status({"type": "guard", "time": dur, "flat": Effects.num(e.get("flat"), ctx, 25.0),
-		"cut": Effects.num(e.get("taken"), ctx, 1.0 / 3.0), "slow": Effects.num(e.get("slow"), ctx, 0.65),
-		"parry_end": Effects.num(e.get("parry_end"), ctx, 0.35), "stun_range": Effects.num(e.get("stun_range"), ctx, 790.0),
-		"stun": Effects.num(e.get("stun"), ctx, 1.0), "parried": false}, c, "%d:ava_block" % c.net_id)
-	_w[c.net_id] = {"phase": "block", "parried": false, "stunned": {}, "rank": int(ctx.get("rank", 1))}
+		"cut": Effects.num(e.get("taken"), ctx, 1.0 / 3.0), "slow": Effects.num(e.get("slow"), ctx, 0.5)}, c, "%d:ava_block" % c.net_id)
+	_w[c.net_id] = {"phase": "block", "rank": int(ctx.get("rank", 1)), "t_block": Game.world.time,
+		"min_recast": Effects.num(e.get("min_recast"), ctx, 1.0), "recast_open": false}
 	_send_state(c, {"block_to": Game.world.time + dur})
 
 
-## The "guard_hit" hook (host, Unit.take_damage while the guard is up): parries.
-static func guard_hit(u: Unit, src, hit: Dictionary) -> void:
-	var b: Dictionary = u.find_status("guard")
-	if b.is_empty():
+## The "greatshield_end" effect (W's recast during the block): drops the guard; the tick starts "WEAPON".
+static func greatshield_end(ctx: Dictionary) -> void:
+	var c = ctx.get("caster")
+	if not (is_instance_valid(c) and c is Champion):
 		return
-	# A parry: a hit (not damage over time) straight from an enemy champion.
-	if is_instance_valid(src) and src is Champion and src.team != u.team and not hit.get("dot", false) and u is Champion:
-		var stt: Dictionary = _w.get(u.net_id, {})
-		if not bool(b.parried):
-			b.parried = true
-			b.time = minf(float(b.time), float(b.get("parry_end", 0.35)))
-			stt.parried = true
-			Game.world.fx("blast", {"pos": u.global_position, "radius": 120.0, "color": Color(1.0, 0.95, 0.6), "angle": 360.0,
-				"dir": Vector2.RIGHT, "vfx": "star", "team": u.team})
-			_send_state(u, {"block_to": Game.world.time + float(b.time), "parry": true})
-		var stunned: Dictionary = stt.get("stunned", {})
-		if not stunned.has(src.net_id) and src.global_position.distance_to(u.global_position) <= float(b.get("stun_range", 790.0)):
-			stunned[src.net_id] = true
-			stt.stunned = stunned
-			Effects.run([{"type": "stun", "duration": float(b.get("stun", 1.0))}], {"caster": u, "team": u.team, "target": src,
-				"src_slot": "w", "ability": "Parry", "char": u.char_id, "color": Color(1, 0.95, 0.6), "origin": u.global_position,
-				"pos": src.global_position, "rank": int(stt.get("rank", 1))})
-			Game.world.fx("line", {"from": src.global_position, "to": u.global_position, "color": Color(1.0, 0.95, 0.6), "team": u.team})
+	var stt = _w.get(c.net_id)
+	if stt is Dictionary and stt.phase == "block":
+		var g: Dictionary = c.find_status("guard")
+		if not g.is_empty():
+			g.time = 0.0
+		_tick_greatshield(c)
 
 
 static func _tick_greatshield(ch: Champion) -> void:
@@ -445,6 +429,13 @@ static func _tick_greatshield(ch: Champion) -> void:
 		return
 	if stt.phase == "block" and not ch.has_status("guard"):
 		_end_block(ch, stt)
+	elif stt.phase == "block" and not bool(stt.recast_open) and Game.world.time - float(stt.t_block) >= float(stt.min_recast):
+		# The recast (end the block early) opens once the minimum block time has passed.
+		var g: Dictionary = ch.find_status("guard")
+		stt.recast_open = true
+		ch.recasts["w"] = {"until": Game.world.time + float(g.get("time", 0.0)) + 0.05, "charges": 1, "status": ""}
+		ch.recast_charges["w"] = 1
+		ch.recast_left["w"] = float(g.get("time", 0.0))
 	elif stt.phase == "weapon":
 		if _weapon_on(ch):
 			ch.stats_dirty = true   # the bonus speed changes over the form
@@ -454,14 +445,12 @@ static func _tick_greatshield(ch: Champion) -> void:
 			_send_state(ch, {})
 
 
-## The block is over: W's cooldown starts (40% shorter after a parry) and the "WEAPON" form begins.
+## The block is over: W's cooldown starts and the "WEAPON" form begins.
 static func _end_block(ch: Champion, stt: Dictionary) -> void:
 	var g: Dictionary = rules(ch).get("greatshield", {})
 	var ab = ch.def.abilities.get("w")
 	if ab != null:
 		var cd: float = ch.ability_cooldown(ab)
-		if bool(stt.parried):
-			cd *= 1.0 - float(g.get("parry_cooldown_cut", 0.4))
 		ch.cooldowns.w = cd
 		ch.cd_total.w = maxf(cd, 0.01)
 	var dur: float = float(g.get("weapon_time", 4.5))
@@ -478,7 +467,10 @@ static func _end_block(ch: Champion, stt: Dictionary) -> void:
 		ch.recasts["w"] = {"until": Game.world.time + dur + 1.0, "charges": 1, "status": "ava_weapon"}
 		ch.recast_charges["w"] = 1
 		ch.recast_left["w"] = dur
-	_send_state(ch, {"weapon_from": Game.world.time, "weapon_to": Game.world.time + dur, "parry": bool(stt.parried)})
+	_send_state(ch, {"weapon_from": Game.world.time, "weapon_to": Game.world.time + dur})
+	# The sword comes out: a burst so the empowered form reads at a glance.
+	Game.world.fx("blast", {"pos": ch.global_position, "radius": 140.0, "color": Color(0.78, 0.55, 1.0), "angle": 360.0,
+		"dir": Vector2.RIGHT, "vfx": "star+sparks", "team": ch.team})
 
 
 static func _send_state(ch: Unit, d: Dictionary) -> void:
@@ -491,11 +483,6 @@ static func _send_state(ch: Unit, d: Dictionary) -> void:
 static func apply_state_fx(w: World, d: Dictionary) -> void:
 	_check_world()
 	var id: int = int(d.get("v", 0))
-	var old: Dictionary = vis.get(id, {})
-	if d.get("parry", false) and not old.get("parry", false) and d.has("block_to") and w != null:
-		var u = w.entities.get(id)
-		if u is Node2D:
-			w._sfx("boom", u.global_position, -2.0)
 	var nv: Dictionary = d.duplicate()
 	nv.erase("v")
 	vis[id] = nv
@@ -515,8 +502,8 @@ static func sprite_form(ch: Unit) -> String:
 	return ""
 
 
-## Both teams: the glowing shield during the block, the sword and a timer bar during "WEAPON".
-## Only Ava's player: the 790 stun range during the block.
+## Both teams: the glowing shield during the block; during "WEAPON" an empowered aura (pulsing purple ring,
+## rising sparks, a glow at the sword) and a timer bar.
 static func _draw_greatshield(ch: Champion, n: Node2D) -> void:
 	if ch.dead or not rules(ch).has("greatshield") or Game.world == null:
 		return
@@ -529,7 +516,7 @@ static func _draw_greatshield(ch: Champion, n: Node2D) -> void:
 	var drawn: bool = ch.sprite == null
 	if now < float(v.get("block_to", -1.0)):
 		var glow := 0.6 + 0.4 * sin(now * 18.0)
-		var c := Color(1.0, 0.9, 0.55, 0.85 * glow) if v.get("parry", false) else Color(0.7, 0.8, 1.0, 0.8 * glow)
+		var c := Color(0.7, 0.8, 1.0, 0.8 * glow)
 		var p: Vector2 = f * (ch.radius + 14.0)
 		var side := Vector2(0, 1)
 		if drawn:
@@ -538,8 +525,6 @@ static func _draw_greatshield(ch: Champion, n: Node2D) -> void:
 			n.draw_polyline(PackedVector2Array([p + side * -34.0, p + f * 8.0 + side * 18.0, p + side * 30.0]), c, 4.0, true)
 		else:
 			n.draw_arc(Vector2(0, -30), ch.radius + 18.0, 0, TAU, 40, Color(c, c.a * 0.6), 3.0, true)
-		if Game.world.local_champion == ch:
-			n.draw_arc(Vector2.ZERO, float(rules(ch).get("greatshield", {}).get("stun_range", 790.0)), 0, TAU, 96, Color(1.0, 0.9, 0.5, 0.35), 2.0, true)
 	var wt: float = float(v.get("weapon_to", -1.0))
 	if now < wt:
 		var wf: float = float(v.get("weapon_from", now))
@@ -548,11 +533,24 @@ static func _draw_greatshield(ch: Champion, n: Node2D) -> void:
 		if drawn:
 			n.draw_line(f * (ch.radius + 4.0) + Vector2(0, -10), tip, Color(0.9, 0.92, 1.0), 5.0, true)
 			n.draw_line(f * (ch.radius + 10.0) + Vector2(0, -20), f * (ch.radius + 10.0), Color(0.8, 0.65, 0.3), 4.0)
-		# Speed trail: strong after a parry, fading with the bonus.
-		var trail: float = (0.6 * left + 0.4) if v.get("parry", false) else 0.4
+		# Empowered: a pulsing double ring at her feet, purple sparks rising around her, and a glow at the sword.
+		var pulse := 0.55 + 0.45 * sin(now * 9.0)
+		var purple := Color(0.78, 0.5, 1.0)
+		n.draw_set_transform(Vector2(0, 4), 0.0, Vector2(1.0, 0.45))
+		n.draw_arc(Vector2.ZERO, ch.radius + 26.0 + 6.0 * pulse, 0, TAU, 48, Color(purple, 0.75 * pulse), 4.0, true)
+		n.draw_arc(Vector2.ZERO, ch.radius + 10.0, now * 2.0, now * 2.0 + TAU * 0.7, 32, Color(1, 0.85, 1, 0.5), 2.0, true)
+		n.draw_set_transform(Vector2.ZERO)
+		for i in 8:
+			var ph := fmod(now * 0.9 + i * 0.125, 1.0)
+			var a := TAU * i / 8.0 + now * 0.6
+			var sp := Vector2(cos(a) * (ch.radius + 8.0), -ph * 150.0 + sin(a) * 10.0)
+			n.draw_circle(sp, 3.0 * (1.0 - ph) + 1.0, Color(0.9, 0.7, 1.0, 0.9 * (1.0 - ph)))
+		var sword := f * (ch.radius + 30.0) + Vector2(0, -50)
+		for i in 4:
+			n.draw_circle(sword, 26.0 - 5.0 * i, Color(purple, 0.08 + 0.05 * i * pulse))
 		for i in 4:
 			n.draw_line(-f * (ch.radius + 6.0 + i * 12.0) + Vector2(0, -8 + i * 6), -f * (ch.radius + 30.0 + i * 12.0) + Vector2(0, -8 + i * 6),
-				Color(0.85, 0.7, 1.0, trail * (1.0 - i * 0.2)), 3.0)
+				Color(0.85, 0.7, 1.0, 0.5 * (1.0 - i * 0.2)), 3.0)
 		var w: float = ch.bar_width()
 		var y: float = ch.bar_top() + ch.bar_height() + 6.0
 		n.draw_rect(Rect2(-w * 0.5, y, w, 3.0), Color(0, 0, 0, 0.8))

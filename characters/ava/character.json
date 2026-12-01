@@ -16,8 +16,8 @@
       "walk": {"sheet": "sprites/walk.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 16, "speed": 190},
       "run": {"sheet": "sprites/run.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 22, "speed": 360},
       "attack": [
-        {"sheet": "sprites/attack.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 22, "hit": 7},
-        {"sheet": "sprites/attack2.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 22, "hit": 7}
+        {"sheet": "sprites/attack.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 22, "hit": 7},
+        {"sheet": "sprites/attack2.webp", "frame_width": 256, "frame_height": 256, "frames": 15, "fps": 22, "hit": 7}
       ],
       "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 254, "frame_height": 256, "frames": 15, "fps": 20, "hit": 10},
       "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 254, "frame_height": 256, "frames": 13, "fps": 30},
@@ -83,7 +83,7 @@
     "attack_damage": 53,
     "ability_power": 0,
     "attack_speed": 0.51,
-    "attack_range": 317,
+    "attack_range": 150,
     "armor": 17,
     "magic_resist": 22,
     "move_speed": 350,
@@ -102,10 +102,8 @@
     "move_speed": 5
   },
   "attack": {
-    "ranged": true,
-    "projectile_speed": 1200,
-    "projectile_color": "#b77cff",
-    "projectile_size": 7
+    "ranged": false,
+    "hit_vfx": "burst+sparks"
   },
   "rules": {
     "team_vote": {
@@ -150,9 +148,6 @@
       "weapon_time": 4.5,
       "weapon_item_resist": 0.7,
       "speed_per_point": 1.6,
-      "speed_per_point_parry": 3.2,
-      "parry_cooldown_cut": 0.4,
-      "stun_range": 780,
       "weapon_effects": [
         {
           "type": "buff",
@@ -160,11 +155,11 @@
           "id": "ava_weapon",
           "duration": 4.5,
           "add": {
-            "attack_range": -192
+            "attack_range": 25
           },
           "attack": {
             "ranged": false,
-            "hit_vfx": "slash",
+            "hit_vfx": "slash+sparks+embers",
             "damage_type": "physical",
             "damage": "[64, 76, 88, 100, 112][rank - 1] + 0.16 * ap + 0.24 * ad",
             "on_hit": [
@@ -173,6 +168,14 @@
                 "damage_type": "true",
                 "vfx": "none",
                 "amount": "(0.08 * ap + 0.8 * ad + 1.2 * counter('ava_lost')) * (stat('crit_damage') if crit_hit else 1)"
+              },
+              {
+                "type": "vfx",
+                "kind": "blast",
+                "at": "target",
+                "radius": 150,
+                "vfx": "star+sparks+embers",
+                "color": "#c88cff"
               }
             ]
           },
@@ -279,7 +282,7 @@
     },
     "w": {
       "name": "Greatshield of XXX",
-      "description": "Block for up to 1s: slowed by 65%, can't attack or cast. Damage except true damage is reduced by a flat 25/50/100/150/300, then armor/MR, then to a third. Blocking an enemy champion's hit is a parry: the block ends 0.35s later and every parried champion within 780 is stunned for 1s. The cooldown starts when the block ends (40% shorter after a parry). Then \"WEAPON\" for 4.5s or one attack: items give 70% instead of 130% of their armor/MR, she gains 1.6 move speed per point lost (3.2 falling to 1.6 after a parry), and her next attack is melee: 64/76/88/100/112 (+16% AP, +24% AD) physical plus (+8% AP, +80% AD, +1.2 per resistance lost) true damage, can crit. Recast to end it early (0.6s).",
+      "description": "Block for up to 3s: she can move but is slowed by 50%, and can't attack or cast. Damage except true damage is reduced by a flat 25/50/100/150/300, then armor/MR, then to a third. After 1s, recast to end the block early. The cooldown starts when the block ends. Then \"WEAPON\" for 4.5s or one attack: items give 70% instead of 130% of their armor/MR, she gains 1.6 move speed per point lost, and her next attack is an empowered sword hit: 64/76/88/100/112 (+16% AP, +24% AD) physical plus (+8% AP, +80% AD, +1.2 per resistance lost) true damage, can crit. Recast to end \"WEAPON\" early (0.6s).",
       "targeting": "self",
       "range": 0,
       "cast_time": 0,
@@ -302,21 +305,20 @@
         {
           "type": "greatshield",
           "flat": "[25, 50, 100, 150, 300][rank - 1]",
-          "block_time": 1,
-          "slow": 0.65,
-          "taken": 0.3333333,
-          "parry_end": 0.35,
-          "stun_range": 780,
-          "stun": 1
+          "block_time": 3,
+          "min_recast": 1,
+          "slow": 0.5,
+          "taken": 0.3333333
         }
       ],
       "recast": {
         "name": "\"WEAPON\"",
-        "description": "End \"WEAPON\" early: 0.6s to turn the sword back into the greatshield (she can't move, attack or cast). Her armor and MR return 0.15s in.",
+        "description": "While blocking (after 1s): end the block and draw the \"WEAPON\" right away. During \"WEAPON\": end it early, 0.6s to turn the sword back into the greatshield (she can't move, attack or cast). Her armor and MR return 0.15s in.",
         "targeting": "self",
         "range": 0,
         "ignore_cooldown": true,
-        "cast_time": 0.6,
+        "while_guarding": true,
+        "cast_time": "0.6 if has('ava_weapon') else 0",
         "uninterruptible": true,
         "cooldown": 0,
         "cost": 0,
@@ -325,6 +327,7 @@
         "start_effects": [
           {
             "type": "delay",
+            "if": "has('ava_weapon')",
             "time": 0.15,
             "effects": [
               {
@@ -335,13 +338,17 @@
             ]
           }
         ],
-        "effects": []
+        "effects": [
+          {
+            "type": "greatshield_end"
+          }
+        ]
       },
-      "short_description": "Ava blocks with her greatshield and takes far less damage. Blocking an enemy champion's hit stuns that champion. She then draws her \"WEAPON\": she trades resistances for move speed, and her next attack deals {[64, 76, 88, 100, 112][rank - 1] + 0.16 * ap + 0.24 * ad} (AP, AD) physical damage plus {0.08 * ap + 0.8 * ad + 1.2 * counter('ava_lost')} (AP, AD, resistances lost) true damage."
+      "short_description": "Ava blocks with her greatshield for up to 3 seconds, moving slowly and taking far less damage. Recast after 1 second to stop early. She then draws her \"WEAPON\": she trades resistances for move speed, and her next attack deals {[64, 76, 88, 100, 112][rank - 1] + 0.16 * ap + 0.24 * ad} (AP, AD) physical damage plus {0.08 * ap + 0.8 * ad + 1.2 * counter('ava_lost')} (AP, AD, resistances lost) true damage."
     },
     "e": {
       "name": "Curse of Draining",
-      "description": "Cone (35 degrees, 400): 30/35/40/45/50 (+30% AP) magic damage. The outer edge (300 to 400) deals double instead, 60/70/80/90/100 (+60% AP), and taunts and slows by 50% for 0.2-0.6s. Everything hit then takes a true-damage drain of 1-5 (+5% AP) per second over 3-4s, with a visible stream to Ava. Heals Ava for 100% of its damage to champions, 50% to everything else. Passive: all her other damage has 1-5% omnivamp.",
+      "description": "Cone (35 degrees, 400): 22.5/26.25/30/33.75/37.5 (+22.5% AP) magic damage. The outer edge (300 to 400) deals double instead, 45/52.5/60/67.5/75 (+45% AP), and taunts and slows by 50% for 0.2-0.6s. Everything hit then takes a true-damage drain of 0.75-3.75 (+3.75% AP) per second over 3-4s, with a visible stream to Ava. Heals Ava for 100% of its damage to champions, 50% to everything else. Passive: all her other damage has 1-5% omnivamp.",
       "targeting": "direction",
       "range": 400,
       "cast_time": 0.4,
@@ -354,11 +361,11 @@
         50
       ],
       "cooldown": [
-        12,
-        11,
-        10,
-        9,
-        8
+        8,
+        7.5,
+        6.5,
+        6,
+        5.5
       ],
       "effects": [
         {
@@ -372,7 +379,7 @@
             {
               "type": "damage",
               "damage_type": "magic",
-              "amount": "[60, 70, 80, 90, 100][rank - 1] + 0.6 * ap",
+              "amount": "[45, 52.5, 60, 67.5, 75][rank - 1] + 0.45 * ap",
               "vamp": "1.0 if t_champion else 0.5"
             },
             {
@@ -397,7 +404,7 @@
             {
               "type": "damage",
               "damage_type": "magic",
-              "amount": "[30, 35, 40, 45, 50][rank - 1] + 0.3 * ap",
+              "amount": "[22.5, 26.25, 30, 33.75, 37.5][rank - 1] + 0.225 * ap",
               "vamp": "1.0 if t_champion else 0.5"
             }
           ]
@@ -414,7 +421,7 @@
               "id": "ava_e_drain",
               "damage_type": "true",
               "interval": 0.1,
-              "amount": "[1, 2, 3, 4, 5][rank - 1] + 0.05 * ap",
+              "amount": "[0.75, 1.5, 2.25, 3, 3.75][rank - 1] + 0.0375 * ap",
               "duration": [
                 3,
                 3.2,
@@ -454,7 +461,7 @@
           "color": "#5a2d82"
         }
       ],
-      "short_description": "Ava curses a cone, dealing {[30, 35, 40, 45, 50][rank - 1] + 0.3 * ap} (AP) magic damage and then draining {([1, 2, 3, 4, 5][rank - 1] + 0.05 * ap) * [3, 3.2, 3.4, 3.6, 4][rank - 1]} (AP) true damage over {[3, 3.2, 3.4, 3.6, 4][rank - 1]} seconds. She heals for the damage dealt to champions. Enemies at the outer edge take {[60, 70, 80, 90, 100][rank - 1] + 0.6 * ap} (AP) magic damage instead and are taunted.\nPassive: Ava's other damage heals her for {rank}%."
+      "short_description": "Ava curses a cone, dealing {[22.5, 26.25, 30, 33.75, 37.5][rank - 1] + 0.225 * ap} (AP) magic damage and then draining {([0.75, 1.5, 2.25, 3, 3.75][rank - 1] + 0.0375 * ap) * [3, 3.2, 3.4, 3.6, 4][rank - 1]} (AP) true damage over {[3, 3.2, 3.4, 3.6, 4][rank - 1]} seconds. She heals for the damage dealt to champions. Enemies at the outer edge take {[45, 52.5, 60, 67.5, 75][rank - 1] + 0.45 * ap} (AP) magic damage instead and are taunted.\nPassive: Ava's other damage heals her for {rank}%."
     },
     "r": {
       "name": "Curse of Draining Corrosion",

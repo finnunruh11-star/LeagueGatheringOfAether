@@ -421,9 +421,9 @@ func can_attack() -> bool:
 
 
 ## `over_attacks`: the ability may interrupt a basic attack that is about to land or recovering.
-func can_cast(over_attacks := false, during_dash := false) -> bool:
+func can_cast(over_attacks := false, during_dash := false, ignore_guard := false) -> bool:
 	return (over_attacks or not attack_action_locked()) and not dead and (forced == null or (during_dash and forced.dash)) and not has_status("stun") and not has_status("silence") \
-		and not has_status("stasis") and not has_status("guard") and not has_status("taunt") and not has_status("busy")
+		and not has_status("stasis") and (ignore_guard or not has_status("guard")) and not has_status("taunt") and not has_status("busy")
 
 
 func trigger(_event: String, _target = null, _pos = null, _extra := {}, _only := "") -> bool:

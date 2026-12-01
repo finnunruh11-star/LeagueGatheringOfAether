@@ -9,30 +9,33 @@ HP 1560, AD 74.9, armor 67.0, MR 41.7, move speed 394. Sir Bonk: armor 58.3, max
 "Magic X" below is before the enemy's MR: the log shows the hit after MR, which is
 X × 100 / (100 + B's MR from the `B ... mr` stats line).
 
-## 1. Heavy armor, W block + parry, "WEAPON" hit
+## 1. Heavy armor, W block, recast into the "WEAPON" hit
 
 ```
 godot --headless --path . -- --auto=practice --map=arena --itemtest=chain_vest,negatron_cloak --char=ava --level=11 ^
-  --steps=stats,cast_now:w,hurt:600,wait:0.5,stats,attack:1.5,stats
+  --steps=stats,cast_now:w,hurt:600,try:w,wait:1.2,try:w,stats,far:140,attack:1.5,stats
 ```
 | step | expected |
 |---|---|
 | first `stats` | A armor **119.0** (67.0 + 40 + 30% of 40), mr **106.7** (41.7 + 50 + 15), ms **364** (394 × (1 − 6.5% × 117/100)) |
-| `hurt:600` during the block | A takes **≈ 45.7** physical: (600 − 300) × 100/219 / 3. B gets a 1 s `stun` (parry) |
-| second `stats` (after the block, "WEAPON" on) | armor **95.0**, mr **76.7** (items give 70%: 28 + 35), ms **≈ 535** just after the parry (378 base + ~3.1 × 54 × 0.959; 543 at the very start, falling to ≈ 461 by the end of the 4.5 s) |
-| `attack:1.5` | one melee hit (range 125): **≈ 82** physical (130 × 100/158.3) + **124.8** true (0.8 × 74.9 + 1.2 × 54). Then `ava_weapon` ends (one attack) |
-| W cooldown | **6.6 s** after the parry (11 × 0.6), counted from the end of the block |
+| `hurt:600` during the block | A takes **≈ 45.7** physical: (600 − 300) × 100/219 / 3. Nothing happens to B (no parry, no stun) |
+| first `try:w` | **false**: the recast only opens 1 s into the block |
+| second `try:w` | **true**: the block ends, "WEAPON" starts, W's cooldown (11 s) starts now |
+| `stats` ("WEAPON" on) | armor **95.0**, mr **76.7** (items give 70%: 28 + 35), ms **≈ 461** (378 base + 1.6 × 54 × 0.959) |
+| `attack:1.5` | one empowered sword hit (range 175): **≈ 82** physical (130 × 100/158.3) + **124.8** true (0.8 × 74.9 + 1.2 × 54), with a purple star burst on B. Then `ava_weapon` ends (one attack) |
 
-## 2. Block without a parry, then the "WEAPON" recast
+## 2. Block held to the end, then the "WEAPON" recast
 
 ```
 godot --headless --path . -- --auto=practice --map=arena --itemtest= --char=ava --level=11 ^
-  --steps=cast_now:w,wait:1.2,try:w,wait:1,stats
+  --steps=cast_now:w,stats,wait:3.2,stats,try:w,wait:1,stats
 ```
 | step | expected |
 |---|---|
-| `try:w` | prints W's cooldown **≈ 10.8** (11 s, started when the block ended 1 s after the cast) and **true**: the `"WEAPON"` recast works while W is on cooldown |
-| `stats` | armor back to **67.0** (0.15 s into the 0.6 s recast), no `ava_weapon` |
+| first `stats` | status `guard(3.0s)`: she can walk at 50% speed, but can't attack or cast |
+| second `stats` | the block ran out after 3 s: `ava_weapon` is on, W's cooldown **≈ 10.8** |
+| `try:w` | **true**: the `"WEAPON"` recast (0.6 s, sword back into the shield) works while W is on cooldown |
+| last `stats` | armor back to **67.0**, no `ava_weapon` |
 
 ## 3. Q: Jürgen and the aura
 
@@ -54,8 +57,8 @@ godot --headless --path . -- --auto=practice --map=arena --itemtest= --char=ava 
 ```
 | step | expected |
 |---|---|
-| first `cast:e` (B at 350, the outer edge) | magic **100** (60/70/80/90/**100**), B `taunt` 0.6 s + `slow` 50% 0.6 s, then true **0.5 per 0.1 s** for 4 s (20 total). Ava heals for **100%** of it |
-| second `cast:e` (B at 200) | magic **50**, no taunt, same drain |
+| first `cast:e` (B at 350, the outer edge) | magic **75** (45/52.5/60/67.5/**75**), B `taunt` 0.6 s + `slow` 50% 0.6 s, then true **0.375 per 0.1 s** for 4 s (15 total). Ava heals for **100%** of it |
+| second `cast:e` (B at 200) | magic **37.5**, no taunt, same drain. E's cooldown is **5.5 s** at max rank |
 
 ## 5. R: scarabs, and recall
 

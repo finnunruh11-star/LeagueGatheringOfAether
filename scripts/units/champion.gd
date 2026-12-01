@@ -381,7 +381,8 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 	var over_attacks := bool(ab.get("cancels_attacks", false))
 	var during_dash: bool = char_id == "zeri" and slot in ["w", "r"] and forced != null \
 		and forced.dash and forced.ctx.get("src_slot") == "e"
-	if not can_cast(over_attacks, during_dash):
+	# A recast with "while_guarding" (Ava's W: end the block early) works while a "guard" status is up.
+	if not can_cast(over_attacks, during_dash, is_recast and bool(ab.get("while_guarding", false))):
 		return false
 	if disabled_slots.has(slot):
 		return false
