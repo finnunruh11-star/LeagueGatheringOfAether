@@ -90,7 +90,7 @@ All stats can be changed temporarily with the `buff` effect.
   "cooldown": [8, 7.5, 7, 6.5, 6],   // number, per-rank list, or expression
   "cost": [50, 55, 60, 65, 70],      // mana (ignored for manaless champions)
   "cost_type": "mana",               // or "health" (pay HP instead)
-  "targeting": "direction",          // direction | point | self | unit | ally
+  "targeting": "direction",          // direction | point | self | unit | ally | champion
   "range": 900,
   "cast_time": 0,                    // windup in seconds before effects; 0 is instant
   "start_effects": [ ... ],          // optional: run when a cast_time starts (e.g. a warning marker)
@@ -101,14 +101,16 @@ All stats can be changed temporarily with the `buff` effect.
 ```
 - `direction`: skillshot toward the cursor (aimed further than `range`, it still flies `range`).
   `point`: ground target. `self`: centered on you. `unit`: enemy under the cursor. `ally`: ally
-  (or you) under the cursor. `"structures": true` lets `unit`/`ally` target towers too (Teleport).
+  (or you) under the cursor. `champion`: any champion under the cursor - an ally, you, or an enemy you
+  can see (Nad's R); tell them apart with `"if": "ally"` / `"t_self"`. `"structures": true` lets
+  `unit`/`ally` target towers too (Teleport).
 - Ranges work like League's: basic attacks reach `attack_range` between the two gameplay edges, but
-  `unit`/`ally` spells reach `range` from your center to the target's center.
-- Out of range, `unit`/`ally` spells and `point` spells walk you into range and then cast (League's
+  `unit`/`ally`/`champion` spells reach `range` from your center to the target's center.
+- Out of range, `unit`/`ally`/`champion` spells and `point` spells walk you into range and then cast (League's
   "move to cast"); another order cancels that. `point` spells that move you (a `dash`, `teleport`,
   `blink` or `swap` effect, like Flash) instead go off right away, clamped to `range`. Override with
   `"approach": true` / `false` on the ability.
-- At the top level of an ability, the *target* is **you** (except `unit`/`ally` abilities),
+- At the top level of an ability, the *target* is **you** (except `unit`/`ally`/`champion` abilities),
   so `{"type": "shield"}` shields yourself. Inside projectiles/areas/zones the target is whoever got hit.
 - Instant summoner spells (Flash...) can be used while an ability's `cast_time` runs: the ability then
   goes off from where you landed, aimed the same way (a `point` target moves along with you).
@@ -243,8 +245,8 @@ and math functions, but cannot access object properties or call arbitrary engine
 | `remove` | removes your status with `id` from the target (`any_source`: from anyone), or `status`: "slow" (a whole type) |
 | `shield_break` | reduces the target's current shields by `amount` (0.5 = half); with `duration`, shields they gain meanwhile are reduced too |
 | `cleanse` | removes stun/root/slow/silence/dot/grievous (`cc_only`: only stun/root/slow/silence) |
-| `knockback` | `distance` 220, `duration` 0.25, `from` "origin" (center of the blast / projectile) or "self", `over_walls` (carried over terrain, lands on the nearest open ground) |
-| `pull` | toward you; `distance` (default: all the way), `duration` 0.25 |
+| `knockback` | `distance` 220, `duration` 0.25, `from` "origin" (center of the blast / projectile) or "self", `over_walls` (carried over terrain, lands on the nearest open ground), `on_wall` [effects on the unit if it slams into terrain or a `wall` on the way - Nad's Q; towers don't count] |
+| `pull` | toward you; `distance` (default: all the way), `duration` 0.25, `on_wall` (as on `knockback`) |
 | `swap` | you and the target swap places |
 | `mana` | restore `amount` mana (negative drains) |
 | `reveal` | the target is visible to your team through fog of war (and stealth) for `duration` 2 |
@@ -273,7 +275,7 @@ completely fires the `bond_cleared` trigger.
 | `gold` | `amount` - gives you gold (floating text for you) |
 | `counter` | permanent number on your champion (stacks like Mejai's): `id`, `add`, `set`, `mult`, `max`, `min`. Read with `counter('id')` |
 | `empower_point` | gives you `amount` (1) empower points to spend on an ability's `empowered` version |
-| `cooldown` | `slot` "q"/"w"/"e"/"r"/"basic" (q+w+e)/"all", `amount` seconds (or fraction of the remaining time with `"percent": true`), or `"reset": true` |
+| `cooldown` | `slot` "q"/"w"/"e"/"r"/"basic" (q+w+e)/"all", `amount` seconds (or fraction of the remaining time with `"percent": true`; negative lengthens them), or `"reset": true`. With `"target": "target"` it changes that champion's cooldowns instead of yours (an ally you buff, or an enemy - spell shields block it), e.g. Nad's R |
 | `item_cooldown` | `item` id or "all", `amount` / `reset`; or `set`: put this item's active on that cooldown |
 | `passive_cooldown` | puts the running trigger (or this item's passive number `passive`) on cooldown `amount` - the item slot shows it |
 | `attack_reset` | your next basic attack is ready immediately |
@@ -427,12 +429,23 @@ G.'s `"rules"` keys (read by GKit, `scripts/combat/g_kit.gd`; any character can 
 - `stat_conversions` [{"from", "to", "ratio"}] (engine, any character): part of one stat is added to another,
   after items and buffs, e.g. Null's `{"from": "lethality", "to": "attack_damage", "ratio": 0.5}`. The added
   amount counts as a bonus stat (`bonus_ad`).
+- `gold_gain` (engine, any character): extra share of all gold income - passive gold, kills, assists, minions,
+  monsters, turrets, objectives and `gold` effects, not selling or starting gold. Nad's `0.33` = +33%.
+- `item_stats` (engine, any character): items give this share of their stats, mythic bonuses included; stat
+  multipliers keep that share of their bonus (Nad's `0.9`: Rabadon's +40% AP becomes +36%).
 - A `dash` with `"stop_on": "champions"` (and `stop_on_hit`) only stops at champions; minions and monsters it
   passes through still get its `on_hit` (Null's R checks `t_champion` there).
 
 Effect types GKit adds: `knockup` (`duration` 0.5: airborne in place, can't move/attack/cast) and
 `unstoppable` (`duration`: enemy stuns, roots, silences, taunts, knockbacks and pulls don't land; slows still do;
 give it an `id` to `remove` it early). A `dash` can take `hit_radius` (default: your radius + 10) for its `on_hit`.
+
+Effect type NadKit adds (`scripts/combat/nad_kit.gd`, any character can use it): `wall` raises a temporary wall
+(`scripts/combat/spectral_wall.gd`) centered on `at` ("pos" default, "target", "self") and turned to face you:
+`length` 500, `thickness` 50, `duration` 4, `color`. Nobody walks through it - units collide with it like terrain,
+paths lead around it, and knockbacks slam into it (their `on_wall` effects go off) - but projectiles, basic
+attacks, abilities and vision pass through. Units standing where it rises are moved out to the side they were
+on; dashes fly over it like over terrain. Bots raise it right behind the enemy champion they fight.
 
 Sniff's `"rules"` block is `"sniff"` (read by SniffKit, `scripts/combat/sniff_kit.gd`): stacks (`max_stacks`,
 `level_every`, `level_max_stacks`), `first_item_bonus`, `colors`, `out_of_combat`, `wall_grace`, `first_hit`,
@@ -718,3 +731,10 @@ godot --headless --path . -- --auto=practice --map=bridge --char=prism_gauge --s
 character can use them): `eface:DEG` (the enemy looks toward DEG degrees), `eshield:X` (the enemy shields
 itself), `estat` (the enemy's statuses), `tp:X/Y` / `etp:X/Y` (teleport A / the enemy, e.g. next to a wall),
 `wall` (is A inside a wall) and `tips` (A's tooltips as the HUD fills them in).
+
+### Scripted tests for Nad
+`characters/nad/TEST.md` lists them with the expected numbers, and `--char=nad --selftest=nad` checks them
+automatically. Itemtest steps added for her (any character can
+use them): `cast_self:r` / `cast_ally:r` (cast on yourself / on the `ally`, for `ally` and `champion` targeting),
+`cast_beyond:w=D` (cast at the spot D units past the enemy, seen from A; negative = in front of it) and `walls`
+(the `wall` effect's walls standing right now). `--aitest=watch` reports also count every champion's casts per slot.

@@ -45,6 +45,11 @@ var mirror_mode := "x"         # "x" (left/right), "rotate" (180 degrees) or "" 
 var sight := PackedByteArray() # SIGHT_CELL grid: 0 open, SIGHT_WALL wall, 1..254 brush id
 var sight_cols := 1
 var sight_rows := 1
+## Temporary walls (the "wall" effect, Nad's W): id -> {center, axis, half (half length, half thickness), cells}.
+## They block pathing like terrain while they stand; their collision bodies belong to the wall entity.
+var temp_walls := {}
+var _temp_cells := {}          # pathing cell -> number of temporary walls covering it
+var _temp_next := 1
 
 
 func build(d: Dictionary) -> void:
@@ -390,6 +395,62 @@ func wall_distance(from: Vector2, dir: Vector2, length: float) -> float:
 		if is_wall(from + dir * distance):
 			return distance
 	return INF
+
+
+## Adds a temporary wall to the pathing grid: a rectangle around `center` running along the unit vector
+## `axis`, `half` = (half length, half thickness). Cells are grown like terrain so paths keep clear of it.
+## Returns an id for remove_temp_wall().
+func add_temp_wall(center: Vector2, axis: Vector2, half: Vector2) -> int:
+	var id := _temp_next
+	_temp_next += 1
+	var cells: Array[Vector2i] = []
+	for span in _scan([rect_poly(center, axis, half + Vector2.ONE * (MARGIN + CELL * 0.5))], CELL, cols, rows):
+		for x in range(span.x, span.y + 1):
+			var c := Vector2i(x, span.z)
+			if _temp_cells.has(c):
+				_temp_cells[c] += 1
+			elif astar.is_point_solid(c):
+				continue   # terrain stays terrain
+			else:
+				_temp_cells[c] = 1
+				astar.set_point_solid(c, true)
+			cells.append(c)
+	temp_walls[id] = {"center": center, "axis": axis, "half": half, "cells": cells}
+	return id
+
+
+func remove_temp_wall(id: int) -> void:
+	var w = temp_walls.get(id)
+	if w == null:
+		return
+	temp_walls.erase(id)
+	for c in w.cells:
+		_temp_cells[c] -= 1
+		if _temp_cells[c] <= 0:
+			_temp_cells.erase(c)
+			astar.set_point_solid(c, false)
+
+
+## The corners of a rectangle around `center` running along the unit vector `axis` (`half` = half length, half width).
+static func rect_poly(center: Vector2, axis: Vector2, half: Vector2) -> PackedVector2Array:
+	var n := axis.orthogonal()
+	return PackedVector2Array([center - axis * half.x - n * half.y, center + axis * half.x - n * half.y,
+		center + axis * half.x + n * half.y, center - axis * half.x + n * half.y])
+
+
+## True if `p` is within `pad` of a temporary wall.
+func in_temp_wall(p: Vector2, pad := 0.0) -> bool:
+	for w in temp_walls.values():
+		var rel: Vector2 = p - w.center
+		var ax: Vector2 = w.axis
+		if absf(rel.dot(ax)) <= w.half.x + pad and absf(rel.dot(ax.orthogonal())) <= w.half.y + pad:
+			return true
+	return false
+
+
+## Terrain at `p`, or a temporary wall within `pad` of it: where a unit can't end up standing.
+func blocked_at(p: Vector2, pad := 0.0) -> bool:
+	return is_wall(p) or (not temp_walls.is_empty() and in_temp_wall(p, pad))
 
 
 ## Brush id at `p` (1-based index into `brushes`), 0 outside any brush.

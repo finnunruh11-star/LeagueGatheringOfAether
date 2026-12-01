@@ -44,6 +44,9 @@ extends Node
 ##   tp:X/Y / etp:X/Y   teleport A / the enemy to map point (X, Y) (e.g. next to a wall)   wall   print whether A stands in a wall
 ##   tips           print A's tooltips as the HUD fills them in (short and Shift versions, recasts too)
 ##   bar_mark       print the HP mark A's kit draws on B's health bar (Sniff's Assassinate kill line)
+##   cast_self:r / cast_ally:r   A casts on itself / on the ally ("ally" step first) - "ally" or "champion" targeting
+##   cast_beyond:w=D   A casts w at the spot D units past the enemy, seen from A (negative: in front of it)
+##   walls          list the temporary walls ("wall" effect) standing right now
 
 var world: World
 var a: Champion
@@ -107,6 +110,25 @@ func _ready() -> void:
 				a.mana = a.stats.max_mana
 				print("[itemtest] cast %s -> %s" % [arg, str(a.cast(arg, b.global_position, b.net_id))])
 				await _wait(1.5 if what == "cast" else 0.05)
+			"cast_self", "cast_ally":
+				var who2: Champion = ally if what == "cast_ally" and ally != null else a
+				a.cooldowns[arg] = 0.0
+				a.mana = a.stats.max_mana
+				print("[itemtest] cast %s on %s -> %s" % [arg, who2.display_name, str(a.cast(arg, who2.global_position, who2.net_id))])
+				await _wait(1.5)
+			"cast_beyond":
+				var kv4 := arg.split("=")
+				var at2: Vector2 = b.global_position + (b.global_position - a.global_position).normalized() * (float(kv4[1]) if kv4.size() > 1 else 0.0)
+				a.cooldowns[kv4[0]] = 0.0
+				a.mana = a.stats.max_mana
+				print("[itemtest] cast %s at %s -> %s" % [kv4[0], str(at2.round()), str(a.cast(kv4[0], at2, 0))])
+				await _wait(0.1)
+			"walls":
+				for wid in world.map.temp_walls:
+					var tw: Dictionary = world.map.temp_walls[wid]
+					print("[itemtest] wall %d center %s axis %s size %s cells %d" % [wid, str(Vector2(tw.center).round()), str(Vector2(tw.axis).snapped(Vector2(0.01, 0.01))),
+						str(Vector2(tw.half) * 2.0), tw.cells.size()])
+				print("[itemtest] walls: %d" % world.map.temp_walls.size())
 			"monster":
 				var at := b.global_position
 				b.teleport(at + Vector2(0, 3000))

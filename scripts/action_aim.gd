@@ -169,6 +169,18 @@ static func aim_ability(c: Champion, ab: Dictionary, o: Dictionary) -> Dictionar
 		var near := pick_enemy(c, e)
 		return {"aim": near.global_position if near != null else pos + forward * 200.0, "tid": 0}
 	var support: bool = kit.support and not kit.damage and not kit.hard and not kit.debuff
+	if targeting == "champion":
+		# Any champion: the one pointed at (either team), else the ally that needs it most (or you).
+		var reach_c := rng * IN_RANGE if walking else rng + 150.0
+		for key in ["hover", "hover_ally"]:
+			var pointed = o.get(key)
+			if pointed is Champion and is_instance_valid(pointed) and not pointed.dead \
+					and c.global_position.distance_to(pointed.global_position) <= reach_c:
+				return {"aim": pointed.global_position, "tid": pointed.net_id}
+		var champs_only := e.duplicate()
+		champs_only.erase("hover_ally")   # a pointed-at minion isn't a champion
+		var pick := pick_ally(c, reach_c, champs_only)
+		return {"aim": pick.global_position, "tid": pick.net_id}
 	if targeting == "ally" or (support and targeting != "unit"):
 		var reach := rng + float(kit.radius) * 0.5
 		if targeting == "ally":

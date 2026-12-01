@@ -271,6 +271,11 @@ traps, knockbacks, beams, zones...), passives and sprites. The bundled character
   Steer R with the cursor and press the R binding again to end the charge early. After death,
   Sion rises briefly; any ability key activates his one-use Death Surge. Uses original
   procedural art and CusOba's terrain, items, runes, and match rules.
+- **Nad** - support built on stuns, displacement and time manipulation: a point-and-click water jet
+  that slams enemies into walls for a share of their max health (more against high armor), a spectral wall
+  nobody can walk through (attacks and spells pass), a 3-second stun from across the screen, and an
+  ultimate that speeds up any champion she picks while shattering every enemy around her. Her passive
+  gives her 33% more gold, but items give her 10% less stats.
 
 Zeri's numbers are based on the [16.23 client data](https://raw.communitydragon.org/16.23/game/data/characters/zeri/zeri.bin.json).
 She uses CusOba's built-in visuals, older item pool, and collision rules. Wall abilities do not

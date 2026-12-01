@@ -72,7 +72,7 @@ const EFFECT_TYPES := [
 	"tether", "taunt", "guard", "disarm",
 	"busy", "camera", "animation", "no_summoners",
 ]
-const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break"]
+const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break", "on_wall"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).
 const ATTACK_EXTRA_KEYS := ["damage", "damage_type", "pierce", "pierce_range", "pierce_width", "leap", "leap_speed"]
 const ITEM_RARITIES := ["basic", "epic", "legendary", "mythic", "boots", "starter", "consumable", "jungle", "transform"]
@@ -511,8 +511,8 @@ static func _ability(a: Dictionary, slot: String, def: Dictionary, errors: Packe
 		effects = [effects]
 	ab.effects = effects
 	ab.icon = texture(def, a.icon) if a.has("icon") else null
-	if not ab.targeting in ["direction", "point", "self", "unit", "ally"]:
-		errors.append("%s %s: unknown targeting '%s' (use direction, point, self, unit or ally)" % [def.id, slot, ab.targeting])
+	if not ab.targeting in ["direction", "point", "self", "unit", "ally", "champion"]:
+		errors.append("%s %s: unknown targeting '%s' (use direction, point, self, unit, ally or champion)" % [def.id, slot, ab.targeting])
 	_validate(effects, "%s %s (%s)" % [def.id, slot.to_upper(), ab.name], errors)
 	if a.has("start_effects"):
 		var se = a.start_effects
@@ -523,7 +523,7 @@ static func _ability(a: Dictionary, slot: String, def: Dictionary, errors: Packe
 	ab.indicator = _indicator(effects)
 	# Cast out of range: targeted spells and ground-targeted areas walk into range first; skillshots
 	# and spells that move the caster (dashes, blinks) go off right away, clamped to their range.
-	ab.approach = bool(a.get("approach", ab.targeting in ["unit", "ally"] or (ab.targeting == "point" and not _moves_caster(effects))))
+	ab.approach = bool(a.get("approach", ab.targeting in ["unit", "ally", "champion"] or (ab.targeting == "point" and not _moves_caster(effects))))
 	# A recast is a second ability on the same slot, usable for a while after casting this one.
 	ab.erase("recast")
 	if a.get("recast") is Dictionary and slot in SLOTS:

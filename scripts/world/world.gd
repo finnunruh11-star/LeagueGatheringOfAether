@@ -812,7 +812,7 @@ func _trickle(delta: float) -> void:
 		_trickle_t -= 1.0
 		var g := float(map.data.get("gold_per_second", PASSIVE_GOLD)) if time >= float(map.data.get("gold_start", PASSIVE_GOLD_START)) else 0.0
 		for c in champions.values():
-			c.gold += g
+			c.gold += g * (1.0 + c.gold_gain)
 			if aram:
 				c.gain_xp(24.0)
 
@@ -1199,6 +1199,21 @@ func pick_unit(pos: Vector2, team: int, enemy: bool, tolerance: float, structs :
 		if d <= tolerance and d < bd:
 			bd = d
 			best = u
+	return best
+
+
+## The champion under/near a point, of either team: allies (and yourself) always, enemies only while
+## `team` can see them ("champion" targeting).
+func pick_champion(pos: Vector2, team: int, tolerance: float) -> Unit:
+	var best: Unit = null
+	var bd := INF
+	for c in champions.values():
+		if c.dead or not c.targetable() or (c.team != team and not can_see(c, team)):
+			continue
+		var d: float = c.global_position.distance_to(pos) - c.selection_radius()
+		if d <= tolerance and d < bd:
+			bd = d
+			best = c
 	return best
 
 
@@ -1680,6 +1695,10 @@ func _cast(slot: String, at := Vector2.INF, tid_override := -1) -> void:
 	var tid := 0
 	if tid_override >= 0:
 		tid = tid_override
+	elif ab.targeting == "champion":
+		var tc := pick_champion(m, local_team, 14.0)
+		if tc != null:
+			tid = tc.net_id
 	elif ab.targeting == "unit" or ab.targeting == "ally":
 		var t := pick_unit(m, local_team, ab.targeting == "unit", 14.0, bool(ab.get("structures", false)), target_champions_only())
 		if t != null:
@@ -1852,8 +1871,9 @@ func _draw_indicator(n: Node2D) -> void:
 	var end := p + dir * minf(to.length(), rng)
 	if ab.targeting != "self":
 		n.draw_arc(p, rng, 0, TAU, 96, Color(col, 0.35), 2.0, true)
-	if ab.targeting == "unit" or ab.targeting == "ally":
-		var t := pick_unit(m, local_team, ab.targeting == "unit", 70.0, bool(ab.get("structures", false)))
+	if ab.targeting in Champion.UNIT_TARGETING:
+		var t := pick_champion(m, local_team, 70.0) if ab.targeting == "champion" \
+			else pick_unit(m, local_team, ab.targeting == "unit", 70.0, bool(ab.get("structures", false)))
 		if t != null:
 			n.draw_arc(t.global_position, t.radius + 8.0, 0, TAU, 32, col, 4.0, true)
 		return

@@ -66,6 +66,9 @@ func _ready() -> void:
 	if Game.cmdline.get("selftest") == "kits":
 		await _test_kits()
 		return
+	if Game.cmdline.get("selftest") == "nad":
+		await _test_nad()
+		return
 	for e in world.entities.values():
 		if e is Dummy:
 			world.despawn(e)
@@ -114,9 +117,11 @@ func _ready() -> void:
 			c.statuses.clear()
 			before = dummy.total_taken
 			var n_before := world.entities.size()
-			var target := dummy
+			var target: Unit = dummy
 			if ab.targeting == "ally":
 				target = ally
+			elif ab.targeting == "champion":
+				target = c   # any champion: the dummies aren't champions, so the caster picks itself
 			world.aim_slot = slot
 			world.test_aim = target.global_position
 			await get_tree().create_timer(0.35).timeout
@@ -1747,3 +1752,194 @@ func _test_kits() -> void:
 	await _frames(2)
 	print("[kits] ", "passed" if passed else "failed")
 	get_tree().quit(0 if passed else 1)
+
+
+## Nad (characters/nad/TEST.md has the scripted runs): Water's wall slam (terrain and her own wall), the wall
+## blocking walking but not attacks, "champion" targeting (herself, an ally, an enemy, never a minion), R's
+## cooldown cuts and extensions, spell shields, her passive and what bots read from her kit. Champions without
+## rune pages, so the numbers are exact:
+##   godot --headless --path . -- --auto=practice --map=arena --char=nad --selftest=nad
+func _test_nad() -> void:
+	for e in world.entities.values():
+		if e is Dummy:
+			world.despawn(e)
+	var checks := {}
+	var map := world.map
+	var a: Champion = world.spawn("champion", {"peer": 4001, "team": 0, "character": "nad", "name": "Nad", "pos": Vector2(1000, 324)})
+	var b: Champion = world.spawn("champion", {"peer": 4002, "team": 1, "character": "sir_bonk", "name": "Foe", "pos": Vector2(1300, 324)})
+	var m: Champion = world.spawn("champion", {"peer": 4003, "team": 0, "character": "mender", "name": "Ally", "pos": Vector2(700, 1200)})
+	for c in [a, b, m]:
+		for k in 10:
+			c.cheat("level")
+		c.max_ranks()
+	world.local_champion.teleport(Vector2(300, 1500))
+	await _frames(3)
+	var magic: float = (80.0 + 0.2 * a.stats.ability_power) * b._mitigation(b.stats.magic_resist, a, false)
+	var arm: float = maxf(b.stats.armor, 0.0)
+	var slam: float = 0.12 * b.stats.max_hp * (1.0 + arm / 100.0) * (1.0 + arm / 200.0) * b._mitigation(b.stats.armor, a, true)
+
+	# Q into the arena's center wall, then in the open.
+	var hp0 := b.hp
+	_nad_ready(a)
+	checks["Water casts on an enemy"] = a.cast("q", b.global_position, b.net_id)
+	await _knocked(b)
+	checks["Water into terrain deals magic + slam (%.1f, expected %.1f)" % [hp0 - b.hp, magic + slam]] = absf(hp0 - b.hp - magic - slam) < 5.0
+	checks["the slam stops the target at the wall (x %.0f)" % b.global_position.x] = absf(b.global_position.x - 1345.0) < 3.0
+	a.teleport(Vector2(900, 750))
+	b.teleport(Vector2(1050, 750))
+	await _frames(2)
+	hp0 = b.hp
+	_nad_ready(a)
+	a.cast("q", b.global_position, b.net_id)
+	await _knocked(b)
+	checks["Water in the open: no slam (%.1f)" % (hp0 - b.hp)] = absf(hp0 - b.hp - magic) < 5.0 and b.global_position.x > 1400.0
+
+	# W: blocks pathing and walking, Water slams into it, attacks fly through it, it falls after 4 s.
+	b.teleport(Vector2(1050, 750))
+	await _frames(2)
+	_nad_ready(a)
+	checks["Spectral Wall casts at a spot"] = a.cast("w", Vector2(1200, 750), 0)
+	var wall_t := world.time
+	await _frames(2)
+	var cell := map.cell_of(Vector2(1200, 750))
+	checks["the wall blocks pathing"] = map.temp_walls.size() == 1 and map.astar.is_point_solid(cell)
+	hp0 = b.hp
+	_nad_ready(a)
+	a.cast("q", b.global_position, b.net_id)
+	await _knocked(b)
+	checks["Water slams into the wall (%.1f at x %.0f)" % [hp0 - b.hp, b.global_position.x]] = absf(hp0 - b.hp - magic - slam) < 5.0 \
+		and absf(b.global_position.x - 1135.0) < 3.0
+	b.teleport(Vector2(1400, 750))
+	await _frames(2)
+	hp0 = b.hp
+	a.attack_target = b
+	await get_tree().create_timer(1.6).timeout
+	a.attack_target = null
+	checks["basic attacks fly through the wall"] = b.hp < hp0 - 10.0
+	a.teleport(Vector2(900, 750))
+	a.move_goal = Vector2(1500, 750)
+	await get_tree().create_timer(1.2).timeout
+	checks["walking goes around the wall (at %s)" % str(a.global_position.round())] = absf(a.global_position.y - 750.0) > 150.0 \
+		and not map.in_temp_wall(a.global_position, a.pathing_radius() - 1.0)
+	a.move_goal = null
+	await get_tree().create_timer(maxf(4.3 - (world.time - wall_t), 0.1)).timeout
+	checks["the wall falls after 4 s and frees its cells"] = map.temp_walls.is_empty() and not map.astar.is_point_solid(cell)
+	a.teleport(Vector2(900, 750))
+	b.teleport(Vector2(1050, 750))
+	await _frames(2)
+	_nad_ready(a)
+	a.cast("w", b.global_position, 0)
+	await _frames(2)
+	checks["a wall rising on a unit moves it out to a side (x %.0f)" % b.global_position.x] = \
+		absf(b.global_position.x - 1050.0) >= 30.0 + b.pathing_radius() and not map.in_temp_wall(b.global_position, b.pathing_radius() - 1.0)
+
+	# R on herself: her running cooldowns halve (not R's own), enemies are hurt, stunned, slowed and shattered.
+	a.teleport(Vector2(900, 750))
+	b.teleport(Vector2(1300, 750))
+	m.teleport(Vector2(900, 900))
+	b.hp = b.stats.max_hp
+	await _frames(2)
+	_nad_ready(a)
+	a.cooldowns.q = 6.0
+	b.cooldowns.q = 4.0
+	b.cd_total.q = 4.0
+	hp0 = b.hp
+	checks["R can pick Nad herself"] = a.cast("r", a.global_position, a.net_id)
+	var r_full: float = a.cooldowns.r
+	await get_tree().create_timer(0.4).timeout
+	var r_dmg: float = 350.0 * b._mitigation(b.stats.magic_resist, a, false)
+	checks["R on herself: Q cooldown halved (%.2f), R's own not (%.1f of %.1f)" % [a.cooldowns.q, a.cooldowns.r, r_full]] = \
+		a.cooldowns.q > 2.5 and a.cooldowns.q < 3.0 and a.cooldowns.r > r_full - 0.5
+	checks["R on herself: haste and half cooldowns for 5 s"] = not a.find_status("nad_r_haste").is_empty() and is_equal_approx(a.stats.cooldown_mult, 0.5)
+	checks["R hits the enemy (%.1f, expected %.1f)" % [hp0 - b.hp, r_dmg]] = absf(hp0 - b.hp - r_dmg) < 5.0 and b.has_status("stun") \
+		and b.has_status("slow") and not b.find_status("nad_r_shattered").is_empty() and is_equal_approx(b.stats.cooldown_mult, 1.5)
+	checks["R lengthens the enemy's running cooldowns by 50%% (%.2f, sweep %.2f)" % [b.cooldowns.q, b.cd_total.q]] = \
+		b.cooldowns.q > 5.2 and b.cooldowns.q < 5.7 and b.cd_total.q >= b.cooldowns.q
+
+	# R on an ally, on an enemy, through a spell shield, and never on a minion.
+	_nad_ready(a)
+	b.statuses.clear()
+	b.stats_dirty = true
+	await _frames(2)
+	hp0 = b.hp
+	checks["R can pick an ally"] = a.cast("r", m.global_position, m.net_id)
+	await get_tree().create_timer(0.4).timeout
+	checks["R on an ally: the ally is hasted, the enemy shattered"] = not m.find_status("nad_r_haste").is_empty() \
+		and not b.find_status("nad_r_shattered").is_empty() and hp0 - b.hp > 100.0
+	_nad_ready(a)
+	b.statuses.clear()
+	b.cooldowns.q = 4.0
+	b.stats_dirty = true
+	await _frames(2)
+	hp0 = b.hp
+	checks["R can pick an enemy"] = a.cast("r", b.global_position, b.net_id)
+	await get_tree().create_timer(0.4).timeout
+	checks["R on an enemy: it is hasted and its cooldowns halve, unhurt (%.2f)" % b.cooldowns.q] = not b.find_status("nad_r_haste").is_empty() \
+		and b.find_status("nad_r_shattered").is_empty() and absf(hp0 - b.hp) < 5.0 and b.cooldowns.q < 2.0
+	_nad_ready(a)
+	b.statuses.clear()
+	b.add_status({"type": "spellshield", "time": 10.0}, b)
+	b.cooldowns.q = 4.0
+	b.stats_dirty = true
+	await _frames(2)
+	hp0 = b.hp
+	a.cast("r", a.global_position, a.net_id)
+	await get_tree().create_timer(0.4).timeout
+	checks["a spell shield blocks all of R on that enemy (cooldown %.2f)" % b.cooldowns.q] = not b.has_status("spellshield") \
+		and b.find_status("nad_r_shattered").is_empty() and b.cooldowns.q < 3.8 and absf(hp0 - b.hp) < 5.0
+	_nad_ready(a)
+	var minion = world.spawn("minion", {"team": 1, "lane": 0, "type": "melee", "pos": Vector2(1100, 600), "scale": 1.0})
+	await _frames(2)
+	checks["R can't pick a minion"] = not a.cast("r", minion.global_position, minion.net_id) and a.cooldowns.r == 0.0
+	world.despawn(minion)
+
+	# Curse of Greed: more gold from income, items give 90% of their stats.
+	var g0 := a.gold
+	a.add_gold(100.0)
+	checks["+33%% gold from income (%.1f)" % (a.gold - g0)] = is_equal_approx(a.gold - g0, 133.0)
+	var old_time := world.time
+	world.time = 200.0
+	var ga := a.gold
+	var gm := m.gold
+	world._trickle(1.0)
+	world.time = old_time
+	checks["+33%% passive gold (%.3f vs %.3f)" % [a.gold - ga, m.gold - gm]] = m.gold > gm and is_equal_approx((a.gold - ga) / (m.gold - gm), 1.33)
+	var ap_a: float = a.stats.ability_power
+	var ap_m: float = m.stats.ability_power
+	for c in [a, m]:
+		c.items[0] = c.new_instance("needlessly_large_rod")
+		c._items_changed()
+		c.recompute_stats()
+	checks["items give Nad 90%% of their stats (%.1f vs %.1f AP)" % [a.stats.ability_power - ap_a, m.stats.ability_power - ap_m]] = \
+		is_equal_approx(a.stats.ability_power - ap_a, 54.0) and is_equal_approx(m.stats.ability_power - ap_m, 60.0)
+
+	var kit := BotKit.char_kit(a.def)
+	checks["bots read W as a wall and R as any-champion targeting"] = str(kit.w.shape) == "wall" and str(kit.r.targeting) == "champion"
+	var passed := true
+	for label in checks:
+		if checks[label]:
+			print("[nad] OK: ", label)
+		else:
+			push_error("[nad] " + label)
+			passed = false
+	await _frames(2)
+	print("[nad] ", "passed" if passed else "failed")
+	get_tree().quit(0 if passed else 1)
+
+
+func _nad_ready(c: Champion) -> void:
+	for s in Champion.SLOTS:
+		c.cooldowns[s] = 0.0
+	c.mana = c.stats.max_mana
+
+
+## Waits until `u` is knocked back and lands (at most about two seconds).
+func _knocked(u: Unit) -> void:
+	for i in 60:
+		if u.forced != null:
+			break
+		await get_tree().physics_frame
+	for i in 60:
+		if u.forced == null:
+			break
+		await get_tree().physics_frame

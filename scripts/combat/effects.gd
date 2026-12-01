@@ -854,8 +854,9 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			if opts is Array and not opts.is_empty():
 				run(opts[randi() % opts.size()], sub(ctx))
 		"cooldown":
-			var c := _caster(ctx)
-			if c is Champion:
+			# Your cooldowns, or with "target" ("target" / "self") that champion's (enemy spell shields block it).
+			var c = _caster(ctx) if not e.has("target") else _unit(e, ctx)
+			if c is Champion and (c == _caster(ctx) or not _blocked(c, ctx)):
 				c.change_cooldown(str(e.get("slot", "all")), num(e.get("amount"), ctx, 1.0), bool(e.get("reset", false)), bool(e.get("percent", false)))
 		"item_cooldown":
 			var c := _caster(ctx)
@@ -1145,11 +1146,16 @@ static func _knockback(type: String, e: Dictionary, ctx: Dictionary) -> void:
 		if dir == Vector2.ZERO:
 			dir = ctx.get("dir", Vector2.RIGHT)
 	if dist > 0.0:
+		var prev = u.forced
 		u.knockback(dir * dist, dur)
 		if bool(e.get("over_walls", false)) and u.forced != null:
 			# Carried over terrain; whoever ends inside a wall is put on the nearest open ground.
 			u.forced["phase"] = true
-			Game.world.schedule(dur + 0.05, func(): if is_instance_valid(u) and not u.dead and Game.world.map.is_wall(u.global_position): u.global_position = Game.world.map.nearest_open(u.global_position))
+			Game.world.schedule(dur + 0.05, func(): if is_instance_valid(u) and not u.dead and Game.world.map.blocked_at(u.global_position, u.pathing_radius()): u.global_position = Game.world.map.nearest_open(u.global_position))
+		elif e.get("on_wall") is Array and u.forced != null and not is_same(u.forced, prev):
+			# "on_wall": effects on the unit if it slams into terrain (or a "wall" effect's wall) on the way.
+			u.forced["on_wall"] = e.on_wall
+			u.forced["wall_ctx"] = sub(ctx, {"target": u})
 		if c is Champion and c.rune_state != null:
 			c.rune_state.crowd_control(u, true, dur)
 		_cc_event(type, u, ctx)

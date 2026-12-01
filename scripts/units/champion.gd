@@ -21,6 +21,9 @@ const TRINKET_CHARGES := 2
 const TRINKET_WARD_LIMIT := 3
 const WARD_COLOR := Color("f2d95c")
 const TAP_TIME := 0.3          # Action controls: an attack button press shorter than this is a tap (one attack)
+## Targeting modes that pick a unit: "unit" (an enemy), "ally" (an ally or you), "champion" (any champion:
+## an ally, you, or an enemy you can see).
+const UNIT_TARGETING := ["unit", "ally", "champion"]
 
 var peer := 0
 var def := {}
@@ -105,6 +108,8 @@ var _cast_serial := 0                 # host: numbers each cast (ctx.cast_id, pa
 var cs := 0                    # minions and summons killed (host)
 var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
 var cd_floor_end := {}   # host: slot -> match time before which cooldown cuts stop (abilities with "cooldown_min")
+var gold_gain := 0.0     # rules "gold_gain": extra share of all gold income (Nad's Curse of Greed: 0.33 = +33%)
+var item_stat_mult := 1.0   # rules "item_stats": items give this share of their stats (Nad: 0.9)
 var target_id := 0
 var aram_shop_locked := false
 var augments: Array = []
@@ -159,6 +164,9 @@ func setup(d: Dictionary) -> void:
 		for cv in rr.stat_conversions:
 			if cv is Dictionary and cv.has("from") and cv.has("to"):
 				stat_conversions.append({"from": str(cv.from), "to": str(cv.to), "ratio": float(cv.get("ratio", 1.0))})
+	if rr is Dictionary:
+		gold_gain = float(rr.get("gold_gain", 0.0))
+		item_stat_mult = float(rr.get("item_stats", 1.0))
 	Kits.install(self)
 
 
@@ -452,7 +460,7 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 	var ct := Effects.num(ab.cast_time, ctx, 0.0)
 	var variant := (ACT_RECAST if is_recast else 1) + SLOTS.find(slot)
 	world.note_cast(self, slot, is_recast, "", ctx, ct)
-	if ab.targeting == "unit":
+	if ab.targeting == "unit" or ab.targeting == "champion":
 		world.brush_reveal(self, ctx.target)
 	if ab.get("start_effects") is Array:
 		Effects.run(ab.start_effects, ctx)
@@ -644,14 +652,14 @@ func _make_ctx(ab: Dictionary, aim: Vector2, tid: int) -> Dictionary:
 	match ab.targeting:
 		"self":
 			ctx.pos = global_position
-		"unit", "ally":
+		"unit", "ally", "champion":
 			# Targeted spells reach `range` from center to center (basic attacks go edge to edge).
 			var t := _cast_target(ab, aim, tid)
 			if t == null or global_position.distance_to(t.global_position) > rng:
 				return {}
 			ctx.target = t
 			ctx.pos = t.global_position
-			ctx.targeted = ab.targeting == "unit"
+			ctx.targeted = ab.targeting == "unit" or (ab.targeting == "champion" and t.team != team)
 			if t != self:
 				ctx.dir = (t.global_position - global_position).normalized()
 		_:
@@ -665,10 +673,14 @@ func _cast_target(ab: Dictionary, aim: Vector2, tid: int) -> Unit:
 	var t = world.entities.get(tid)
 	if t is Unit and _valid_cast_target(ab, t):
 		return t
+	if ab.targeting == "champion":
+		return world.pick_champion(aim, team, 100.0)
 	return world.pick_unit(aim, team, ab.targeting == "unit", 100.0, bool(ab.get("structures", false)))
 
 
 func _valid_cast_target(ab: Dictionary, t: Unit) -> bool:
+	if ab.targeting == "champion":
+		return t.is_champion and not t.dead and t.targetable() and t.visible_to(team)
 	var enemy: bool = ab.targeting == "unit"
 	return _unit_ok(t, enemy) or (bool(ab.get("structures", false)) and t.is_structure and not t.dead and (t.team != team) == enemy)
 
@@ -691,14 +703,14 @@ func _cast_range(ab: Dictionary) -> float:
 
 ## Where an approaching cast is headed: its target unit, or the aimed point (INF: no target).
 func _approach_goal(ab: Dictionary, aim: Vector2, tid: int) -> Vector2:
-	if ab.targeting in ["unit", "ally"]:
+	if ab.targeting in UNIT_TARGETING:
 		var t := _cast_target(ab, aim, tid)
 		return t.global_position if t != null else Vector2.INF
 	return aim
 
 
 func _queue_cast(kind: String, slot, aim: Vector2, tid: int, ab: Dictionary) -> bool:
-	if ab.targeting in ["unit", "ally"]:
+	if ab.targeting in UNIT_TARGETING:
 		var t := _cast_target(ab, aim, tid)
 		if t == null:
 			return false
@@ -735,7 +747,7 @@ func _tick_pending_cast(delta: float) -> void:
 		_drop_pending_cast()
 		return
 	var goal: Vector2 = p.aim
-	var chase: bool = ab.targeting in ["unit", "ally"]
+	var chase: bool = ab.targeting in UNIT_TARGETING
 	if chase:
 		var t = world.entities.get(int(p.tid))
 		if not (t is Unit and _valid_cast_target(ab, t)):
@@ -795,6 +807,7 @@ func _unit_ok(t: Unit, enemy: bool) -> bool:
 
 
 ## slot: q/w/e/r, "all" or "basic" (q, w and e). percent: reduce by that fraction of the remaining time.
+## A negative amount lengthens running cooldowns (a ready ability stays ready with "percent").
 func change_cooldown(slot: String, amount: float, reset: bool, percent := false) -> void:
 	for s in SLOTS:
 		if slot == "all" or slot == s or (slot == "basic" and s != "r"):
@@ -807,6 +820,8 @@ func change_cooldown(slot: String, amount: float, reset: bool, percent := false)
 				cooldowns[s] = maxf(cooldowns[s] - amount, 0.0)
 			if not reset and cd_floor_end.has(s):   # "cooldown_min": cuts (Shojin...) can't go below it either
 				cooldowns[s] = maxf(cooldowns[s], minf(float(cd_floor_end[s]) - world.time, before))
+			if cooldowns[s] > cd_total[s]:
+				cd_total[s] = cooldowns[s]   # lengthened: the HUD's sweep starts over from full
 
 
 func change_item_cooldown(item_id: String, amount: float, reset: bool) -> void:
@@ -1374,17 +1389,18 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 			mythic = it
 		for k in it.stats:
 			var v = it.stats[k]
-			var add: float = v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 0.0)
+			var add: float = (v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 0.0)) * item_stat_mult
 			st[k] = float(st.get(k, 0.0)) + add
 			if item_res.has(k):
 				item_res[k] += add
 		for k in it.stats_mult:
 			var v = it.stats_mult[k]
-			mult[k] = float(mult.get(k, 1.0)) * (v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 1.0))
+			var f: float = v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 1.0)
+			mult[k] = float(mult.get(k, 1.0)) * (1.0 + (f - 1.0) * item_stat_mult)
 	if mythic != null and legendary > 0:
 		for k in mythic.mythic_stats:
 			var v = mythic.mythic_stats[k]
-			var add: float = legendary * (v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 0.0))
+			var add: float = legendary * (v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 0.0)) * item_stat_mult
 			st[k] = float(st.get(k, 0.0)) + add
 			if item_res.has(k):
 				item_res[k] += add
@@ -1864,6 +1880,8 @@ static func recommended_build(d: Dictionary, shuffle := false) -> Array:
 func add_gold(amount: float, at = null) -> void:
 	if amount == 0.0 or puppet:
 		return
+	if amount > 0.0:
+		amount *= 1.0 + gold_gain
 	gold = gold + amount if gold < 0.0 and amount >= 0.0 else maxf(gold + amount, 0.0)
 	if amount >= 1.0 and at is Vector2:
 		world.fx("gold", {"peer": peer, "p": at, "a": amount})
@@ -2152,7 +2170,7 @@ func teleport(p: Vector2) -> void:
 		return
 	var ctx: Dictionary = casting.ctx
 	var t = ctx.get("target")
-	if casting.ab.targeting in ["unit", "ally"] and is_instance_valid(t) and t != self:
+	if casting.ab.targeting in UNIT_TARGETING and is_instance_valid(t) and t != self:
 		ctx.dir = global_position.direction_to(t.global_position)
 		windup_dir = ctx.dir
 		windup_marker = t.global_position - global_position

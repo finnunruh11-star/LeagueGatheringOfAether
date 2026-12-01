@@ -13,6 +13,8 @@ var _every := 30.0
 var _usec := 0
 var _frames := 0
 var _bad := {}
+var _casts := {}      # champion net id -> {slot: abilities cast} (from World.bot_casts)
+var _cast_seen := 0
 
 
 func _ready() -> void:
@@ -38,6 +40,14 @@ func _physics_process(_delta: float) -> void:
 		if not u.global_position.is_finite() and not _bad.has(u.net_id):
 			_bad[u.net_id] = true
 			print("[aitest] NON-FINITE position: %s (%s) vel=%s forced=%s" % [u.display_name, u.kind, str(u.velocity), str(u.forced)])
+	var newest := _cast_seen
+	for bc in world.bot_casts:
+		if int(bc.id) > _cast_seen and str(bc.item) == "" and is_instance_valid(bc.c):
+			newest = maxi(newest, int(bc.id))
+			var per: Dictionary = _casts.get(bc.c.net_id, {})
+			per[bc.slot] = int(per.get(bc.slot, 0)) + 1
+			_casts[bc.c.net_id] = per
+	_cast_seen = newest
 	_usec += Time.get_ticks_usec() - t0
 	if world.time - _t >= _every:
 		_t = world.time
@@ -52,9 +62,11 @@ func _report() -> void:
 	_frames = 0
 	for c in world.champions.values():
 		var b: BotBrain = c.brain
-		print("[aitest]   %-8s %-10s %-9s lvl=%2d k/d/a=%d/%d/%d cs=%3d gold=%5d hp=%4d/%4d mode=%s items=%s" % [c.player_name, c.char_id,
+		var per: Dictionary = _casts.get(c.net_id, {})
+		print("[aitest]   %-8s %-10s %-9s lvl=%2d k/d/a=%d/%d/%d cs=%3d gold=%5d hp=%4d/%4d mode=%s casts=q%d w%d e%d r%d items=%s" % [c.player_name, c.char_id,
 			c.bot_difficulty if c.is_bot else "player", c.level, c.kills, c.deaths, c.assists, c.cs, c.gold, c.hp, c.stats.max_hp,
-			b.mode if b != null else "-", str(c.items.filter(func(x): return x != null).map(func(x): return x.id))])
+			b.mode if b != null else "-", per.get("q", 0), per.get("w", 0), per.get("e", 0), per.get("r", 0),
+			str(c.items.filter(func(x): return x != null).map(func(x): return x.id))])
 
 
 ## The shooter fires `slot` at the bot each time it is ready, with a perfect lead. Counts hits.

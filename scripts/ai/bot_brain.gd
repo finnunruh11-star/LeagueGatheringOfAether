@@ -2152,7 +2152,7 @@ func _usable() -> Array:
 
 func _fire(c: Dictionary, aim: Vector2, tid: int) -> bool:
 	var pr: Dictionary = c.prof
-	if float(cfg.aim_error) > 0.0 and pr.targeting != "self" and pr.targeting != "unit" and pr.targeting != "ally":
+	if float(cfg.aim_error) > 0.0 and not pr.targeting in ["self", "unit", "ally", "champion"]:
 		aim += Vector2.from_angle(randf() * TAU) * randf() * float(cfg.aim_error)
 	if c.kind == "item":
 		return me.use_item(int(c.slot), aim, tid)
@@ -2264,7 +2264,7 @@ func _offense(c: Dictionary, t, intent: String) -> Dictionary:
 	var cc: float = float(pr.cc_value) if t.is_champion else 0.0
 	if cc > 0.0 and _cc_left(t) > 0.35:
 		cc *= 0.25
-	if t.has_status("spellshield") and c.kind == "ability":
+	if t.has_status("spellshield") and c.kind == "ability" and pr.targeting != "champion":
 		# Pop the spell shield with the cheapest thing we have, keep the real spells.
 		return {"score": 0.13 if dmg > 0.0 and cc <= 0.0 else 0.0, "aim": t.global_position, "tid": t.net_id}
 	var value := dmg / ehp + cc
@@ -2281,10 +2281,14 @@ func _offense(c: Dictionary, t, intent: String) -> Dictionary:
 		value = [0.03, 0.2, 0.9][tier] + (0.3 if float(me.recast_left.get(slot, 9.0)) < 0.7 and me.bond > 0.0 else 0.0)
 	if pr.targeting == "self":
 		return _self_offense(pr, t, d, value, intent, ct)
+	if pr.targeting == "champion":
+		return _champion_offense(pr, t, d, rng, value, intent)
 	if pr.targeting == "unit":
 		if d > rng:
 			return {}
 		return {"score": value, "aim": t.global_position, "tid": t.net_id}
+	if pr.shape == "wall":
+		return _wall_value(t, rng, intent)
 	if pr.shape == "summon":
 		if intent == "poke" or d > rng + 600.0:
 			return {}
@@ -2319,6 +2323,39 @@ func _offense(c: Dictionary, t, intent: String) -> Dictionary:
 		var cd := me.ability_cooldown(c.ab)
 		value += 0.06 * clampf((10.0 - cd) / 6.0, 0.0, 1.0)
 	return {"score": value * chance, "aim": shot.pos, "tid": t.net_id}
+
+
+## Abilities cast on any champion ("champion" targeting, e.g. Nad's R): cast on the ally fighting closest
+## to enemy champion `t` (or ourselves) once their part against enemies reaches `t`; every other enemy
+## champion it reaches adds to the value.
+func _champion_offense(pr: Dictionary, t: Unit, d: float, rng: float, value: float, intent: String) -> Dictionary:
+	if intent == "poke" or value <= 0.0 or not t.is_champion:
+		return {}
+	var reach: float = float(pr.radius) if pr.at_self and float(pr.radius) > 0.0 else rng
+	if d > reach:
+		return {}
+	var pick: Unit = me
+	var near := d
+	for a in friends:
+		var da: float = a.global_position.distance_to(t.global_position)
+		if a.targetable() and da < near and me.global_position.distance_to(a.global_position) <= rng:
+			near = da
+			pick = a
+	if near > 1200.0 and intent != "kill":
+		return {}   # nobody on our side is fighting it yet
+	var n := maxi(_foes_near(me.global_position, reach), 1)
+	return {"score": value * (1.0 + 0.5 * (n - 1)), "aim": pick.global_position, "tid": pick.net_id}
+
+
+## Walls (the "wall" effect, Nad's W): raised just behind an enemy champion we're fighting, so it can't run
+## that way and knockbacks slam it into the wall.
+func _wall_value(t: Unit, rng: float, intent: String) -> Dictionary:
+	if intent == "poke" or not t.is_champion:
+		return {}
+	var spot: Vector2 = t.global_position + me.global_position.direction_to(t.global_position) * (t.pathing_radius() + 60.0)
+	if me.global_position.distance_to(spot) > rng or world.map.is_wall(spot):
+		return {}
+	return {"score": 0.3 if intent == "kill" else 0.15, "aim": spot, "tid": 0}
 
 
 ## Self-cast abilities in a fight: area around us, steroids (attack speed, size, range), speed.

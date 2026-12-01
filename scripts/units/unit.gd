@@ -1177,6 +1177,7 @@ func _forced_process(delta: float) -> void:
 	# Dashes fly over terrain unless their effect sets "phase_terrain": false; knockbacks don't.
 	var phased: bool = f.dash and bool(f.e.get("phase_terrain", true))
 	var collided := false
+	var walled := false
 	if phased or f.get("phase", false):   # "phase": knockbacks with "over_walls"
 		global_position += velocity * minf(delta, float(f.time))
 	elif f.dash and bool(f.e.get("precise_distance", false)):
@@ -1184,6 +1185,11 @@ func _forced_process(delta: float) -> void:
 	else:
 		move_and_slide()
 		collided = get_slide_collision_count() > 0
+		if collided and f.has("on_wall"):
+			# Terrain and "wall" effects are plain physics bodies; structures (towers) are units.
+			for i in get_slide_collision_count():
+				if not (get_slide_collision(i).get_collider() is Unit):
+					walled = true
 	f.time -= delta
 	if f.dash and f.e.has("on_hit"):
 		var e: Dictionary = f.e
@@ -1202,6 +1208,8 @@ func _forced_process(delta: float) -> void:
 				break
 	if is_same(forced, f) and (f.time <= 0.0 or collided):
 		_end_forced()
+		if walled and not dead:
+			Effects.run(f.on_wall, Effects.sub(f.wall_ctx, {"target": self, "pos": global_position, "origin": global_position}))
 
 
 func _end_forced() -> void:
@@ -1223,7 +1231,7 @@ func _settle_on_open_ground() -> void:
 	if world == null or world.map == null:
 		return
 	var p := global_position
-	var blocked := world.map.is_wall(p)
+	var blocked := world.map.blocked_at(p, pathing_radius())
 	if not blocked:
 		for s in world.structures:
 			if s != self and not s.dead and p.distance_to(s.global_position) < s.radius * 0.9 + pathing_radius():

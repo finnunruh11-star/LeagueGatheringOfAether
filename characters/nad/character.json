@@ -1,0 +1,103 @@
+{
+  "name": "Nad",
+  "title": "The Greedy Chronomancer",
+  "description": "Support who controls fights with stuns, displacement and time manipulation. High mana, low damage. Her water jet slams enemies into walls - including the spectral walls she raises herself - she can stop time for an enemy from across the screen, and her ultimate speeds up one champion of her choice while shattering every enemy around her.",
+  "color": "#5ec8f2",
+  "rules": {
+    "gold_gain": 0.33,
+    "item_stats": 0.9
+  },
+  "stats": {
+    "max_hp": 560, "hp_regen": 1.1, "max_mana": 520, "mana_regen": 2.4,
+    "attack_damage": 44, "ability_power": 0, "attack_speed": 0.625, "attack_range": 525,
+    "armor": 22, "magic_resist": 30, "move_speed": 330
+  },
+  "per_level": {
+    "max_hp": 92, "hp_regen": 0.1, "max_mana": 50, "mana_regen": 0.16, "attack_damage": 2.2,
+    "bonus_attack_speed": 0.015, "armor": 4.2, "magic_resist": 1.3, "ability_power": 0
+  },
+  "attack": {"ranged": true, "projectile_speed": 1200, "projectile_color": "#9fe0ff", "projectile_size": 6},
+  "passive": {
+    "name": "Curse of Greed",
+    "short_description": "Nad gains 33% more gold, but her items give her 10% less stats.",
+    "description": "Nad gains 33% more gold from every source of income: passive gold, kills, assists, minions, monsters, turrets and objectives (selling items is not income).\nEvery item gives her only 90% of its stats, including mythic bonuses and stat multipliers such as Rabadon's Deathcap.",
+    "triggers": []
+  },
+  "abilities": {
+    "q": {
+      "name": "Water",
+      "short_description": "Nad blasts an enemy with a jet of water: {[20, 35, 50, 65, 80][rank - 1] + 0.2 * ap} magic damage and a push away from her. If it slams into a wall, it takes {[8, 9, 10, 11, 12][rank - 1]}% of its max health as physical damage, more the more armor it has.",
+      "description": "Nad fires a short beam of water at an enemy. It takes 20 / 35 / 50 / 65 / 80 (+20% AP) magic damage and is pushed 400 units away from her.\nIf it slams into terrain or a wall on the way (Spectral Wall too), it takes physical damage equal to 8 / 9 / 10 / 11 / 12% of its maximum health. This doesn't scale with Nad's stats, and armor makes it hit harder instead of softer: +50% damage for every 100 armor the target has.\nThe slam deals at most 200 / 250 / 300 / 350 / 400 to monsters.",
+      "cost": [50, 55, 60, 65, 70], "cooldown": [12, 11, 10, 9, 8],
+      "targeting": "unit", "range": 550, "cast_time": 0.25,
+      "effects": [
+        {"type": "vfx", "kind": "beam", "from": "caster", "to": "target", "width": 34, "color": "#4fb8ff"},
+        {"type": "vfx", "kind": "particles", "at": "target", "radius": 55, "style": "sparks", "color": "#bdeeff"},
+        {"type": "damage", "damage_type": "magic", "amount": "[20, 35, 50, 65, 80][rank - 1] + 0.2 * ap", "vfx": "splat", "color": "#4fb8ff"},
+        {"type": "knockback", "from": "self", "distance": 400, "duration": 0.35,
+         "on_wall": [
+           {"type": "damage", "damage_type": "physical", "vfx": "burst+debris", "color": "#cfefff",
+            "amount": "min([0.08, 0.09, 0.10, 0.11, 0.12][rank - 1] * t_max_hp * (1.0 + max(t_armor, 0.0) / 100.0) * (1.0 + max(t_armor, 0.0) / 200.0), [200.0, 250.0, 300.0, 350.0, 400.0][rank - 1]) if t_monster else [0.08, 0.09, 0.10, 0.11, 0.12][rank - 1] * t_max_hp * (1.0 + max(t_armor, 0.0) / 100.0) * (1.0 + max(t_armor, 0.0) / 200.0)"},
+           {"type": "vfx", "kind": "ring", "at": "target", "radius": 90, "color": "#4fb8ff"},
+           {"type": "text", "text": "SLAM!", "color": "#9fe0ff", "size": 22}
+         ]}
+      ]
+    },
+    "w": {
+      "name": "Spectral Wall",
+      "short_description": "Nad raises a {[400, 450, 500, 550, 600][rank - 1]}-unit spectral wall facing her for 4 seconds. Nobody can walk through it, but attacks and spells pass through. Enemies pushed into it by Water slam into it.",
+      "description": "Nad raises a spectral wall up to 800 units away, turned to face her. It is 400 / 450 / 500 / 550 / 600 units long and stands for 4 seconds.\nNo one can walk through it, allies included: units standing where it rises are moved out to the side they were on, and paths lead around it. Basic attacks, projectiles and abilities pass straight through, and it doesn't block vision.\nIt counts as a wall for Water and every other knockback: enemies pushed into it slam into it.",
+      "cost": [70, 75, 80, 85, 90], "cooldown": [22, 20, 18, 16, 14],
+      "targeting": "point", "range": 800,
+      "effects": [
+        {"type": "wall", "length": [400, 450, 500, 550, 600], "thickness": 60, "duration": 4, "color": "#a9e4ff"},
+        {"type": "vfx", "kind": "particles", "at": "pos", "radius": 120, "style": "sparks", "color": "#a9e4ff"}
+      ]
+    },
+    "e": {
+      "name": "Stop",
+      "short_description": "Nad stops time for one enemy from extremely far away, stunning it for 3 seconds.",
+      "description": "Nad freezes an enemy in time from up to 1600 / 1800 / 2000 / 2200 / 2400 units away (it must be visible), stunning it for 3 seconds. Tenacity shortens the stun.\nThe cooldown is 120 seconds at every rank; ranks add range. If Nad is interrupted during the short cast, Stop only goes on a 5 second cooldown.",
+      "cost": 100, "cooldown": 120, "interrupt_cooldown": 5,
+      "targeting": "unit", "range": [1600, 1800, 2000, 2200, 2400], "cast_time": 0.25,
+      "effects": [
+        {"type": "vfx", "kind": "line", "from": "caster", "to": "target", "width": 6, "color": "#ffe07a"},
+        {"type": "stun", "duration": 3},
+        {"type": "vfx", "kind": "ring", "at": "target", "radius": 120, "color": "#ffe07a"},
+        {"type": "vfx", "kind": "particles", "at": "target", "radius": 70, "style": "sparks", "color": "#fff3c2"},
+        {"type": "text", "text": "STOP", "color": "#ffe07a", "size": 26}
+      ]
+    },
+    "r": {
+      "name": "Shatter Mind Reality",
+      "short_description": "Nad picks any champion in a huge range. For 5 seconds it gains {round(100 * [0.3, 0.4, 0.5][rank - 1])}% move speed and {round(100 * [0.4, 0.6, 0.8][rank - 1])}% attack speed, and its cooldowns are halved. Every other enemy champion in range takes {[150, 250, 350][rank - 1] + 0.6 * ap} magic damage, is stunned for 0.5 seconds and slowed, and its cooldowns grow by 50%.",
+      "description": "Nad picks any champion within 2500 units (more than the screen): an ally, herself or even an enemy.\nThe chosen champion's running cooldowns are cut in half right away (when Nad picks herself, Shatter Mind Reality's own cooldown is not), and for 5 seconds the abilities it casts get 50% shorter cooldowns. It also gains 30 / 40 / 50% move speed and 40 / 60 / 80% attack speed for 5 seconds.\nEvery enemy champion within 2500 units of Nad, except the chosen one, takes 150 / 250 / 350 (+60% AP) magic damage and is stunned for 0.5 seconds. Its running cooldowns grow by 50% right away, and for 5 seconds the abilities it casts get 50% longer cooldowns; it is also slowed by 30% and loses 30 / 35 / 40% attack speed.\nIf Nad is interrupted during the short cast, Shatter Mind Reality only goes on a 10 second cooldown.",
+      "cost": 150, "cooldown": [300, 270, 240], "interrupt_cooldown": 10,
+      "targeting": "champion", "range": 2500, "cast_time": 0.3,
+      "effects": [
+        {"type": "vfx", "kind": "ring", "at": "self", "radius": 2500, "color": "#c38cff"},
+        {"type": "vfx", "kind": "blast", "at": "self", "radius": 260, "vfx": "burst", "color": "#c38cff"},
+        {"type": "vfx", "kind": "line", "if": "t_self == 0", "from": "caster", "to": "target", "width": 8, "color": "#ffe07a"},
+        {"type": "buff", "id": "nad_r_haste", "duration": 5,
+         "multiply": {"cooldown_mult": 0.5},
+         "add": {"move_speed_bonus": [0.3, 0.4, 0.5], "bonus_attack_speed": [0.4, 0.6, 0.8]}},
+        {"type": "cooldown", "target": "target", "if": "t_self == 0", "slot": "all", "amount": 0.5, "percent": true},
+        {"type": "cooldown", "target": "target", "if": "t_self", "slot": "basic", "amount": 0.5, "percent": true},
+        {"type": "vfx", "kind": "ring", "at": "target", "radius": 110, "color": "#ffe07a"},
+        {"type": "text", "text": "Time accelerates!", "color": "#ffe07a", "size": 22},
+        {"type": "area", "at": "self", "radius": 2500, "affects": "enemies", "filter": "champions", "exclude_target": true, "show": false,
+         "effects": [
+           {"type": "damage", "damage_type": "magic", "amount": "[150, 250, 350][rank - 1] + 0.6 * ap", "vfx": "star", "color": "#c38cff"},
+           {"type": "stun", "duration": 0.5},
+           {"type": "slow", "amount": 0.3, "duration": 5},
+           {"type": "buff", "id": "nad_r_shattered", "duration": 5,
+            "multiply": {"cooldown_mult": 1.5},
+            "add": {"bonus_attack_speed": [-0.3, -0.35, -0.4]}},
+           {"type": "cooldown", "target": "target", "slot": "all", "amount": -0.5, "percent": true},
+           {"type": "vfx", "kind": "particles", "at": "target", "radius": 80, "style": "debris+sparks", "color": "#c38cff"},
+           {"type": "text", "text": "Shattered!", "color": "#d9b8ff", "size": 20}
+         ]}
+      ]
+    }
+  }
+}
