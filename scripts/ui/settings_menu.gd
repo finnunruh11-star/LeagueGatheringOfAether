@@ -11,6 +11,7 @@ var _key_labels := {}       # action -> Label
 var _keys_grid: GridContainer
 var _note: Label
 var _speed_label: Label
+var _mode_hint: Label
 var _controls := {}         # pref -> Control (refreshed after presets)
 
 
@@ -58,7 +59,13 @@ func _ready() -> void:
 	palette_hint.modulate = Color(1, 1, 1, 0.6)
 
 	_section(body, "Gameplay")
-	_option(body, "Movement", "move_mode", [["click", "Right-click to move (classic)"], ["wasd", "WASD keys (left click attacks)"]], _on_move_mode)
+	_option(body, "Controls", "move_mode", [
+		["click", "Classic MOBA: right-click to move"],
+		["wasd", "WASD: walk with the keys, left-click an enemy to attack"],
+		["action", "Action (Genshin-style): WASD with auto-targeting"]], _on_move_mode)
+	_mode_hint = UiKit.label(body, "")
+	_mode_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mode_hint.modulate = Color(1, 1, 1, 0.6)
 	_option(body, "Ability casting", "cast_mode", [["quick", "Quick cast on press"], ["indicator", "Quick cast with indicator on release"], ["normal", "Normal cast: aim, then left-click"]])
 	_option(body, "Attack-move attacks", "amove_target", [["cursor", "the enemy closest to the cursor"], ["champion", "the enemy closest to you"]])
 	_check(body, "The attack-move key waits for a left click (otherwise it attacks at the cursor right away)", "amove_click")
@@ -168,13 +175,34 @@ func _on_move_mode(mode: String) -> void:
 		Controls.bind(k, d[k])
 	Game.save_settings()
 	_refresh_keys()
-	if mode == "wasd":
-		_note.text = "WASD layout: move with %s%s%s%s, left-click an enemy to attack, abilities on %s %s %s %s, summoner spells on %s / %s. Change any key below." % [
-			Controls.label("move_up"), Controls.label("move_left"), Controls.label("move_down"), Controls.label("move_right"),
-			Controls.label("ability_q"), Controls.label("ability_w"), Controls.label("ability_e"), Controls.label("ability_r"),
+	var move := "%s%s%s%s" % [Controls.label("move_up"), Controls.label("move_left"), Controls.label("move_down"), Controls.label("move_right")]
+	if mode == "action":
+		_note.text = "Action layout: move with %s, left mouse attacks, skills on %s %s %s, ultimate on %s, summoner spells on %s / %s, hold right mouse to aim yourself. Change any key below." % [
+			move, Controls.label("ability_q"), Controls.label("ability_w"), Controls.label("ability_e"), Controls.label("ability_r"),
+			Controls.label("summoner_1"), Controls.label("summoner_2")]
+	elif mode == "wasd":
+		_note.text = "WASD layout: move with %s, left-click an enemy to attack, abilities on %s %s %s %s, summoner spells on %s / %s. Change any key below." % [
+			move, Controls.label("ability_q"), Controls.label("ability_w"), Controls.label("ability_e"), Controls.label("ability_r"),
 			Controls.label("summoner_1"), Controls.label("summoner_2")]
 	else:
 		_note.text = "Classic layout: right-click to move, abilities on Q W E R, summoner spells on D / F."
+
+
+## Explains the chosen control scheme and greys out options it doesn't use.
+func _refresh_mode() -> void:
+	var action: bool = Game.prefs.move_mode == "action"
+	_mode_hint.text = "Left mouse attacks the enemy under the white marker - hold it to keep fighting, also while walking. " \
+		+ "Skills go to that enemy (leading it), heals and shields to the most wounded ally, dashes and Flash where you walk. " \
+		+ "Hold right mouse to aim at the cursor yourself (then Ability casting below applies). The camera follows you." if action else ""
+	_mode_hint.visible = action
+	var unused := {"amove_target": "Not used by the Action controls (left mouse picks targets for you).",
+		"amove_click": "Not used by the Action controls (left mouse picks targets for you).",
+		"camera_locked": "The Action controls always start with the camera on your champion."}
+	for pref in unused:
+		var ctl = _controls.get(pref)
+		if ctl is BaseButton:
+			ctl.disabled = action
+			ctl.tooltip_text = unused[pref] if action else ""
 
 
 func _on_autobuy(on: bool) -> void:
@@ -190,7 +218,7 @@ func _reset_keys() -> void:
 	Game.save_settings()
 	_capture = ""
 	_refresh_keys()
-	_note.text = "Keys reset to the %s layout." % ("WASD" if Game.prefs.move_mode == "wasd" else "classic")
+	_note.text = "Keys reset to the %s layout." % Controls.MODE_NAMES.get(str(Game.prefs.move_mode), "classic")
 
 
 func _start_capture(action: String) -> void:
@@ -207,7 +235,8 @@ func _action_name(action: String) -> String:
 
 
 func _refresh_keys() -> void:
-	var wasd: bool = Game.prefs.move_mode == "wasd"
+	var wasd := Controls.walks_with_keys(str(Game.prefs.move_mode))
+	_refresh_mode()
 	var champs: OptionButton = _controls.get("target_champs_mode")
 	if champs != null:
 		champs.set_item_text(0, "While holding its key (%s)" % Controls.label("target_champions"))
@@ -219,7 +248,7 @@ func _refresh_keys() -> void:
 		var off: bool = id in Controls.MOVE_ACTIONS and not wasd
 		_key_labels[id].modulate = Color(1, 1, 1, 0.45 if off else 1.0)
 		b.modulate = Color(1, 1, 1, 0.45 if off else 1.0)
-		b.tooltip_text = "Only used in WASD mode." if off else ""
+		b.tooltip_text = "Only used in WASD and Action mode." if off else ""
 
 
 ## Binds `code` to the action being captured. Another action using the same key loses it (in classic
@@ -229,7 +258,7 @@ func _assign(code: String) -> void:
 	_capture = ""
 	var cleared := PackedStringArray()
 	if code != "":
-		var wasd: bool = Game.prefs.move_mode == "wasd"
+		var wasd := Controls.walks_with_keys(str(Game.prefs.move_mode))
 		for a in Controls.ACTIONS:
 			var other: String = a[0]
 			if other == action or not Controls.codes_of(other).has(code):

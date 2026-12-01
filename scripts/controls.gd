@@ -6,39 +6,44 @@ extends RefCounted
 ## "mouse:<button>", several joined with "|" ("" = unbound). Left/right click, the mouse wheel, Esc, Ctrl (level up), Alt (empower), the arrow
 ## keys (camera), F1-F4 (practice cheats) and F11 (fullscreen) are fixed.
 
-## [action, label, classic default, WASD default]
+## [action, label, classic default, WASD default, Action (Genshin-style) default]
+## The Action layout follows Genshin Impact on PC: E is the main skill, Q the ultimate ("burst"),
+## Shift the dodge (usually Flash); R and F hold the other two abilities.
 const ACTIONS := [
-	["ability_q", "Ability Q", "Q", "Q"],
-	["ability_w", "Ability W", "W", "E"],
-	["ability_e", "Ability E", "E", "R"],
-	["ability_r", "Ability R (ultimate)", "R", "F"],
-	["summoner_1", "Summoner spell 1", "D", "Space"],
-	["summoner_2", "Summoner spell 2", "F", "Shift"],
-	["item_1", "Item 1", "1", "1"],
-	["item_2", "Item 2", "2", "2"],
-	["item_3", "Item 3", "3", "3"],
-	["item_4", "Item 4", "5", "5"],
-	["item_5", "Item 5", "6", "6"],
-	["item_6", "Item 6", "7", "7"],
-	["trinket", "Trinket (Stealth Ward)", "4", "4"],
-	["attack_move", "Attack move", "A", "X"],
-	["attack_move_click", "Attack move click (instant)", "", ""],
-	["target_champions", "Target champions only", "QuoteLeft|AsciiCircum", "QuoteLeft|AsciiCircum"],
-	["stop", "Stop", "S", ""],
-	["recall", "Recall", "B", "B"],
-	["shop", "Shop", "P", "P"],
-	["camera_lock", "Lock / unlock camera", "Y|Z", "Y|Z"],
-	["camera_center", "Center camera (hold)", "Space", ""],
-	["scoreboard", "Scoreboard (hold)", "Tab", "Tab"],
-	["ping", "Team ping wheel", "G", "G"],
-	["ping_retreat", "Retreat ping", "V", "V"],
-	["ping_vision", "Vision ping wheel", "H", "H"],
-	["move_up", "Move up (WASD mode)", "W", "W"],
-	["move_left", "Move left (WASD mode)", "A", "A"],
-	["move_down", "Move down (WASD mode)", "S", "S"],
-	["move_right", "Move right (WASD mode)", "D", "D"],
+	["ability_q", "Ability Q", "Q", "Q", "E"],
+	["ability_w", "Ability W", "W", "E", "R"],
+	["ability_e", "Ability E", "E", "R", "F"],
+	["ability_r", "Ability R (ultimate)", "R", "F", "Q"],
+	["summoner_1", "Summoner spell 1", "D", "Space", "Shift"],
+	["summoner_2", "Summoner spell 2", "F", "Shift", "Space"],
+	["item_1", "Item 1", "1", "1", "1"],
+	["item_2", "Item 2", "2", "2", "2"],
+	["item_3", "Item 3", "3", "3", "3"],
+	["item_4", "Item 4", "5", "5", "5"],
+	["item_5", "Item 5", "6", "6", "6"],
+	["item_6", "Item 6", "7", "7", "7"],
+	["trinket", "Trinket (Stealth Ward)", "4", "4", "4"],
+	["attack_move", "Attack move", "A", "X", ""],
+	["attack_move_click", "Attack move click (instant)", "", "", ""],
+	["target_champions", "Target champions only", "QuoteLeft|AsciiCircum", "QuoteLeft|AsciiCircum", "QuoteLeft|AsciiCircum"],
+	["stop", "Stop", "S", "", ""],
+	["recall", "Recall", "B", "B", "B"],
+	["shop", "Shop", "P", "P", "P"],
+	["camera_lock", "Lock / unlock camera", "Y|Z", "Y|Z", ""],
+	["camera_center", "Center camera (hold)", "Space", "", ""],
+	["scoreboard", "Scoreboard (hold)", "Tab", "Tab", "Tab"],
+	["ping", "Team ping wheel", "G", "G", "G"],
+	["ping_retreat", "Retreat ping", "V", "V", "V"],
+	["ping_vision", "Vision ping wheel", "H", "H", "H"],
+	["move_up", "Move up (WASD / Action)", "W", "W", "W"],
+	["move_left", "Move left (WASD / Action)", "A", "A", "A"],
+	["move_down", "Move down (WASD / Action)", "S", "S", "S"],
+	["move_right", "Move right (WASD / Action)", "D", "D", "D"],
 ]
 const MOVE_ACTIONS := ["move_up", "move_left", "move_down", "move_right"]
+## Control schemes (Game.prefs.move_mode) and their names in Settings.
+const MODES := ["click", "wasd", "action"]
+const MODE_NAMES := {"click": "classic", "wasd": "WASD", "action": "Action"}
 ## Mouse buttons that can be bound (left/right click and the wheel are taken).
 const MOUSE_OK := [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_XBUTTON1, MOUSE_BUTTON_XBUTTON2]
 ## Second-choice keys for actions added after a player saved their keys, used when the default is
@@ -48,7 +53,12 @@ const FALLBACK_KEYS := {"trinket": "T"}
 const KEY_NAMES := {KEY_QUOTELEFT: "`", KEY_ASCIICIRCUM: "^"}
 
 
-## Creates the actions with the defaults of `mode` ("click" or "wasd"), then applies `saved` bindings.
+## True for the schemes that walk with the movement keys ("wasd" and "action").
+static func walks_with_keys(mode: String) -> bool:
+	return mode == "wasd" or mode == "action"
+
+
+## Creates the actions with the defaults of `mode` (see MODES), then applies `saved` bindings.
 ## Actions missing from `saved` (added in a newer version) don't steal a key the player already uses.
 static func setup(saved: Dictionary, mode: String) -> void:
 	for a in ACTIONS:
@@ -75,11 +85,13 @@ static func setup(saved: Dictionary, mode: String) -> void:
 			bind(k, "|".join(free))
 
 
-## action -> code for a layout ("click" = right-click to move, "wasd" = WASD movement).
+## action -> code for a layout ("click" = right-click to move, "wasd" = WASD movement, "action" =
+## WASD movement with Genshin-style auto-targeting).
 static func defaults(mode: String) -> Dictionary:
+	var col: int = {"wasd": 3, "action": 4}.get(mode, 2)
 	var out := {}
 	for a in ACTIONS:
-		out[a[0]] = to_code(a[3] if mode == "wasd" else a[2])
+		out[a[0]] = to_code(a[col])
 	return out
 
 
@@ -188,7 +200,7 @@ static func code_from_event(ev: InputEvent) -> String:
 
 
 ## The first action this key/mouse event belongs to ("" if none). In click mode the WASD movement
-## actions are ignored (their keys belong to abilities there), in WASD mode they come first.
+## actions are ignored (their keys belong to abilities there), in WASD and Action mode they count.
 static func action_of(ev: InputEvent, mode: String) -> String:
 	if not (ev is InputEventKey or ev is InputEventMouseButton):
 		return ""
@@ -197,7 +209,7 @@ static func action_of(ev: InputEvent, mode: String) -> String:
 			continue
 		if InputMap.has_action(a[0]) and ev.is_action(a[0]):
 			return a[0]
-	if mode == "wasd":
+	if walks_with_keys(mode):
 		for m in MOVE_ACTIONS:
 			if InputMap.has_action(m) and ev.is_action(m):
 				return m
@@ -210,12 +222,17 @@ static func help_text(mode: String) -> String:
 	if abil.length() != 4:
 		abil = "%s %s %s %s" % [label("ability_q"), label("ability_w"), label("ability_e"), label("ability_r")]
 	var parts := PackedStringArray()
-	if mode == "wasd":
-		parts.append("%s%s%s%s move   LMB attack   RMB move/attack" % [label("move_up"), label("move_left"), label("move_down"), label("move_right")])
+	var keys_move := "%s%s%s%s move" % [label("move_up"), label("move_left"), label("move_down"), label("move_right")]
+	if mode == "action":
+		parts.append("%s   LMB attack (hold: keep fighting)   hold RMB aim yourself" % keys_move)
+		parts.append("%s skills" % abil)
 	else:
-		parts.append("RMB move/attack")
-	var cast_hint: String = {"quick": "cast", "indicator": "aim/release", "normal": "aim/click"}.get(Game.prefs.cast_mode, "cast")
-	parts.append("%s %s" % [abil, cast_hint])
+		if mode == "wasd":
+			parts.append("%s   LMB attack   RMB move/attack" % keys_move)
+		else:
+			parts.append("RMB move/attack")
+		var cast_hint: String = {"quick": "cast", "indicator": "aim/release", "normal": "aim/click"}.get(Game.prefs.cast_mode, "cast")
+		parts.append("%s %s" % [abil, cast_hint])
 	parts.append("Ctrl+%s level up" % abil.replace(" ", ""))
 	parts.append("%s/%s summoners" % [label("summoner_1"), label("summoner_2")])
 	var item_keys := PackedStringArray()
@@ -230,7 +247,8 @@ static func help_text(mode: String) -> String:
 		parts.append("%s stop" % label("stop"))
 	parts.append("%s recall" % label("recall"))
 	parts.append("%s shop" % label("shop"))
-	parts.append("%s camera" % label("camera_lock"))
+	if code_of("camera_lock") != "":
+		parts.append("%s camera" % label("camera_lock"))
 	parts.append("%s scores" % label("scoreboard"))
 	if code_of("ping") != "":
 		parts.append("%s pings" % label("ping"))

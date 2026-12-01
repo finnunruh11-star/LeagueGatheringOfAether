@@ -55,7 +55,7 @@ var cmdline := {}
 var debug_log := false  # --itemtest prints every damage/heal/proc
 ## Player preferences, saved in user://settings.cfg (see the Settings menu). Key bindings live in Controls.
 var prefs := {
-	"move_mode": "click",       # "click" (right-click to move) or "wasd"
+	"move_mode": "click",       # control scheme: "click" (right-click to move), "wasd", or "action" (WASD + Genshin-style auto-targeting)
 	"amove_target": "cursor",   # attack-move attacks the enemy closest to the "cursor" or to your "champion"
 	"amove_click": true,        # false preserves the old instant attack-move behavior
 	"cast_mode": "quick",       # quick, indicator (on release), or normal (click to confirm)
@@ -82,6 +82,10 @@ func _ready() -> void:
 	load_settings()
 	if cmdline.has("wasd"):
 		prefs.move_mode = "wasd"
+	if cmdline.has("action"):
+		prefs.move_mode = "action"
+	if not prefs.move_mode in Controls.MODES:
+		prefs.move_mode = "click"
 	if cmdline.has("autobuy"):
 		prefs.autobuy = str(cmdline.autobuy) != "0"
 	if cmdline.has("spells"):
