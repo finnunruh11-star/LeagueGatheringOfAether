@@ -500,6 +500,18 @@ any character can reuse them):
   shows it through fog of war. The art in `fx/` (`wolf_howl.webp`, `wolf_run.webp`, `death.png`) and the
   sounds in `sounds/` are rendered or synthesized by `tools/shadow_sprites/` (wolf_blender.py, pack.py).
 
+Null's visuals (NullKit, `scripts/combat/null_kit.gd`; drawn by `scripts/vfx/null_fx.gd`):
+- `"rules": {"visuals": {"select": "null_e", "select_hits": "null_e_hits", "buff": "null_w"}}`: the host tells
+  every client which enemy carries the `select` mark (with `select_hits` stacks) and whether the `buff` is up. The
+  overlay draws a marching-ants selection box with "SELECT n/4" on that enemy, cyan brackets around him during the
+  buff, random glitch bursts of his own sprite (sliced, red/cyan split, pixel blocks, scanlines, error words) and
+  floating binary digits. Enemy champions he kills dissolve with a "404" error window.
+- The `null_vfx` effect: `{"type": "null_vfx", "fx": "q_burst", "at": "pos", "r": 175}`. `fx` is `q_charge` (a
+  "LOADING" bar, `dur`), `q_burst` (`r`), `w_blink` (from the cast origin to where he is now), `e_select`, `e_pop`,
+  `r_trail` (a datamosh trail of his sprite, `dur`), `r_kick` (`r`, `ang`) or `deleted`. Sounds come from
+  `sounds/` in his folder; `fx/tab.png` is Q's projectile `sprite`. The sprites are rendered by
+  `tools/null_sprites/` (null_blender.py, pack.py).
+
 # Items
 
 Every `.json` file in `items/` (subfolders allowed) is an item; the file name is its id. The host
