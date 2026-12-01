@@ -211,15 +211,17 @@ def build_shadow():
     head = J["head"] = empty("head", (0, 0, 0.07), neck)
     head.scale = (1.08, 1.08, 1.08)
     part("sphere", "face", (0.18, 0.2, 0.23), (0, -0.005, 0.11), head, skin)
-    part("sphere", "skull", (0.2, 0.21, 0.2), (0, 0.02, 0.15), head, hair)
+    part("sphere", "skull", (0.2, 0.19, 0.18), (0, 0.055, 0.175), head, hair)
     # Half mask over mouth and nose, with a red stitched seam.
     part("sphere", "mask", (0.195, 0.19, 0.12), (0, -0.03, 0.05), head, coat_dk)
     part("cube", "mask_seam", (0.012, 0.02, 0.1), (0, -0.124, 0.05), head, redtrim)
     for k in range(3):
         part("cube", "mask_stitch%d" % k, (0.04, 0.012, 0.008), (0, -0.126, 0.02 + 0.025 * k), head, redtrim)
-    # One glowing red eye; the bangs hide the other.
-    FX["eye"] = part("sphere", "eye_R", (0.045, 0.02, 0.022), (-0.052, -0.098, 0.125), head, eye, verts=12)
-    part("cube", "brow_R", (0.06, 0.02, 0.012), (-0.052, -0.1, 0.155), head, coat_dk, rot=(0, -18, 0))
+    # One glowing red eye, wide open and burning; the bangs hide the other.
+    FX["eye"] = part("sphere", "eye_R", (0.06, 0.026, 0.03), (-0.05, -0.1, 0.128), head, eye, verts=12)
+    FX["eye_glow"] = part("sphere", "eye_glow", (0.13, 0.05, 0.08), (-0.05, -0.105, 0.128), head,
+                          mat("k_eye_glow", (0.7, 0.0, 0.03), 0, 0.5, emit=(1.0, 0.0, 0.04), strength=7.0, alpha=0.6), verts=12)
+    part("cube", "brow_R", (0.07, 0.02, 0.014), (-0.05, -0.104, 0.162), head, coat_dk, rot=(0, -22, 0))
     FX["tear"] = part("sphere", "tear", (0.02, 0.02, 0.03), (-0.06, -0.1, 0.1), head, blood, verts=10)
     # Spiky white hair: spikes all over the back and top, a big swept fringe over his left eye with a red streak.
     rr = random.Random(5)
@@ -236,11 +238,11 @@ def build_shadow():
                  verts=8)
         o.rotation_mode = "QUATERNION"
         o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d)
-    for k, (x, z, ln, rz, ry) in enumerate(((0.05, 0.22, 0.3, 22, 62), (0.1, 0.19, 0.26, 35, 70), (0.0, 0.25, 0.22, 8, 58),
-                                            (0.13, 0.14, 0.22, 48, 80))):
-        e = empty("bang%d" % k, (x, -0.13, z), head, rot=(0, ry, rz))
-        part("cone", "bang%d_m" % k, (0.1, 0.06, ln), (0, 0, -ln * 0.45), e, streak if k == 1 else hair, r2=0.0, verts=8)
-    part("cube", "bang_cover", (0.09, 0.03, 0.08), (0.06, -0.135, 0.13), head, hair, rot=(0, 10, 0), subd=1)
+    # The fringe sweeps down over his left eye only (screen right when he faces the camera), red streak included.
+    for k, (x, z, ln, tilt) in enumerate(((0.03, 0.24, 0.2, 8), (0.065, 0.24, 0.22, 16), (0.1, 0.22, 0.2, 26), (0.13, 0.19, 0.16, 38))):
+        e = empty("bang%d" % k, (x, -0.11, z), head, rot=(-14, -tilt, 0))
+        part("cone", "bang%d_m" % k, (0.075, 0.05, ln), (0, 0, -ln * 0.45), e, streak if k == 1 else hair, r2=0.0, verts=8)
+    part("cube", "bang_cover", (0.075, 0.03, 0.07), (0.07, -0.122, 0.135), head, hair, rot=(0, 12, 0), subd=1)
 
     for side, sx in (("L", 1.0), ("R", -1.0)):
         sh = J["shoulder_" + side] = empty("shoulder_" + side, (0.2 * sx, 0, 0.17), chest)
@@ -256,6 +258,8 @@ def build_shadow():
         part("torus", "cuff_" + side, (0.13, 0.13, 0.05), (0, 0, -0.21), el, lining, r2=0.16)
         wr = J["wrist_" + side] = empty("wrist_" + side, (0, 0, -0.24), el)
         part("sphere", "hand_" + side, (0.08, 0.075, 0.095), (0, 0, -0.03), wr, leather)
+        FX["hglow_" + side] = part("sphere", "hand_glow_" + side, (0.09, 0.09, 0.09), (0, -0.02, -0.05), wr,
+                                   mat("k_hand_glow", (1, 0.04, 0.07), 0, 0.4, emit=(1.0, 0.03, 0.06), strength=9.0), verts=12)
         th = J["thigh_" + side] = empty("thigh_" + side, (0.095 * sx, 0, -0.04), hips)
         part("cyl", "thighm_" + side, (0.13, 0.13, 0.44), (0, 0, -0.21), th, shirt)
         for k in range(2):
@@ -423,7 +427,10 @@ def apply_k(p, yaw_):
         s = 1.0 - 0.3 * p["tear"]
         FX["tear"].scale = (0.02 * s, 0.02 * s, 0.03 + 0.02 * p["tear"])
     g = p["glow"]
-    FX["eye"].scale = (0.045 * (1.0 + 0.5 * g), 0.02, 0.022 * (1.0 + 0.3 * g))
+    FX["eye"].scale = (0.06 * (1.0 + 0.4 * g), 0.026, 0.03 * (1.0 + 0.3 * g))
+    FX["eye_glow"].scale = (0.13 * (1.0 + 0.6 * g), 0.05, 0.08 * (1.0 + 0.6 * g))
+    for side in ("L", "R"):
+        FX["hglow_" + side].scale = (0.09 * (1.0 + 0.4 * g),) * 3
     h = p["heart"]
     for c in FX["heart"].children:
         c.hide_render = h <= 0.02 or h >= 0.98
@@ -705,6 +712,9 @@ def kmain():
     crimson_rim(s)
     build_shadow()
     if WHAT.startswith("preview"):
+        if WHAT == "preview_face":
+            s.camera.data.ortho_scale = 0.9
+            s.camera.location = (s.camera.location[0], s.camera.location[1], s.camera.location[2] + 1.85)
         if WHAT == "preview_zoom":
             s.camera.data.ortho_scale = 2.4
             s.camera.location = (s.camera.location[0], s.camera.location[1] + 0.45, s.camera.location[2] + 0.55)

@@ -12,9 +12,9 @@
     "filter": "linear",
     "blend": 0.12,
     "animations": {
-      "idle": {"sheet": "sprites/idle.webp", "frame_width": 316, "frame_height": 320, "frames": 16, "fps": 10},
+      "idle": {"sheet": "sprites/idle.webp", "frame_width": 318, "frame_height": 320, "frames": 16, "fps": 10},
       "fidget": {"sheet": "sprites/fidget.webp", "frame_width": 318, "frame_height": 320, "frames": 18, "fps": 10},
-      "walk": {"sheet": "sprites/walk.webp", "frame_width": 316, "frame_height": 320, "frames": 16, "fps": 14, "speed": 200},
+      "walk": {"sheet": "sprites/walk.webp", "frame_width": 318, "frame_height": 320, "frames": 16, "fps": 14, "speed": 200},
       "run": {"sheet": "sprites/run.webp", "frame_width": 318, "frame_height": 320, "frames": 14, "fps": 20, "speed": 380},
       "attack": [{"sheet": "sprites/attack.webp", "frame_width": 318, "frame_height": 320, "frames": 14, "fps": 22, "hit": 7}, {"sheet": "sprites/attack2.webp", "frame_width": 318, "frame_height": 320, "frames": 14, "fps": 22, "hit": 7}],
       "attack_finisher": {"sheet": "sprites/attack_finisher.webp", "frame_width": 320, "frame_height": 320, "frames": 16, "fps": 22, "hit": 8},
