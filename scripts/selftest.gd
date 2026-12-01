@@ -54,6 +54,9 @@ func _ready() -> void:
 	if Game.cmdline.get("selftest") == "classic_items":
 		await _test_classic_items()
 		return
+	if Game.cmdline.get("selftest") == "attack_items":
+		_test_attack_items()
+		return
 	if Game.cmdline.get("selftest") == "colorblind":
 		await _test_colorblind()
 		return
@@ -888,6 +891,87 @@ func _mayhem_check(condition: bool, text: String) -> bool:
 
 func _mayhem_result(ok: bool, prefix: String) -> void:
 	print(prefix, " passed" if ok else " failed")
+	get_tree().quit(0 if ok else 1)
+
+
+## --auto=practice --map=arena --char=null --selftest=attack_items --autobuy=0 --fog=0
+func _test_attack_items() -> void:
+	var c := world.local_champion
+	if not _check(c.char_id == "null", "attack_items requires --char=null"):
+		get_tree().quit(1)
+		return
+	for u in world.units.duplicate():
+		if u is Dummy:
+			world.despawn(u)
+	c.rune_state = null
+	c.items.fill(null)
+	c._items_changed()
+	c.max_ranks()
+	c.base_stats.crit_chance = 1.0
+	c.base_stats.crit_damage = 2.0
+	c.recompute_stats()
+	c.teleport(Vector2(900, 750))
+	var target: Dummy = world.spawn("dummy", {"pos": c.global_position + Vector2(200, 0), "hp": 100000.0})
+	c.perform_attack(target, 0.0)
+	for shot in world.entities.values().filter(func(e): return e is Projectile):
+		shot._physics_process(1.0)
+	var ok := _check(is_equal_approx(target.total_taken, c.stats.attack_damage * 2.0),
+		"Null's guaranteed basic crit deals twice normal damage")
+	var numbers := world.fx_layer.get_children().filter(func(e): return e is Fx and e.kind == "num")
+	ok = _check(not numbers.is_empty() and numbers[-1].d.text.ends_with("!") and numbers[-1].d.big,
+		"basic crit damage has an emphasized critical number") and ok
+
+	c.mana = c.stats.max_mana
+	ok = _check(c.cast("w", c.global_position, 0), "Null can cast W for crit tests") and ok
+	c.recompute_stats()
+	var before := target.total_taken
+	c.trigger("attack", target, null, {"crit_hit": true, "onhit": true})
+	var w_damage: float = 80.0 + 0.2 * c.stats.ability_power
+	ok = _check(is_equal_approx(target.total_taken - before, w_damage * 2.0),
+		"Null W inherits the attack crit multiplier exactly once") and ok
+	numbers = world.fx_layer.get_children().filter(func(e): return e is Fx and e.kind == "num")
+	ok = _check(not numbers.is_empty() and numbers[-1].d.text.ends_with("!"),
+		"Null W critical on-hit damage is marked as a crit") and ok
+	before = target.total_taken
+	c.trigger("attack", target, null, {"crit_hit": false, "onhit": true})
+	numbers = world.fx_layer.get_children().filter(func(e): return e is Fx and e.kind == "num")
+	ok = _check(is_equal_approx(target.total_taken - before, w_damage) and not numbers[-1].d.text.ends_with("!"),
+		"Null W normal on-hit damage is not multiplied or marked critical") and ok
+	var mon: Monster = world.spawn("monster", {"kind": "red_brambleback", "pos": c.global_position + Vector2(0, 300),
+		"home": c.global_position + Vector2(0, 300), "camp": -1, "level": 11})
+	mon.base_stats.magic_resist = 0.0
+	mon.recompute_stats()
+	mon.hp = mon.stats.max_hp
+	before = mon.hp
+	c.trigger("attack", mon, null, {"crit_hit": true, "onhit": true})
+	ok = _check(is_equal_approx(before - mon.hp, 120.0), "Null W crits still respect the 120 monster cap") and ok
+	world.despawn(mon)
+
+	c.statuses.clear()
+	c.items[0] = c.new_instance("runaans_hurricane")
+	c._items_changed()
+	c.recompute_stats()
+	var others: Array[Dummy] = []
+	for offset in [Vector2(200, 100), Vector2(200, -100), Vector2(300, 0)]:
+		others.append(world.spawn("dummy", {"pos": c.global_position + offset, "hp": 100000.0}))
+	c.trigger("attack", target, null, {"crit_hit": true, "onhit": true})
+	ok = _check(world.entities.values().all(func(e): return not e is Projectile),
+		"replaying on-hit effects does not launch Runaan bolts") and ok
+	before = target.total_taken
+	c.perform_attack(target, 0.0)
+	var shots := world.entities.values().filter(func(e): return e is Projectile)
+	ok = _check(shots.size() == 3, "one ranged attack launches the main shot and exactly two Runaan bolts") and ok
+	for shot in shots:
+		shot._physics_process(1.0)
+	ok = _check(world.entities.values().all(func(e): return not e is Projectile),
+		"Runaan bolt on-hit events never create more bolts") and ok
+	ok = _check(is_equal_approx(target.total_taken - before, c.stats.attack_damage * 2.0 + 30.0),
+		"the primary target receives its attack and Peck exactly once") and ok
+	var bolt_damage: float = 0.4 * c.stats.attack_damage * 2.0 + 30.0
+	ok = _check(others.filter(func(u): return is_equal_approx(u.total_taken, bolt_damage)).size() == 2
+		and others.filter(func(u): return u.total_taken == 0.0).size() == 1,
+		"only two secondary targets receive a critical bolt and Peck once each") and ok
+	print("[attack_items] ", "passed" if ok else "failed")
 	get_tree().quit(0 if ok else 1)
 
 

@@ -32,5 +32,9 @@ Not covered by a scripted run (checked by hand in the engine code): the R knockb
 walls (the arena has none), and death during Q's wind-up cancels the projectile (`"if": "hp > 0"`).
 
 Self-test: `godot --headless --path . -- --auto=practice --map=arena --selftest --only=null` (no errors).
+Crit and Runaan regression test:
+`godot --headless --path . -- --auto=practice --map=arena --char=null --selftest=attack_items --autobuy=0 --fog=0`.
+Checks guaranteed basic crit damage, W crit damage and feedback, W's monster cap, and exactly two
+Runaan bolts at attack launch with on-hit effects but no recursive bolts.
 Bots: `--auto=practice --map=two_lanes --bots_blue=3 --bots_red=3 --aitest=watch --bot_char=null --speed=8`
 ran 20 game minutes with 6 Null bots without errors.

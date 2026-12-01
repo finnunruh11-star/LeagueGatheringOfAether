@@ -16,6 +16,12 @@ Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
 - Open the folder in Godot 4.7 and press **F5**, or
 - `godot --path .` from this folder
 
+After pulling or merging new characters, close the running game and launch **Play.bat**
+once, or run `godot --headless --path . --import` before starting it again.
+This refreshes Godot's local script-class cache. Errors such as `Identifier "SniffKit"
+not declared` followed by missing `has_effect` or `run_command` calls indicate that
+new kit scripts have not been registered yet.
+
 **Practice** starts an offline lobby: add bots to either team, pick a map, start.
 The *Training Arena* map has dummies that show your DPS.
 
@@ -80,7 +86,8 @@ units are gray. The HUD health bar and ground rings use the same palette.
 online) below. Kills appear underneath with the killer's portrait (smaller portraits for assists),
 crossed swords and the victim, in blue (your team) or red (enemies). The minimap shows champions as
 their portraits in blue or red circles (yours in gold) and draws the route you're walking as a white
-line. Your keystone rune sits on your portrait with its cooldown and stacks.
+line. Critical damage numbers are larger and end in **!**. Your keystone rune sits on your portrait
+with its cooldown and stacks.
 
 **WASD mode** (Settings > Controls): W A S D walk, **left-click directly targets an enemy**
 (one attack, then you keep walking while you hold a direction), right-click still moves/attacks.

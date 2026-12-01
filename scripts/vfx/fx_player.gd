@@ -122,7 +122,7 @@ static func hit(w: World, d: Dictionary) -> void:
 	var important: bool = victim != null and (victim.is_champion or victim is Dummy)
 	if amt >= 1.0 and (important or mine or on_me):
 		var c := COL_HURT if on_me else (Color.WHITE if d.get("t") == "true" else (COL_PHYSICAL if d.get("t") == "physical" else COL_MAGIC))
-		number(w, pos + Vector2(randf_range(-16, 16), -rad - 46), str(int(round(amt))), c, amt, style == "dot")
+		number(w, pos + Vector2(randf_range(-16, 16), -rad - 46), str(int(round(amt))), c, amt, style == "dot", bool(d.get("crit", false)))
 	if on_me and style != "dot":
 		w.shake(clampf(amt / 30.0, 2.0, 9.0))
 		w.hud.hurt(amt / maxf(lc.stats.max_hp, 1.0))
@@ -130,10 +130,12 @@ static func hit(w: World, d: Dictionary) -> void:
 		w._sfx("hit", pos, -13.0)
 
 
-static func number(w: World, pos: Vector2, text: String, col: Color, amt: float, small := false) -> void:
+static func number(w: World, pos: Vector2, text: String, col: Color, amt: float, small := false, crit := false) -> void:
 	var f := Fx.new()
 	var size := 13 if small else int(15 + clampf(amt / 14.0, 0.0, 17.0))
-	f.setup("num", {"pos": pos, "text": text, "color": col, "size": size, "big": amt >= 150.0 and not small,
+	if crit:
+		size += 4
+	f.setup("num", {"pos": pos, "text": text + ("!" if crit else ""), "color": col, "size": size, "big": crit or (amt >= 150.0 and not small),
 		"drift": randf_range(-30, 30), "dur": 0.7 if small else 0.95})
 	w.fx_layer.add_child(f)
 

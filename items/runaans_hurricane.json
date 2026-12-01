@@ -35,8 +35,8 @@
     },
     {
       "name": "Wind's Fury",
-      "description": "Ranged only: attacks also fire bolts at up to 2 other enemies within your attack range (+65), each dealing 40% AD physical damage. Bolts can crit and apply on-hit effects.",
-      "on": "attack",
+      "description": "Ranged only: launching a basic attack also fires bolts at up to 2 other enemies within your attack range (+65), each dealing 40% AD physical damage. Bolts can crit and apply on-hit effects, but never fire more bolts. Reapplying on-hit effects does not fire bolts.",
+      "on": "attack_launch",
       "if": "ranged",
       "effects": [
         {
