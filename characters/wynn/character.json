@@ -1,0 +1,109 @@
+{
+  "name": "Wynn",
+  "title": "The Wise",
+  "description": "Ranged support with a short attack range. Low damage (even lower against minions and monsters) and good mana regeneration. She reaches allies fast, moves enemies around and keeps allies alive for as long as her mana lasts.",
+  "color": "#8fe3c8",
+  "gameplay_radius": 65,
+  "rules": {
+    "ally_speed": {"range": 2000, "angle": 60, "healthy": [0.10, 0.30], "max": [0.50, 1.00], "full_at": 0.33},
+    "bot_skip": ["e"],
+    "track_cursor": true
+  },
+  "stats": {
+    "max_hp": 560, "hp_regen": 1.1, "max_mana": 460, "mana_regen": 2.3,
+    "attack_damage": 50, "ability_power": 0, "attack_speed": 0.625, "attack_range": 475,
+    "armor": 26, "magic_resist": 30, "move_speed": 335
+  },
+  "per_level": {
+    "max_hp": 90, "hp_regen": 0.11, "max_mana": 35, "mana_regen": 0.08, "attack_damage": 3,
+    "bonus_attack_speed": 0.02, "armor": 4.5, "magic_resist": 1.3, "ability_power": 0
+  },
+  "attack": {"ranged": true, "projectile_speed": 1600, "projectile_color": "#b8f5e0", "projectile_size": 6},
+  "passive": {
+    "name": "Vision",
+    "short_description": "Wynn moves {100 * (0.10 + 0.20 * (min(level, 18.0) - 1.0) / 17.0)}% faster toward nearby allied champions, and much faster when they are low on health.",
+    "description": "Wynn moves 10 - 30% (by level) faster toward allied champions within 2000 range. The bonus grows the lower the ally's health is, up to 50 - 100% (by level) at 33% health or below.\nAll of her abilities deal 60% damage to minions and monsters.",
+    "triggers": []
+  },
+  "abilities": {
+    "q": {
+      "name": "Flow",
+      "short_description": "Wynn picks a point and a direction. A moment later a projectile shoots along that line. It carries enemies with it, deals {[70, 105, 140, 175, 210][rank - 1] + 0.4 * ap} magic damage and then stuns them.",
+      "description": "Wynn picks a point and a direction. After 0.5s a wide projectile shoots 800 units along that line. Enemies hit are carried 300 units along with it, take 70 / 105 / 140 / 175 / 210 (+40% AP) magic damage and are then stunned for 0.75s.",
+      "cost": [70, 75, 80, 85, 90], "cooldown": [14, 13, 12, 11, 10],
+      "targeting": "vector", "range": 900, "vector_length": 800, "vector_width": 160,
+      "effects": [
+        {"type": "delay", "time": 0.5, "effects": [
+          {"type": "projectile", "from": "pos", "speed": 2000, "range": 800, "radius": 80, "pierce": true, "color": "#8fe3ff",
+           "on_hit": [
+             {"type": "knockback", "from": "aim", "distance": 300, "duration": 0.149},
+             {"type": "damage", "damage_type": "magic", "color": "#8fe3ff", "vfx": "magic",
+              "amount": "([70, 105, 140, 175, 210][rank - 1] + 0.4 * ap) * (0.6 if t_minion or t_monster else 1.0)"},
+             {"type": "delay", "time": 0.15, "effects": [{"type": "stun", "duration": 0.75}]}
+           ]}
+        ]}
+      ]
+    },
+    "w": {
+      "name": "Calm",
+      "short_description": "Wynn channels as long as she wants, at a high mana cost. She and nearby allies are healed for {[6, 9, 12, 15, 18][rank - 1] + 0.04 * ap}, shielded for {[10, 15, 20, 25, 30][rank - 1] + 0.06 * ap} and move faster. Nearby enemies take {[8, 12, 16, 20, 24][rank - 1] + 0.05 * ap} magic damage and are slowed.",
+      "description": "Wynn channels for as long as she likes and cannot move. Crowd control interrupts it. Every 0.5s, she and allied champions within 500 range are healed for 6 / 9 / 12 / 15 / 18 (+4% AP) and gain a shield of 10 / 15 / 20 / 25 / 30 (+6% AP) for 1s. They also gain 10 / 12.5 / 15 / 17.5 / 20% move speed inside the area.\nEnemies inside take 8 / 12 / 16 / 20 / 24 (+5% AP) magic damage every 0.5s and are slowed by 10 / 12.5 / 15 / 17.5 / 20%.\nCosts 20 / 25 / 30 / 35 / 40 mana every 0.5s (the first time on cast). The cooldown starts when she stops. Press W again or give any order to stop.",
+      "cost": [20, 25, 30, 35, 40], "cooldown": 3,
+      "targeting": "self", "range": 500,
+      "effects": [
+        {"type": "channel", "id": "wynn_calm", "interval": 0.5, "first_tick": true, "tick_cost": [20, 25, 30, 35, 40],
+         "bot_stop": "(near_enemies(500) == 0 and missing_hp < 0.05 * max_hp) or mana < 0.15 * max_mana",
+         "effects": [
+           {"type": "vfx", "kind": "ring", "at": "self", "radius": 500, "color": "#9fe8c8"},
+           {"type": "area", "at": "self", "radius": 500, "affects": "allies", "filter": "champions", "show": false, "effects": [
+             {"type": "heal", "amount": "[6, 9, 12, 15, 18][rank - 1] + 0.04 * ap"},
+             {"type": "shield", "amount": "[10, 15, 20, 25, 30][rank - 1] + 0.06 * ap", "duration": 1},
+             {"type": "buff", "id": "wynn_calm_speed", "duration": 0.6, "add": {"move_speed_bonus": "[0.10, 0.125, 0.15, 0.175, 0.20][rank - 1]"}}
+           ]},
+           {"type": "area", "at": "self", "radius": 500, "affects": "enemies", "show": false, "effects": [
+             {"type": "damage", "damage_type": "magic", "color": "#9fe8c8",
+              "amount": "([8, 12, 16, 20, 24][rank - 1] + 0.05 * ap) * (0.6 if t_minion or t_monster else 1.0)"},
+             {"type": "slow", "id": "wynn_calm_slow", "amount": [0.10, 0.125, 0.15, 0.175, 0.20], "duration": 0.6}
+           ]}
+         ]}
+      ],
+      "recast": {
+        "name": "Stop Calm", "short_description": "Stop channeling.", "description": "Stop channeling. The 3s cooldown starts now.",
+        "status": "wynn_calm", "targeting": "self", "cooldown": 0.25,
+        "effects": [{"type": "remove", "target": "self", "id": "wynn_calm"}]
+      }
+    },
+    "e": {
+      "name": "Omnipresence",
+      "short_description": "After 5 seconds, Wynn teleports anywhere on the map. She sees the target area while she waits, and nothing can interrupt her.",
+      "description": "After a 5s cast animation, Wynn teleports to the chosen spot anywhere on the map. During the animation she sees the area around that spot. Nothing can interrupt it.",
+      "cost": 100, "cooldown": [130, 109, 88, 66, 45],
+      "targeting": "point", "range": 100000, "approach": false,
+      "cast_time": 5, "uninterruptible": true, "hide_aim": true,
+      "start_effects": [
+        {"type": "sight", "at": "pos", "radius": "stat('vision')", "duration": 5},
+        {"type": "no_summoners", "target": "self", "id": "wynn_e_cast", "duration": 5}
+      ],
+      "effects": [
+        {"type": "teleport", "to": "pos", "color": "#9fe8c8"}
+      ]
+    },
+    "r": {
+      "name": "Pacify",
+      "short_description": "Wynn suppresses an enemy champion for up to 2.5 seconds, dealing {[100, 175, 250][rank - 1] + 0.4 * ap} magic damage, and slowly drags it toward her cursor. Doing anything else ends it early.",
+      "description": "Wynn suppresses an enemy champion for up to 2.5s and deals 100 / 175 / 250 (+40% AP) magic damage over that time. Meanwhile she slowly drags the enemy toward her cursor, but not through walls. Doing anything else, moving included, ends it early.",
+      "cost": 100, "cooldown": [120, 100, 80],
+      "targeting": "unit", "range": 550, "requires": "t_champion",
+      "effects": [
+        {"type": "stun", "suppress": true, "id": "wynn_pacify", "duration": 2.6},
+        {"type": "channel", "id": "wynn_pacify_channel", "duration": 2.5, "interval": 0.25, "first_tick": false,
+         "hold": "wynn_pacify", "drag": {"speed": 150},
+         "effects": [
+           {"type": "vfx", "kind": "line", "from": "caster", "to": "target", "color": "#9fe8c8", "width": 8},
+           {"type": "damage", "damage_type": "magic", "color": "#9fe8c8", "amount": "([100, 175, 250][rank - 1] + 0.4 * ap) / 10.0"}
+         ],
+         "on_end": [{"type": "remove", "id": "wynn_pacify"}]}
+      ]
+    }
+  }
+}

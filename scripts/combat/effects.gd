@@ -613,7 +613,12 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 		"stun", "root", "silence":
 			var u := _unit(e, ctx)
 			if u and not _blocked(u, ctx):
-				_add(u, {"type": type, "time": _cc_time(u, e, ctx, 1.0)}, e, ctx)
+				var cc := {"type": type, "time": _cc_time(u, e, ctx, 1.0)}
+				if type == "stun" and bool(e.get("suppress", false)):
+					# Suppression (Wynn's R): a stun that ignores tenacity and that cleanses don't remove.
+					cc.time = num(e.get("duration"), ctx, 1.0)
+					cc.suppress = true
+				_add(u, cc, e, ctx)
 				_cc_event(type, u, ctx)
 		"invulnerable", "stasis", "stealth", "untargetable", "busy", "no_summoners":
 			var u := _unit(e, ctx)
@@ -891,6 +896,15 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				"pos": _pos(e.get("at", "self"), ctx), "volume": num(e.get("volume"), ctx, 0.0)})
 		"vfx":
 			_vfx(e, ctx)
+		"sight":
+			# The caster's team sees a circle of `radius` around `at` for `duration` seconds (Wynn's E).
+			var team := int(ctx.get("team", 0))
+			var at := _pos(e.get("at", "pos"), ctx)
+			var r := num(e.get("radius"), ctx, 1350.0)
+			var dur := num(e.get("duration"), ctx, 2.0)
+			if w.fog != null:
+				w.fog.add_sight(team, at, r, dur)
+			w.fx("sight", {"pos": at, "radius": r, "dur": dur, "team": team, "only_team": team})
 		_:
 			if not Kits.run_effect(type, e, ctx):   # effect types a character kit added
 				push_warning("Unknown effect type '%s'" % type)
@@ -1140,6 +1154,9 @@ static func _knockback(type: String, e: Dictionary, ctx: Dictionary) -> void:
 		dir = to.normalized()
 		var max_d := maxf(to.length() - u.radius - (c.radius if c else 0.0) - 4.0, 0.0)
 		dist = minf(dist if e.has("distance") else INF, max_d)
+	elif str(e.get("from", "origin")) == "aim":
+		# Along the ability's aim (a projectile's flight direction), not away from a point (Wynn's Q).
+		dir = Vector2(ctx.get("dir", Vector2.RIGHT)).normalized()
 	else:
 		dir = (u.global_position - _pos(e.get("from", "origin"), ctx)).normalized()
 		if dir == Vector2.ZERO:

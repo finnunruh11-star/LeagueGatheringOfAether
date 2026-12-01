@@ -83,6 +83,7 @@ var texel := SCALE        # world pixels per fog texel
 var vis := [{}, {}]       # team -> {net_id: true}: enemy units that team can see right now
 var sources := [[], []]   # team -> [Vector4(x, y, radius, brush id)]
 var reveals := [[], []]   # team -> [Vector4] true-sight sources (control wards)
+var sights := [[], []]    # team -> [[Vector4 source, end time]]: spots seen for a while ("sight" effect, Wynn's E)
 var vp: SubViewport = null
 var mask_mat: ShaderMaterial
 var overlay: Sprite2D
@@ -133,6 +134,29 @@ func setup(w: World) -> void:
 	minimap_mat.set_shader_parameter("strength", 0.7)
 
 
+## The team sees a circle around `pos` for `dur` seconds, as if a champion stood there.
+func add_sight(team: int, pos: Vector2, r: float, dur: float) -> void:
+	if team < 0 or team > 1 or r <= 0.0 or dur <= 0.0 or map == null:
+		return
+	sights[team].append([Vector4(pos.x, pos.y, r, map.brush_at(pos)), _now() + dur])
+
+
+static func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+
+## The team's "sight" spots that are still running (drops the expired ones).
+func _sights(team: int) -> Array:
+	var out: Array = []
+	if sights[team].is_empty():
+		return out
+	var now := _now()
+	sights[team] = sights[team].filter(func(e): return float(e[1]) > now)
+	for e in sights[team]:
+		out.append(e[0])
+	return out
+
+
 static func _shader(code: String) -> Shader:
 	var s := Shader.new()
 	s.code = code
@@ -173,6 +197,7 @@ func _collect(team: int) -> void:
 		src.append(v)
 		if u.reveal:
 			rev.append(v)
+	src.append_array(_sights(team))
 	sources[team] = src
 	reveals[team] = rev
 
@@ -289,6 +314,8 @@ func _update_mask(team: int) -> void:
 			minor.append(v)
 		else:
 			arr.append(v)
+	for v in _sights(clampi(team, 0, 1)):
+		arr.append(v)
 	arr.append_array(minor)
 	var n := mini(arr.size(), MAX_SOURCES)
 	arr.resize(MAX_SOURCES)
