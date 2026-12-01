@@ -5,7 +5,7 @@ Run from the game folder (Godot 4.7.2 on PATH). Each line prints every hit, heal
 default enemy Sir Bonk. `Apply Ava.bat` runs all of them and saves the output in `ava-test.log`.
 
 Ava's stats at level 11 (from character.json and the engine's level curve, growth factor 8.775):
-HP 1560, AD 74.9, armor 67.0, MR 41.7, move speed 394. Sir Bonk: armor 58.3, max HP 1620.
+HP 1645, AD 88.1, armor 74.0, MR 47.7, move speed 394. Sir Bonk: armor 58.3, max HP 1620.
 "Magic X" below is before the enemy's MR: the log shows the hit after MR, which is
 X × 100 / (100 + B's MR from the `B ... mr` stats line).
 
@@ -17,12 +17,12 @@ godot --headless --path . -- --auto=practice --map=arena --itemtest=chain_vest,n
 ```
 | step | expected |
 |---|---|
-| first `stats` | A armor **119.0** (67.0 + 40 + 30% of 40), mr **106.7** (41.7 + 50 + 15), ms **364** (394 × (1 − 6.5% × 117/100)) |
+| first `stats` | A armor **126.0** (74.0 + 40 + 30% of 40), mr **112.7** (47.7 + 50 + 15), ms **364** (394 × (1 − 6.5% × 117/100)) |
 | `hurt:600` during the block | A takes **≈ 45.7** physical: (600 − 300) × 100/219 / 3. Nothing happens to B (no parry, no stun) |
 | first `try:w` | **false**: the recast only opens 1 s into the block |
 | second `try:w` | **true**: the block ends, "WEAPON" starts, W's cooldown (11 s) starts now |
-| `stats` ("WEAPON" on) | armor **95.0**, mr **76.7** (items give 70%: 28 + 35), ms **≈ 461** (378 base + 1.6 × 54 × 0.959) |
-| `attack:1.5` | one empowered sword hit (range 175): **≈ 82** physical (130 × 100/158.3) + **124.8** true (0.8 × 74.9 + 1.2 × 54), with a purple star burst on B. Then `ava_weapon` ends (one attack) |
+| `stats` ("WEAPON" on) | armor **102.0**, mr **82.7** (items give 70%: 28 + 35), ms **≈ 461** (378 base + 1.6 × 54 × 0.959) |
+| `attack:1.5` | one empowered sword hit (range 175): **≈ 82** physical (130 × 100/158.3) + **135.3** true (0.8 × 88.1 + 1.2 × 54), with a purple star burst on B. Then `ava_weapon` ends (one attack) |
 
 ## 2. Block held to the end, then the "WEAPON" recast
 
@@ -35,7 +35,7 @@ godot --headless --path . -- --auto=practice --map=arena --itemtest= --char=ava 
 | first `stats` | status `guard(3.0s)`: she can walk at 50% speed, but can't attack or cast |
 | second `stats` | the block ran out after 3 s: `ava_weapon` is on, W's cooldown **≈ 10.8** |
 | `try:w` | **true**: the `"WEAPON"` recast (0.6 s, sword back into the shield) works while W is on cooldown |
-| last `stats` | armor back to **67.0**, no `ava_weapon` |
+| last `stats` | armor back to **74.0**, no `ava_weapon` |
 
 ## 3. Q: Jürgen and the aura
 
