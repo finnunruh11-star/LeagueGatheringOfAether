@@ -37,6 +37,8 @@ Lines starting with `//` are treated as comments.
 ```
 
 A string ability (`"w": "fireball"`) loads `abilities/fireball.json`.
+Names can be long: the scoreboard gives a long champion name a row of its own and the lobby wraps it,
+so it is always shown in full.
 
 Optional `attack` keys (numbers or expressions, checked when each attack starts):
 `damage` replaces the attack's damage (default: your AD), e.g. `"0.6 * ad + 0.3 * ap"`;
@@ -44,6 +46,9 @@ Optional `attack` keys (numbers or expressions, checked when each attack starts)
 `pierce` (true or an expression) also hits every enemy in a line behind the target for the same damage
 (no on-hit), `pierce_range` 350 long and `pierce_width` 60 wide.
 A `buff` can swap your basic attack for its duration (see `buff`'s `attack`).
+`leap` (true): a melee attack started from further away than melee range jumps to the target (across walls)
+and lands when it arrives, at `leap_speed` (1800) - e.g. a buff `"attack": {"leap": true}` with `"add":
+{"attack_range": 275}` (XxTheRealShadowSniperKing2(FirstWasTaken)xX's R).
 
 ### Stats
 Percent stats are fractions (`0.3` = 30%). Regen is per second.
@@ -117,8 +122,11 @@ If `short_description` is omitted, the normal view keeps using `description`.
 Any `{expression}` in either text is replaced by its current value (your stats, the ability's
 rank), e.g. `"deals {[40, 45, 50][rank - 1] + 0.4 * ap} (AP) magic damage"`. Champion select
 shows the rank-1 value without items.
+Text between `{?condition}` and `{/?}` is only shown while the condition is true, e.g.
+`"{?counter('takedowns') >= 3}\n3 takedowns: crits from behind.{/?}"` (an upgrade that unlocks later).
 
 More ability keys:
+- `"requires": "not in_combat"` - an expression that must be true to cast the ability (like on item actives).
 - `"interrupt_cooldown": 3` - stun, knockback, suppression and the like cancel the cast time;
   the mana stays spent and the ability goes on this cooldown instead of its full one.
 - `"uninterruptible": true` - crowd control doesn't cancel the cast time (only death does).
@@ -205,6 +213,7 @@ you - or any status of that type like `'stun'`), `t_has_any('id')`, `stacks('id'
 before multipliers, e.g. crit chance before Guinsoo's sets it to 0), `h_stat('name')` (stat of the unit
 holding the buff whose trigger runs), `h_hp()`, `h_dist()` (holder's HP / distance to you), `near_allies(r)`, `near_enemies(r)` (champions; `near_enemies(r, 'id')` skips ones carrying your mark 'id'), `near_units(r)`,
 `cd('q')` (remaining), `cd_total('r')` (full cooldown of the last cast), `has_item('id')`, `item_count('legendary')`.
+`t_facing_away()` is true when the target looks away from you (you are behind it).
 Godot math and logic work too (write decimals like `10.0` in `clamp`/`min`/`max` - with whole numbers they return whole numbers): `min`, `max`, `clamp`, `pow`, `sqrt`, `randf()`, `and`, `or`, `not`,
 `a if cond else b`, `[10, 20, 30][rank - 1]`. Formulas can use game variables, the helpers above,
 and math functions, but cannot access object properties or call arbitrary engine methods.
@@ -246,6 +255,11 @@ Repeated statuses from the same ability refresh instead of stacking. Add `"stack
 them stack, or `"id": "burn"` to share one status between abilities; `"keep_longer": true` keeps the
 longer of the old and new duration when refreshing, and `"persist": true` keeps a status through death. (Marks add a stack each time they are applied.) Enemy spell shields block
 ability effects (not basic attacks or item effects).
+
+More effect keys: `damage` takes `force_crit` (an expression; while true the hit always crits for your crit
+damage, e.g. `"t_facing_away()"`). `dot` takes `live` (true: `amount` is worked out again on every tick, so it
+can use the target's health right then; `damage_type` can be an expression). A `dash` with `phase_terrain`
+(true) crosses walls; if it ends inside a wall you land on the nearest open ground.
 
 **Bond of Life** (from Genshin Impact) is healing debt, shown as a crimson strip on the health bar
 (outlined once it reaches 100% of max HP). Healing - after `heal_power`, `heal_received` and grievous
@@ -455,6 +469,21 @@ the slot, sends the `slot_offer` command), `champion.slot_marks[slot] = Color` (
 `champion.slot_badges[slot] = "12"`. Hooks: `command`(ch, cmd, args) -> bool (return true to take a command
 over before the engine), `kill`(ch, victim). The kit sends offers, marks, badges and counters to clients
 with the `kit_slots` fx event.
+
+XxTheRealShadowSniperKing2(FirstWasTaken)xX's `"rules"` keys (read by ShadowKit, `scripts/combat/shadow_kit.gd`;
+any character can reuse them):
+- `takedown_upgrades` {counter, unlocks {slot: takedowns}, color}: the passive icon shows "takedowns/next"
+  (badge `p`), unlocked slots glow, and a text pops up at each threshold. The counter grows in the JSON
+  (`"on": "takedown"` trigger with a `counter` effect), and the abilities check it with `counter('...')`.
+- `rank_stats` {slot: {stat: [per rank]}} and `rank_stats_mult` {slot: {stat: [factor per rank]}}: stats an
+  ability gives while learned (Q's lethality, W's ability haste, R's % AD). They count as bonus stats.
+- `out_of_combat_stats` {slot: {stat: [per rank]}}: the same, only while out of champion combat (E's speed).
+- `hunt` {slot, mark, range, threshold, speed, angle, permanent, color}: enemy champions carrying your status
+  `mark` (a `buff` + `reveal` with that id) lose it when they heal above `threshold` (fraction of max HP, per
+  rank). While `permanent` (an expression) is true, every enemy champion within `range` below the threshold
+  carries it. Moving toward a marked champion (within `angle` degrees) gives `speed` move speed.
+- `kill_reset` {slot, if}: a champion kill resets the slot's cooldown while `if` is true (after an open recast ends).
+- `name_tag` {color, size}: the champion's name is drawn above its head for everyone, in full.
 
 # Items
 
@@ -683,3 +712,9 @@ a simulation of League's map grid, camera, or per-spell hit and timing rules.
 ```sh
 godot --headless --path . -- --auto=practice --map=bridge --char=prism_gauge --selftest=league_units
 ```
+
+### Scripted tests for XxTheRealShadowSniperKing2(FirstWasTaken)xX
+`characters/shadowsniper/TEST.md` lists them with the expected numbers. Itemtest steps added for them (any
+character can use them): `eface:DEG` (the enemy looks toward DEG degrees), `eshield:X` (the enemy shields
+itself), `estat` (the enemy's statuses), `tp:X/Y` / `etp:X/Y` (teleport A / the enemy, e.g. next to a wall),
+`wall` (is A inside a wall) and `tips` (A's tooltips as the HUD fills them in).

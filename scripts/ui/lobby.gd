@@ -209,6 +209,12 @@ func _rebuild_grid() -> void:
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		b.clip_text = true
+		if b.get_theme_font("font").get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, b.get_theme_font_size("font_size")).x > 140.0:
+			# Long names are shown in full: smaller and wrapped instead of cut off.
+			b.clip_text = false
+			b.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+			b.add_theme_font_size_override("font_size", 11)
+			b.tooltip_text = def.name
 		b.pressed.connect(_pick.bind(id))
 		b.mouse_entered.connect(_show_details.bind(id))
 		grid.add_child(b)

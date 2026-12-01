@@ -541,6 +541,12 @@ func perform_attack(t: Unit, _elapsed_windup: float) -> void:
 		p.init_attack(self, t, dmg, a.speed, crit)
 		p.attack = a
 		p.attack_pierce = pierce
+	elif a.get("leap", false) and global_position.distance_to(t.global_position) > radius + t.radius + 30.0:
+		# "leap" (an attack key): a melee attack from further away jumps to the target and lands on arrival.
+		var to: Vector2 = t.global_position - global_position
+		var length: float = maxf(to.length() - radius - t.radius, 0.0)
+		start_dash(to.normalized(), length, Effects.num(a.get("leap_speed"), attack_ctx(t, a), 1800.0),
+			{"phase_terrain": true, "leap_attack": [t, dmg, crit, a, pierce]}, attack_ctx(t, a))
 	else:
 		land_attack(t, dmg, crit, a, pierce)
 
@@ -985,6 +991,8 @@ func _update_statuses(delta: float) -> void:
 			if s.tick <= 0.0:
 				s.tick += s.interval
 				if s.type == "dot":
+					if s.has("live") and is_instance_valid(s.source):
+						s.amount = Effects.num(s.live, Effects.sub(s.live_ctx, {"target": self}), s.amount)
 					take_damage(s.amount * s.interval, s.source, s.dtype, {"vfx": "dot", "col": s.get("col", Color(1, 0.5, 0.2)),
 						"dot": true, "ability": s.get("src_slot", ""), "item": s.get("item", ""), "raw": s.get("raw", false),
 						"proc": s.get("proc", false), "vamp": s.get("vamp", 0.0)})
@@ -1202,6 +1210,9 @@ func _end_forced() -> void:
 	velocity = Vector2.ZERO
 	if f != null and f.dash and bool(f.e.get("phase_terrain", true)):
 		_settle_on_open_ground()
+	if f != null and f.dash and f.e.has("leap_attack") and not dead and world != null:
+		var la: Array = f.e.leap_attack
+		land_attack(la[0], la[1], la[2], la[3], la[4])
 	if f != null and f.dash and not dead and f.e.has("on_end"):
 		Effects.run(f.e.on_end, Effects.sub(f.ctx, {"pos": global_position, "origin": global_position}))
 

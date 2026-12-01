@@ -1805,6 +1805,15 @@ func _draw_scores(c: Scoreboard) -> void:
 			if ch.team != t:
 				continue
 			var line := "%s - %s   Lv %d   %d / %d / %d   %d CS" % [ch.player_name, ch.display_name, ch.level, ch.kills, ch.deaths, ch.assists, ch.cs]
+			var long_name := 0.0
+			if font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x > 420.0:
+				# A champion name too long for the row gets a row of its own, always written in full.
+				line = "%s   Lv %d   %d / %d / %d   %d CS" % [ch.player_name, ch.level, ch.kills, ch.deaths, ch.assists, ch.cs]
+				var fs := 16
+				while fs > 9 and font.get_string_size(ch.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 425.0:
+					fs -= 1
+				c.draw_string(font, Vector2(40, y + 20), ch.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ch.color.lightened(0.3))
+				long_name = 18.0
 			c.draw_string(font, Vector2(40, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
 			for i in 6:
 				var it = ch.item_def(i)
@@ -1829,7 +1838,7 @@ func _draw_scores(c: Scoreboard) -> void:
 					c.draw_rect(sr, Color(0, 0, 0, 0.6))
 					c.draw_string(font, Vector2(sr.position.x, sr.position.y + 16), str(ceili(ch.sum_cd[i])), HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, 10, Color(1, 0.9, 0.6))
 				c.draw_rect(sr, Color(sp.color), false, 1.0)
-			y += 40.0
+			y += 40.0 + long_name
 			y = _draw_kit_rows(c, ch, y)
 		y += 20.0
 func _update_inspection() -> void:

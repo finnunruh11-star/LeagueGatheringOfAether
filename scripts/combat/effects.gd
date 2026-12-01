@@ -28,6 +28,7 @@ const FORMULA_WORDS := [
 	"has", "t_has", "t_has_any", "stacks", "t_stacks", "counter", "stat", "t_stat", "base", "bonus",
 	"near_allies", "near_enemies", "near_units", "iff", "cd", "cd_total", "pre", "h_stat", "h_hp",
 	"h_dist", "has_item", "item_count", "empowered", "rank_of",
+	"t_facing_away",
 ]
 
 
@@ -161,6 +162,17 @@ class Env extends RefCounted:
 		var c := _u("caster")
 		return float(c.ranks.get(slot, 0)) if c is Champion else 0.0
 
+	## True if the target looks away from you (you are behind it), e.g. a dash crit from behind.
+	func t_facing_away() -> bool:
+		var c := _u("caster")
+		var t := _u("target")
+		if c == null or t == null:
+			return false
+		var away: Vector2 = t.global_position - c.global_position
+		if away.length() < 20.0:
+			away = Vector2(ctx.get("dir", Vector2.RIGHT))
+		return Vector2.from_angle(t.face_angle).dot(away.normalized()) > 0.0
+
 
 static var _cache := {}
 static var _bad := {}
@@ -196,6 +208,11 @@ static func num(v, ctx: Dictionary, def := 0.0) -> float:
 static func fill_text(text: String, ctx: Dictionary) -> String:
 	if text.find("{") < 0:
 		return text
+	# {?condition}text{/?}: the text is only shown while the condition is true (e.g. an unlocked upgrade).
+	if text.find("{?") >= 0:
+		var cond := RegEx.create_from_string("(?s)\\{\\?([^{}]*)\\}(.*?)\\{/\\?\\}")
+		for m in cond.search_all(text):
+			text = text.replace(m.get_string(0), m.get_string(2) if num(m.get_string(1), ctx, 0.0) != 0.0 else "")
 	var re := RegEx.create_from_string("\\{([^{}]*)\\}")
 	var out: String = text
 	for m in re.search_all(text):
@@ -521,6 +538,10 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				if bool(e.get("can_crit", false)) and c and randf() < c.stats.crit_chance:
 					amt *= c.stats.crit_damage
 					hit.crit = true
+				# "force_crit": an expression; while true the hit always crits (your crit damage).
+				if e.has("force_crit") and c and not hit.get("crit", false) and num(e.force_crit, ctx, 0.0) != 0.0:
+					amt *= c.stats.crit_damage
+					hit.crit = true
 				if e.has("vamp"):
 					hit.vamp = num(e.vamp, ctx, 0.0)
 				if bool(e.get("dot", false)):
@@ -630,10 +651,15 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				if type == "hot" and hc and hc.hooks.has("heal_mult"):
 					amount *= float(hc.hooks.heal_mult.call(hc, ctx))
 				var duration := num(e.get("duration"), ctx, 3.0)
-				_add(u, {"type": type, "amount": amount, "interval": iv, "tick": iv,
-					"time": duration, "dtype": str(e.get("damage_type", "magic")), "col": _color(e, ctx),
+				var ds := {"type": type, "amount": amount, "interval": iv, "tick": iv,
+					"time": duration, "dtype": damage_type(e.get("damage_type"), ctx, "magic"), "col": _color(e, ctx),
 					"src_slot": str(ctx.get("src_slot", "")), "item": str(ctx.get("item", "")), "raw": bool(e.get("raw", false)),
-					"proc": bool(ctx.get("proc", false)), "vamp": num(e.get("vamp"), ctx, 0.0)}, e, ctx)
+					"proc": bool(ctx.get("proc", false)), "vamp": num(e.get("vamp"), ctx, 0.0)}
+				if bool(e.get("live", false)):
+					# "live": the amount is worked out again on every tick (e.g. from the target's health right then).
+					ds.live = e.get("amount")
+					ds.live_ctx = ctx
+				_add(u, ds, e, ctx)
 		"buff":
 			var u := _unit(e, ctx)
 			if u and not _blocked(u, ctx, bool(e.get("spellshieldable", false))):

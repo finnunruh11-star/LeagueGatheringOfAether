@@ -390,6 +390,9 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 	var ctx := _make_ctx(ab, aim, tid)
 	if ctx.is_empty():
 		return false
+	# "requires" on an ability: an expression that must be true to cast it (e.g. "not in_combat").
+	if ab.has("requires") and Effects.num(ab.requires, ctx, 1.0) == 0.0:
+		return false
 	var cost := ability_cost(ab, ctx)
 	ctx.cost_paid = cost if ab.cost_type != "health" else 0.0  # "amount" in cast triggers = mana spent
 	if cost > 0.0:

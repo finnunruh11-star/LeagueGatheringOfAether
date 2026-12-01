@@ -38,8 +38,12 @@ extends Node
 ##   summons        list A's living summons (kind, HP, distance to A, statuses)
 ##   counter:ID=V   set A's counter ID to V (e.g. counter:g_stacks=50)   cmdarg:NAME=ARG   A runs a command with one argument
 ##   kit            print A's counters and the HUD's kit state (slot_offers, slot_marks, slot_badges)
-##   bar_mark       print the HP mark A's kit draws on B's health bar (Sniff's Assassinate kill line)
 ##   kill_tower     the closest enemy tower dies with A's credit   cs:N   set A's creep score to N
+##   eface:DEG      the enemy turns to look toward DEG degrees (0 = right, 180 = left)
+##   eshield:X      the enemy shields itself for X (3s)         estat   print the enemy's statuses
+##   tp:X/Y / etp:X/Y   teleport A / the enemy to map point (X, Y) (e.g. next to a wall)   wall   print whether A stands in a wall
+##   tips           print A's tooltips as the HUD fills them in (short and Shift versions, recasts too)
+##   bar_mark       print the HP mark A's kit draws on B's health bar (Sniff's Assassinate kill line)
 
 var world: World
 var a: Champion
@@ -325,6 +329,36 @@ func _ready() -> void:
 			"kit":
 				print("[itemtest] kit counters=%s offers=%s marks=%s badges=%s ranks=%s skill_points=%d" % [str(a.counters), str(a.slot_offers),
 					str(a.slot_marks.keys()), str(a.slot_badges), str(a.ranks), a.skill_points])
+			"eface":
+				b.face(b.global_position + Vector2.from_angle(deg_to_rad(v)) * 100.0)
+				print("[itemtest] enemy faces %d degrees" % int(v))
+			"eshield":
+				Effects.run([{"type": "shield", "amount": v, "duration": 3}], {"caster": b, "team": b.team, "target": b, "src_slot": "q", "ability": "test"})
+				await _wait(0.05)
+				print("[itemtest] enemy shield %.0f" % b.shield)
+			"tp", "etp":
+				var xy := arg.split("/")
+				var who: Champion = a if what == "tp" else b
+				who.teleport(Vector2(float(xy[0]), float(xy[1]) if xy.size() > 1 else 0.0))
+				await _wait(0.05)
+			"wall":
+				print("[itemtest] A at %s in a wall: %s" % [str(a.global_position.round()), str(world.map.is_wall(a.global_position))])
+			"tips":
+				var pctx := {"caster": a, "rank": 1}
+				print("[tip] P short: " + Effects.fill_text(a.def.passive.short_description, pctx).replace("\n", " / "))
+				print("[tip] P shift: " + Effects.fill_text(a.def.passive.description, pctx).replace("\n", " / "))
+				for sl in ["q", "w", "e", "r"]:
+					var tab = a.base_ability(sl)
+					if tab == null:
+						continue
+					var tctx := {"caster": a, "rank": maxi(int(a.ranks.get(sl, 0)), 1)}
+					for part in [tab, tab.get("recast")]:
+						if part is Dictionary:
+							print("[tip] %s %s short: %s" % [sl.to_upper(), part.name, Effects.fill_text(part.short_description, tctx).replace("\n", " / ")])
+							print("[tip] %s %s shift: %s" % [sl.to_upper(), part.name, Effects.fill_text(part.description, tctx).replace("\n", " / ")])
+			"estat":
+				print("[itemtest] enemy statuses %s hp %.0f/%.0f ms %.0f visible_to_A %s" % [str(b.statuses.map(func(x): return "%s%s(%.1fs)" % [x.type, (":" + str(x.id)) if x.has("id") else "", x.time])),
+					b.hp, b.stats.max_hp, b.stats.move_speed, str(b.visible_to(a.team))])
 			"wait":
 				await _wait(v)
 			"stats":
