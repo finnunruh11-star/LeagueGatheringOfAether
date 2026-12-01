@@ -34,11 +34,12 @@ static func kill(w: World, d: Dictionary) -> void:
 	var killer = w.entities.get(int(d.get("k", 0)))
 	var victim = w.entities.get(int(d.get("v", 0)))
 	if victim is Champion:
-		w.hud.announce_kill(int(d.get("k", 0)), victim.net_id, d.get("a", []), str(d.get("kk", "champion" if killer is Champion else "")),
-			int(d.get("kt", killer.team if killer is Unit else 2)))
 		var ex = w.entities.get(int(d.get("x", 0)))
-		if ex is Champion:
-			w.hud.announce("%s was executed by %s" % [victim.label(), ex.label()], ex.team_color().lightened(0.25))
+		if ex is Champion:   # friendly-fire execution: the ally who landed it shows as the killer
+			w.hud.announce_kill(ex.net_id, victim.net_id, [], "champion", ex.team)
+		else:
+			w.hud.announce_kill(int(d.get("k", 0)), victim.net_id, d.get("a", []), str(d.get("kk", "champion" if killer is Champion else "")),
+				int(d.get("kt", killer.team if killer is Unit else 2)))
 	w._sfx("death", null, -6.0)
 	var lc = w.local_champion
 	if lc != null and int(d.get("k", 0)) == lc.net_id:

@@ -1040,11 +1040,11 @@ func on_unit_died(u: Unit, killer) -> void:
 		for h in helpers:
 			h.add_gold(ASSIST_GOLD / helpers.size(), u.global_position)
 			h.on_takedown(u, true)
-		var executor := ""
+		var killer_kind := ""
 		if ck == null and is_instance_valid(killer):
-			executor = "tower" if killer is Tower else ("minion" if killer is Minion else ("monster" if killer is Monster else ""))
+			killer_kind = "tower" if killer is Tower else ("minion" if killer is Minion else ("monster" if killer is Monster else ""))
 		fx("kill", {"k": ck.net_id if ck != null else 0, "v": u.net_id, "a": helpers.map(func(h): return h.net_id),
-			"kk": "champion" if ck != null else executor, "kt": ck.team if ck != null else (killer.team if is_instance_valid(killer) else 2),
+			"kk": "champion" if ck != null else killer_kind, "kt": ck.team if ck != null else (killer.team if is_instance_valid(killer) else 2),
 			"x": ally_exec.net_id if ally_exec != null else 0})
 		_give_xp(u.global_position, u.team, 90.0 + 30.0 * u.level, ck)
 	else:

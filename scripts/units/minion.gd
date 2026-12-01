@@ -182,6 +182,7 @@ func _best_target(above: int, skip = null) -> Unit:
 		var p := target_priority(u)
 		if p <= above:
 			continue
+		# aggro_priority (negative = hit first, e.g. Juergen) breaks ties within the same priority
 		var d: float = global_position.distance_to(u.global_position) - u.radius + u.aggro_priority
 		if p > best_p or (p == best_p and d < best_d):
 			best = u
