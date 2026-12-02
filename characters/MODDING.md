@@ -134,6 +134,13 @@ More ability keys:
 - `"cooldown_min": 10` - ability haste (and cooldown cuts like Shojin's) can't take the cooldown below this.
 - `"cooldown_delay": 6` - the cooldown only starts this many seconds after the cast (a buff that has to end
   first, Null's W); the tooltip shows the cooldown without it.
+- `"allies_too": true` (on a `unit` ability) - it may also target allied units, never yourself (Lilly's R). Use the
+  context variable `ally` in effect `if`s to split what enemies and allies get.
+- `"target_if": "t_champion or t_epic"` - an expression the target must pass (`t_*` variables see the target,
+  e.g. `t_champion`, `t_epic`, `t_self`). The cursor picks the nearest unit that passes.
+- `"press_cast": true` - the ability casts the moment its key goes down, in every cast mode, and releasing the
+  key sends the `slot_release` command `[slot, cursor position]` to the host. Meant for a kit that runs the slot
+  itself (see the `cast_slot` hook): Lilly's W shows two cards on press and picks one on release.
 
 #### Recasts
 Give an ability a `"recast": { ... }` (any ability keys) to make it castable again for a while:
@@ -292,7 +299,7 @@ completely fires the `bond_cleared` trigger.
 | type | keys |
 |---|---|
 | `projectile` | `speed` 900, `range` (ability range), `radius` 12, `color`, `sprite` (an image in your folder, drawn instead of the orb; `sprite_size` its size in units, `spin` degrees per second it turns, e.g. G.'s thrown axe), `count` 1, `spread` (degrees, 360 = ring), `pierce` false/true/number, `stop_on_champion` (pierce, but stop at the first champion), `hit_radius` (collision radius if wider than the visual `radius`), `homing`, `returns` (boomerang; with `"return_hits": false` the way back hits nothing and `on_end` runs where it turns), `through_walls` (default true: projectiles fly over terrain; false stops them at walls), `affects` "enemies"/"allies"/"all", `hits_structures`, `on_hit` [...], `on_end` [... when it stops] |
-| `area` | instant explosion. `at` "pos" (default) / "self" / "target", `radius` 150, `delay` (shows a warning circle first), `scatter` (random offset), `angle` (cone toward the aim, e.g. 70), `affects`, `hits_structures`, `color`, `show` (false = no blast visual, for auras), `filter` "champions"/"minions"/"summons"/"non_champions", `offset` (move the center forward along your aim), `exclude_target`, `exclude_self`, `sort` "nearest"/"farthest"/"lowest_hp"/"lowest_hp_percent"/"champions_first"/"champions_lowest_hp"/"random", `max_targets`, `wards` (also hit wards - normally abilities ignore them), `inner_radius` (only units at least this far from the center: the outer ring; on a cone the aiming indicator marks it), `outer_cut` (only units closer than this), `effects` [... per unit inside]. `"affects": "all"` also hits allies (friendly fire): the attacker gets no healing, kill credit or item procs from it, and an ally it kills counts as an execution |
+| `area` | instant explosion. `at` "pos" (default) / "self" / "target", `radius` 150, `delay` (shows a warning circle first), `scatter` (random offset), `angle` (cone toward the aim, e.g. 70), `affects`, `hits_structures`, `color`, `show` (false = no blast visual, for auras), `filter` "champions"/"minions"/"summons"/"non_champions", `offset` (move the center forward along your aim), `exclude_target`, `exclude_self`, `sort` "nearest"/"farthest"/"lowest_hp"/"lowest_hp_percent"/"champions_first"/"champions_lowest_hp"/"random", `max_targets`, `wards` (also hit wards - normally abilities ignore them), `inner_radius` (only units at least this far from the center: the outer ring; on a cone the aiming indicator marks it), `outer_cut` (only units closer than this), `effects` [... per unit inside]. `"shape": "cross"`: instead of a circle, `arms` (4) arms from the center turned `rotation` degrees from the aim (45 = an X), each `arm_length` (300) long and `arm_width` (120) wide at the center, thinning to a point (`"taper": false` keeps them straight); a unit counts when its hitbox touches an arm or the center (Lilly's Q). `"affects": "all"` also hits allies (friendly fire): the attacker gets no healing, kill credit or item procs from it, and an ally it kills counts as an execution |
 | `beam` | instant line from you. `length` (ability range), `width` 70, `delay`, `affects`, `effects` [...] |
 | `zone` | lingering circle. `radius` 160, `duration` 4, `interval` 0.5, `follow` (true = aura around you), `affects`, `effects` [... each tick], `on_expire` [...] |
 | `trap` | `radius` 60, `duration` 30, `arm_time` 0.6, `hidden` true, `effects` [... on the unit that steps on it] |
@@ -321,7 +328,7 @@ lime, c2 red, c3 violet, c4 orange, c5 cyan), and `none`. They come from `assets
 | `repeat` | `count` 3, `interval` 0.25, `effects` [...] |
 | `random` | `options`: [effect or [effects], ...] - one is picked |
 | `text` | floating text: `text`, `color`, `size` 28, `at` "target" |
-| `vfx` | a visual only: `kind` "ring" (`at`, `radius`) / "blast" (`at`, `radius`, `vfx`) / "line" or "beam" (`from`, `to`, `width`) / "telegraph" (a warning both teams see for `dur` seconds: circle, or a cone with `angle` toward the aim and its edge beyond `inner` marked; `"follow": true` keeps it on the caster while he moves; good in `start_effects`) / "particles" (`at`, `radius`, `style`: "sparks", "embers", "debris" or several joined with "+"). Any `vfx` / `hit_vfx` style can also get those bursts on top, e.g. `"slash2_c2+sparks+embers"` |
+| `vfx` | a visual only: `kind` "ring" (`at`, `radius`) / "blast" (`at`, `radius`, `vfx`) / "line" or "beam" (`from`, `to`, `width`) / "line_warn" (a line both teams and bots see for `dur` seconds, from `from` (the caster) along the aim, `length` (ability range) long and `width` wide; for a line that goes off after a cast time, Lilly's E) / "telegraph" (a warning both teams see for `dur` seconds: circle, or a cone with `angle` toward the aim and its edge beyond `inner` marked; `"follow": true` keeps it on the caster while he moves; good in `start_effects`) / "particles" (`at`, `radius`, `style`: "sparks", "embers", "debris" or several joined with "+"). Any `vfx` / `hit_vfx` style can also get those bursts on top, e.g. `"slash2_c2+sparks+embers"` |
 | `sound` | `file` (.wav/.ogg in your folder), `volume` (dB), `at` "self" |
 | `animation` | replays one of the caster's sprite animations: `action` "attack" / "cast" / "cast_q" ... "cast_r" / "cast_r_recast", `windup` 0 |
 | `camera` | points the caster's camera at the target (`focus` "target", or "self") for `duration` 1 second |
@@ -368,7 +375,8 @@ Inside a trigger, `rank` is your level, so `[..18 values..]` lists scale with le
 **Triggers on statuses**: a `buff` or `mark` can carry `"triggers": [...]` that work while it lasts
 (any event except `interval`). They run as whoever applied the status, aimed at the event's target;
 `"target": "holder"` (and `"at": "holder"`) means the unit carrying the status. Extra keys:
-`"consume": true` (status ends after firing) or `"charges": 3`. Example - an ability
+`"consume": true` (status ends after firing), `"charges": 3`, or `"while_dead": true` (it also fires while whoever
+gave the status is dead; normally a dead giver's triggers sleep - Lilly's R revive). Example - an ability
 that makes your next 3 attacks burn:
 ```jsonc
 {"type": "buff", "target": "self", "id": "hot_hands", "duration": 6, "triggers": [
@@ -462,6 +470,11 @@ More hooks any kit can install (all optional, champions without them pay nothing
 - `champion.choice_buttons = [{"text", "color", "cmd", "args", "enabled", "tip"}]`: buttons above the ability bar that
   send `cmd` (a row without `cmd` is a label). Sniff uses it for his Red / Black choice.
 - Scoreboard rows (`scoreboard_rows`) can be `{"parts": [{"text", "color"}, ...]}` to draw one row in several colors.
+- `cast_slot`(ch, slot, aim, target_id) -> int: runs before every cast. 1 = the kit handled it (cast), 0 = refused,
+  -1 = normal cast. With `"press_cast"` and the `slot_release` command it lets a kit run a slot as press / hold /
+  release (Lilly's W).
+- A hit can name the unit that physically landed it with `"by": unit` while a champion gets the credit (Lilly's
+  zombies deal damage as her): towers then aggro on that unit, not on the champion.
 - fx data keys: `"only_team": T` (only that team sees it, e.g. a stealthed champion's blink) and `"always": true`
   (everyone sees it, even in fog of war).
 
@@ -690,6 +703,31 @@ into sheets by `clorinde_sheets.py` - a template for making your own 3D-rendered
   His R spin uses the forms `spin` / `spin_emp` (rule `"sprite_spin": "r"`: while R's recast is open).
   G.'s sheets come from `tools/g_sprites/`.
 
+Lilly of the Veil (LillyKit, `scripts/combat/lilly_kit.gd`; zombies `scripts/units/lilly_zombie.gd`, the controlled
+zombie `scripts/units/lilly_thrall.gd`, drawn effects `scripts/vfx/lilly_fx.gd`). Her `"rules"`:
+- `necromancer` {mark, mark_time, rise_range, hunt, max [per level], zombie {...}}: a non-epic enemy unit that dies
+  carrying her `mark` within `rise_range` of her rises as a zombie (`lilly_zombie`); past `max` the weakest one
+  crumbles. Every zombie key is an expression read with **her** as the caster (`level`, `ap`, `bonus_hp`,
+  `bonus_ad`), refreshed while it lives: `max_hp`, `attack_damage`, `attack_speed` (+ her bonus attack speed with
+  `owner_attack_speed`), `armor`, `magic_resist`, `move_speed`, `hunt_speed` (extra uncapped speed toward enemies
+  hunted by her E), `mark_chance` (a zombie hit marks the enemy), `onhit_scale` (her item on-hit effects at that
+  strength), `gold`, `leash`, `stay`, `aggro_range`, `reach`. Zombie hits are her ability hits (`ability: zombie`).
+  Enemies with her `hunt` status draw every zombie (champions first, split evenly, no leash).
+- `cards` {slot, load_time, projectile_speed, projectile_size, list, cards {id: {name, short, color, vfx, tip,
+  effects, on_kill}}}: the W card game. Press draws two random cards, release picks the one on the cursor's side
+  (pays the cost), a second press loads it into the next basic attack for `load_time` s (the attack flies as the
+  card, sprite `cards/<id>.png`, and runs the card's `effects`; `on_kill` runs when that attack killed). The
+  cooldown starts when the card is thrown, discarded or lost on death. Counter `lilly_force` (1-6) forces the
+  left card in tests.
+- `thrall` {slot, mark, control, duration, cast_every [min, max]}: a champion or epic monster that dies with the
+  `mark` rises as a controlled zombie (`lilly_thrall`) that copies its stats, items and safe abilities, casts one
+  at random every few seconds and lasts `duration`; the slot's recast (status `control`) orders it.
+- Effects it adds: `lilly_card` (a card's hit), `lilly_saw` (split cards: `amount`, `split`, `range1`, `range2`),
+  `lilly_bounty` (gold for a kill: `champion`, `large`, `small`), `lilly_order` (`pick`: the thrall attacks the
+  enemy near the point or walks there) and `lilly_vfx` (`fx`: `x` (`len`, `w`, `r`, `rot`), `rise`, `crumble`,
+  `thrall`, `e_line`, `e_hit`, `hunt`, `r_mark` (`dur`), `revive`, `order`; `at` self/target/pos).
+- Card art: `characters/lilly/cards/*.png`, drawn by `tools/lilly_cards/make_cards.py` (Pillow).
+
 ## Testing your character
 Run the self-test, which casts each ability at a training dummy and prints damage dealt:
 ```
@@ -711,6 +749,12 @@ Or just pick Practice, choose the Training Arena map and hit the dummies (they s
 Null has scripted tests in `characters/null/TEST.md`. To test against jungle monsters (damage caps), the
 itemtest steps `monster:KIND` (e.g. `monster:red_brambleback`, spawned where the enemy stands; the enemy
 steps away), `mcast:q`, `mattack:S` and `mhp` cast at, attack and print that monster.
+
+Lilly has scripted tests in `characters/lilly/TEST.md`. Itemtest steps added for her (any character can use
+them): `release:SLOT/DX` (let go of a `press_cast` key with the cursor DX left/right of the enemy), `minions:N` (N
+enemy melee minions in a ring around the enemy), `kill_minions` (A kills them), `cast_ally:SLOT`, `kill_ally`, `ally_hp` (with `ally`),
+`aim_at:SLOT/X/Y` (cast at a point relative to A; an open recast keeps its cooldown). `summons` also prints
+each summon's attack damage, attack speed, resistances, speed and target.
 
 ### League unit calibration: Prism Gauge
 

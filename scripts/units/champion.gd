@@ -370,6 +370,12 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 			if furnace.is_empty() or furnace.amount <= 0.0:
 				_close_recast(slot)
 				return false
+	# A character kit can run a slot itself ("cast_slot" hook: 1 = cast, 0 = refused, -1 = normal cast), e.g.
+	# Lilly's W (pick a card, then load it).
+	if hooks.has("cast_slot"):
+		var hr := int(hooks.cast_slot.call(self, slot, aim, tid))
+		if hr >= 0:
+			return hr == 1
 	var ab = active_ability(slot)
 	var is_recast := ab != null and recasts.has(slot) and not is_same(ab, base_ability(slot))
 	# A recast with "ignore_cooldown" (Ava's "WEAPON") works while the slot is on cooldown and leaves it running.
@@ -621,6 +627,8 @@ func _make_ctx(ab: Dictionary, aim: Vector2, tid: int) -> Dictionary:
 			var t := _cast_target(ab, aim, tid)
 			if t == null or global_position.distance_to(t.global_position) > rng:
 				return {}
+			if (ab.has("target_if") or bool(ab.get("allies_too", false))) and not _valid_cast_target(ab, t):
+				return {}
 			ctx.target = t
 			ctx.pos = t.global_position
 			ctx.targeted = ab.targeting == "unit"
@@ -637,12 +645,36 @@ func _cast_target(ab: Dictionary, aim: Vector2, tid: int) -> Unit:
 	var t = world.entities.get(tid)
 	if t is Unit and _valid_cast_target(ab, t):
 		return t
+	if ab.has("target_if") or bool(ab.get("allies_too", false)):
+		return pick_cast_target(ab, aim, 100.0)
 	return world.pick_unit(aim, team, ab.targeting == "unit", 100.0, bool(ab.get("structures", false)))
+
+
+## The unit nearest to `aim` (within `tolerance` of its selection circle) that `ab` may target. Used for
+## abilities with "allies_too" (a "unit" spell that may also target allies, never yourself) or "target_if"
+## (an expression the target must pass, e.g. "t_champion or t_epic").
+func pick_cast_target(ab: Dictionary, aim: Vector2, tolerance: float) -> Unit:
+	var best: Unit = null
+	var bd := INF
+	for u in world.units:
+		if not _valid_cast_target(ab, u):
+			continue
+		var d: float = u.global_position.distance_to(aim) - u.selection_radius()
+		if d <= tolerance and d < bd:
+			bd = d
+			best = u
+	return best
 
 
 func _valid_cast_target(ab: Dictionary, t: Unit) -> bool:
 	var enemy: bool = ab.targeting == "unit"
-	return _unit_ok(t, enemy) or (bool(ab.get("structures", false)) and t.is_structure and not t.dead and (t.team != team) == enemy)
+	var ok: bool = _unit_ok(t, enemy) or (bool(ab.get("structures", false)) and t.is_structure and not t.dead and (t.team != team) == enemy)
+	# "allies_too": a "unit" ability that can also target allied units (never yourself), e.g. Lilly's R.
+	if not ok and enemy and bool(ab.get("allies_too", false)) and t != self:
+		ok = _unit_ok(t, false)
+	if ok and ab.has("target_if"):
+		ok = Effects.num(ab.target_if, {"caster": self, "team": team, "target": t, "rank": maxi(int(ranks.get(str(ab.get("slot", "")), 1)), 1)}, 1.0) != 0.0
+	return ok
 
 
 # -------------------------------------------------------- walk into range ---
@@ -974,7 +1006,8 @@ func _status_triggers(event: String, target, pos, extra: Dictionary) -> bool:
 			if extra.get("is_proc", false) and event in PROC_GUARDED and not tr.get("procs", false):
 				continue
 			var giver = s.source if is_instance_valid(s.source) else null
-			if giver == null or (giver.dead and giver != self):
+			# "while_dead": the trigger also fires while its giver is dead (Lilly's R revive on an ally).
+			if giver == null or (giver.dead and giver != self and not bool(tr.get("while_dead", false))):
 				continue
 			var tgt = target if is_instance_valid(target) else self
 			var tpos: Vector2 = pos if pos is Vector2 else tgt.global_position

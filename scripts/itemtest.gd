@@ -38,6 +38,11 @@ extends Node
 ##   summons        list A's living summons (kind, HP, distance to A, statuses)
 ##   counter:ID=V   set A's counter ID to V (e.g. counter:g_stacks=50)   cmdarg:NAME=ARG   A runs a command with one argument
 ##   kit            print A's counters and the HUD's kit state (slot_offers, slot_marks, slot_badges)
+##   release:SLOT/DX   A releases a "press_cast" key with the cursor DX units right of the enemy (negative = left)
+##   minions:N      spawn N enemy melee minions in a ring 120 units around the enemy   kill_minions   they die (A's credit)
+##   cast_ally:q    A casts q at the ally (cooldown/mana reset)   kill_ally   the enemy deals the ally lethal damage
+##   ally_hp        print the ally's HP, statuses and whether it is dead
+##   aim_at:SLOT/X/Y   A casts SLOT at A + (X, Y) (cooldown/mana reset unless the slot's recast is open)
 ##   kill_tower     the closest enemy tower dies with A's credit   cs:N   set A's creep score to N
 ##   eface:DEG      the enemy turns to look toward DEG degrees (0 = right, 180 = left)
 ##   eshield:X      the enemy shields itself for X (3s)         estat   print the enemy's statuses
@@ -311,6 +316,8 @@ func _ready() -> void:
 						n += 1
 						print("[itemtest] summon %s %s hp %d/%d dist to A %.0f statuses %s" % [u.kind, u.display_name, u.hp, u.stats.max_hp,
 							u.global_position.distance_to(a.global_position), str(u.statuses.map(func(x): return x.get("id", x.type)))])
+						print("[itemtest]   ad %.1f as %.2f armor %.1f mr %.1f ms %.0f target %s" % [u.stats.attack_damage, u.stats.attack_speed,
+							u.stats.armor, u.stats.magic_resist, u.stats.move_speed, u.attack_target.display_name if is_instance_valid(u.attack_target) else "-"])
 				print("[itemtest] summons: %d" % n)
 			"counter":
 				var kv2 := arg.split("=")
@@ -326,6 +333,48 @@ func _ready() -> void:
 				# The HP mark A's kit draws on B's health bar (e.g. Sniff's Assassinate kill line).
 				var bm = a.hooks.get("bar_mark")
 				print("[itemtest] bar_mark on B: %s (B hp %.0f/%.0f)" % [str(snappedf(float(bm.call(a, b)), 0.1)) if bm is Callable else "none", b.hp, b.stats.max_hp])
+			"release":
+				var rl := arg.split("/")
+				var rdx := float(rl[1]) if rl.size() > 1 else 0.0
+				a.command("slot_release", [rl[0], b.global_position + Vector2(rdx, 0)])
+				print("[itemtest] release %s at enemy %+.0f" % [rl[0], rdx])
+				await _wait(0.1)
+			"minions":
+				for k in maxi(int(v), 1):
+					var ang := TAU * k / maxf(v, 1.0)
+					world.spawn("minion", {"team": 1, "lane": 0, "type": "melee", "pos": b.global_position + Vector2.from_angle(ang) * 120.0, "scale": 1.0})
+				await _wait(0.2)
+			"kill_minions":
+				var nk := 0
+				for u in world.units.duplicate():
+					if u is Minion and u.team != a.team and not u.dead:
+						u.take_damage(99999.0, a, "true", {"raw": true})
+						nk += 1
+				print("[itemtest] killed %d enemy minions" % nk)
+				await _wait(0.2)
+			"cast_ally":
+				if ally != null:
+					a.cooldowns[arg] = 0.0
+					a.mana = a.stats.max_mana
+					print("[itemtest] cast %s at the ally -> %s" % [arg, str(a.cast(arg, ally.global_position, ally.net_id))])
+					await _wait(0.1)
+			"kill_ally":
+				if ally != null:
+					ally.take_damage(99999.0, b, "true", {"raw": true})
+					print("[itemtest] ally takes lethal damage: dead=%s hp %.0f" % [str(ally.dead), ally.hp])
+					await _wait(0.1)
+			"ally_hp":
+				if ally != null:
+					print("[itemtest] ally hp %.1f/%.0f dead=%s statuses %s" % [ally.hp, ally.stats.max_hp, str(ally.dead),
+						str(ally.statuses.map(func(x): return "%s%s(%.1fs)" % [x.type, (":" + str(x.id)) if x.has("id") else "", x.time]))])
+			"aim_at":
+				var al := arg.split("/")
+				var ap := a.global_position + Vector2(float(al[1]) if al.size() > 1 else 0.0, float(al[2]) if al.size() > 2 else 0.0)
+				if not a.recasts.has(al[0]):   # like cast: cooldown and mana reset (a recast keeps the slot's cooldown)
+					a.cooldowns[al[0]] = 0.0
+					a.mana = a.stats.max_mana
+				print("[itemtest] cast %s at %s -> %s" % [al[0], str(ap.round()), str(a.cast(al[0], ap, 0))])
+				await _wait(0.1)
 			"kit":
 				print("[itemtest] kit counters=%s offers=%s marks=%s badges=%s ranks=%s skill_points=%d" % [str(a.counters), str(a.slot_offers),
 					str(a.slot_marks.keys()), str(a.slot_badges), str(a.ranks), a.skill_points])

@@ -90,6 +90,7 @@ var _cursor_attack := false
 var _cam_hold := false             # camera_center key held
 var _amove_ring := 0.0             # attack-range ring flash after an instant attack-move
 var _steer_sent := Vector2.ZERO    # last WASD direction sent to the host
+var _press_slot := ""   # a "press_cast" ability whose key is held (its release sends "slot_release")
 var _sion_q_held := false
 var _sion_steer_timer := 0.0
 var _champs_toggle := false        # target-champions-only switched on by its key ("toggle" mode)
@@ -982,9 +983,12 @@ func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> vo
 		fx("hit", {"p": victim.global_position, "v": victim.net_id, "a": amount, "t": dtype, "x": str(hit.get("vfx", "spark")),
 			"c": hit.get("col", Color.WHITE), "r": float(hit.get("dir", randf() * TAU)), "s": src.net_id if src != null else 0})
 	if src != null and src.is_champion and victim.is_champion:
+		# hit.by: the unit that physically landed a hit credited to a champion (Lilly's zombies): towers go for it.
+		var body = hit.get("by")
+		var culprit: Unit = body if body is Unit and is_instance_valid(body) and not body.dead else src
 		for t in structures:
 			if t.team == victim.team and t.global_position.distance_to(victim.global_position) < t.stats.attack_range + 300.0:
-				t.aggro(src)
+				t.aggro(culprit)
 	# Basic attacks and targeted spells (not skillshots or areas) call nearby minions for help.
 	if src != null and src.is_champion and victim.team != src.team and (hit.get("attack", false) or hit.get("targeted", false)):
 		src.aggro_target_id = victim.net_id
@@ -1297,6 +1301,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif _sion_q_held:
 				_release_sion_q()
 			return
+		# "press_cast" abilities cast on key press in every cast mode, and releasing the key sends
+		# "slot_release" with the cursor (Lilly's W: hold to see two cards, release to pick one).
+		if pressed and slot in Champion.SLOTS and aim_ability(slot) != null and bool(aim_ability(slot).get("press_cast", false)):
+			aim_slot = ""
+			amove_armed = false
+			_press_slot = slot
+			_cast(slot)
+			return
+		if not pressed and _press_slot == slot:
+			_press_slot = ""
+			send_command("slot_release", [slot, get_global_mouse_position()])
+			return
 		if pressed:
 			var ab = aim_ability(slot)
 			amove_armed = false
@@ -1348,6 +1364,14 @@ func _unhandled_input(event: InputEvent) -> void:
 func _casts_on_release(slot: String) -> bool:
 	var ab = aim_ability(slot)
 	return ab != null and bool(ab.get("cast_on_release", false)) and Game.prefs.cast_mode != "normal"
+
+
+## The unit a targeted ability would pick under the cursor. Abilities with "allies_too" or "target_if"
+## ask the champion (Champion.pick_cast_target), the rest pick the nearest enemy / ally.
+func _pick_cast_unit(c: Champion, ab: Dictionary, m: Vector2, tolerance: float, champs_only := false) -> Unit:
+	if ab.has("target_if") or bool(ab.get("allies_too", false)):
+		return c.pick_cast_target(ab, m, tolerance)
+	return pick_unit(m, local_team, ab.targeting == "unit", tolerance, bool(ab.get("structures", false)), champs_only)
 
 
 ## True while clicks and targeted spells should only pick enemy champions (see Settings: held key,
@@ -1465,7 +1489,7 @@ func _cast(slot: String, at := Vector2.INF) -> void:
 			return
 	var tid := 0
 	if ab.targeting == "unit" or ab.targeting == "ally":
-		var t := pick_unit(m, local_team, ab.targeting == "unit", 14.0, bool(ab.get("structures", false)), target_champions_only())
+		var t := _pick_cast_unit(c, ab, m, 14.0, target_champions_only())
 		if t != null:
 			tid = t.net_id
 	if slot == "t":
@@ -1620,7 +1644,7 @@ func _draw_indicator(n: Node2D) -> void:
 	if ab.targeting != "self":
 		n.draw_arc(p, rng, 0, TAU, 96, Color(col, 0.35), 2.0, true)
 	if ab.targeting == "unit" or ab.targeting == "ally":
-		var t := pick_unit(m, local_team, ab.targeting == "unit", 70.0, bool(ab.get("structures", false)))
+		var t := _pick_cast_unit(c, ab, m, 70.0)
 		if t != null:
 			n.draw_arc(t.global_position, t.radius + 8.0, 0, TAU, 32, col, 4.0, true)
 		return
