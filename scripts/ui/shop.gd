@@ -100,6 +100,9 @@ var _next := -1             # _plan index of the first item you don't have (what
 var _rec: Array = []        # Champion.recommended_build() for _rec_for
 var _rec_for := ""
 var _rec_items = null       # the Game.items dictionary _rec was made from
+var _rec_pick := 0          # which of the character's curated builds ("rules": {"builds"}) is recommended
+var _rec_names_for := ""
+var _rec_choice: OptionButton
 
 var _gold_label: Label
 var _close_btn: Button
@@ -328,7 +331,7 @@ func _recommended() -> Array:
 	if _rec_for != ch.char_id or not is_same(_rec_items, Game.items):
 		_rec_for = ch.char_id
 		_rec_items = Game.items
-		_rec = Champion.recommended_build(ch.def).slice(0, BUILD_MAX)
+		_rec = Champion.recommended_build(ch.def, false, _rec_pick).slice(0, BUILD_MAX)
 	return _rec
 
 
@@ -398,6 +401,31 @@ func _use_recommended() -> void:
 	_flash("Copied the recommended build - now it's yours to change", GOLD)
 
 
+## Characters with several curated builds (Link's AD and AP builds): a list to pick which one is recommended.
+func _update_rec_choice(ch: Champion) -> void:
+	if _rec_choice == null:
+		return
+	var names: Array = Champion.curated_builds(ch.def).keys() if ch != null else []
+	_rec_choice.visible = names.size() > 1
+	var key := (ch.char_id if ch != null else "") + "|" + str(names)
+	if key == _rec_names_for:
+		return
+	_rec_names_for = key
+	_rec_pick = 0
+	_rec_for = ""
+	_rec_choice.clear()
+	for n in names:
+		_rec_choice.add_item(str(n))
+	if not names.is_empty():
+		_rec_choice.select(0)
+
+
+func _on_rec_choice(i: int) -> void:
+	_rec_pick = i
+	_rec_for = ""
+	_update_build()
+
+
 func _clear_build() -> void:
 	if _mine.is_empty():
 		return
@@ -422,6 +450,7 @@ func _sync_autobuy() -> void:
 
 func _update_build() -> void:
 	var ch := _champ()
+	_update_rec_choice(ch)
 	_mine = _saved_build()
 	_plan_rec = _mine.is_empty() and ch != null
 	_plan = _recommended() if _plan_rec else _mine
@@ -1262,6 +1291,13 @@ func _build_inventory() -> Control:
 	_build_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_note.max_lines_visible = 2
 	_use_rec_btn = _small_button(b, "Use recommended", _use_recommended)
+	_rec_choice = OptionButton.new()
+	_rec_choice.focus_mode = Control.FOCUS_NONE
+	_rec_choice.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_rec_choice.tooltip_text = "Which of this character's recommended builds to show"
+	_rec_choice.visible = false
+	_rec_choice.item_selected.connect(_on_rec_choice)
+	b.add_child(_rec_choice)
 	_clear_build_btn = _small_button(b, "Clear", _clear_build)
 	_autobuy_box = CheckBox.new()
 	_autobuy_box.text = "Autobuy"

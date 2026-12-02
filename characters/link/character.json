@@ -1,0 +1,295 @@
+{
+  "name": "Link",
+  "title": "The Hero of Hyrule",
+  "description": "Adaptable melee skirmisher. Master Sword beams while healthy, a three-strike combo with a chargeable Spin Attack, a Hylian Shield that rewards perfectly timed parries, six gadgets that combine with each other and the terrain, and a charged Light Arrow.",
+  "color": "#3fa34d",
+  "gameplay_radius": 65,
+  "pathing_radius": 35,
+  "selection_radius": 100,
+  "sprite": "sprite.json",
+  "stats": {
+    "max_hp": 630, "hp_regen": 1.8, "attack_damage": 63, "attack_speed": 0.67, "attack_range": 150,
+    "armor": 32, "magic_resist": 32, "move_speed": 340
+  },
+  "per_level": {
+    "max_hp": 102, "hp_regen": 0.16, "attack_damage": 3.3, "bonus_attack_speed": 0.026,
+    "armor": 4.6, "magic_resist": 2.05, "ability_power": 0
+  },
+  "attack": {"ranged": false, "hit_vfx": "slash1_c5"},
+
+  "passive": {
+    "name": "The Master Sword",
+    "icon": "icons/passive.png",
+    "short_description": "At 90% health or more, every Hero's Blade strike also fires a Master Sword beam.",
+    "description": "While Link has at least 90% of his maximum health, each Hero's Blade strike also fires a sword beam (650 range) that stops at the first enemy it hits for {[15, 30, 45, 60, 75][max(rank_of('q'), 1) - 1] + 0.5 * ad + 0.25 * ap} magic damage. The Spin Attack releases a ring of light instead (600 radius, 700 for a Great Spin) for 125% damage. Beams set off his bombs. The sword glints while beams are ready; below 90% health they stop until he heals back.",
+    "triggers": [
+      {"on": "cast", "if": "slot != 'w'", "effects": [{"type": "link_lower"}]},
+      {"on": "death", "effects": [{"type": "link_reset"}]}
+    ]
+  },
+
+  "abilities": {
+    "q": {
+      "name": "Hero's Blade",
+      "icon": "icons/q1.png",
+      "short_description": "A three-strike sword combo. The third strike is a Spin Attack: hold Q to charge a Great Spin.",
+      "description": "Quick Slash: a fast slash in a cone for {[25, 50, 75, 100, 125][rank - 1] + 0.6 * ad + 0.3 * ap} damage. Recast twice within 3.5s: a heavier Reverse Slash (115% damage, 25% slow), then a Spin Attack all around (140% damage, 25% slow). Hold Q on the third strike to charge a Great Spin: up to 200% damage, a larger radius, and enemies knocked back at full charge. Each strike steps forward and resets his basic attack. Damage is physical, or magic if he has more AP than bonus AD. After a Perfect Parry the next strike is instant and deals 40% more. Cast during his own leaps or from an ice pillar, a strike becomes a Jump Strike that crashes down where he lands.",
+      "cooldown": [9, 8.25, 7.5, 6.75, 6],
+      "targeting": "direction",
+      "range": 310,
+      "cast_time": "0 if has('link_counter') or has('link_air') or has('link_perch') else 0.12",
+      "cancels_attacks": true,
+      "during_dash": true,
+      "buffer": 0.3,
+      "auto_rank": false,
+      "anim": "q1",
+      "indicator": {"shape": "cone", "radius": 310, "angle": 130},
+      "start_effects": [{"type": "link_step", "distance": 60, "time": 0.12}],
+      "effects": [
+        {"type": "link_strike", "stage": 1, "amount": "[25, 50, 75, 100, 125][rank - 1] + 0.6 * ad + 0.3 * ap", "radius": 310, "angle": 130, "hitstop": 0.04},
+        {"type": "attack_reset"}
+      ],
+      "recast": [
+        {
+          "name": "Reverse Slash",
+          "icon": "icons/q2.png",
+          "short_description": "A heavier backhand slash that slows.",
+          "description": "A heavier reverse slash in a wide cone for {1.15 * ([25, 50, 75, 100, 125][rank - 1] + 0.6 * ad + 0.3 * ap)} damage, slowing by 25% for 0.75s.",
+          "cooldown": 0.25,
+          "window": 3.5,
+          "targeting": "direction",
+          "range": 330,
+          "cast_time": "0 if has('link_counter') or has('link_air') or has('link_perch') else 0.15",
+          "cancels_attacks": true,
+          "during_dash": true,
+          "buffer": 0.3,
+          "auto_rank": false,
+          "anim": "q2",
+          "indicator": {"shape": "cone", "radius": 330, "angle": 150},
+          "start_effects": [{"type": "link_step", "distance": 90, "time": 0.15}],
+          "effects": [
+            {"type": "link_strike", "stage": 2, "amount": "1.15 * ([25, 50, 75, 100, 125][rank - 1] + 0.6 * ad + 0.3 * ap)", "radius": 330, "angle": 150, "slow": 0.25, "slow_time": 0.75, "hitstop": 0.05},
+            {"type": "attack_reset"}
+          ]
+        },
+        {
+          "name": "Spin Attack",
+          "icon": "icons/q3.png",
+          "short_description": "Tap: a Spin Attack. Hold: charge a Great Spin.",
+          "description": "Tap Q: spin with the sword, hitting all around (340 radius) for {1.4 * ([25, 50, 75, 100, 125][rank - 1] + 0.6 * ad + 0.3 * ap)} damage and slowing by 25% for 1s. Hold Q to charge (0.8s, 40% slower): the Great Spin grows to 430 radius and {2 * ([25, 50, 75, 100, 125][rank - 1] + 0.6 * ad + 0.3 * ap)} damage, and at full charge knocks enemies back. Released on its own after 1.6s.",
+          "cooldown": 0.25,
+          "window": 3.5,
+          "targeting": "direction",
+          "range": "340 + 90 * charge",
+          "cancels_attacks": true,
+          "during_dash": true,
+          "buffer": 0.3,
+          "auto_rank": false,
+          "anim": "spin",
+          "charge": {"min": 0, "max": 0.8, "auto": 1.6, "slow": 0.4, "anim_set": "spin"},
+          "indicator": {"shape": "self", "radius": "340 + 90 * charge"},
+          "effects": [
+            {"type": "link_spin", "amount": "[25, 50, 75, 100, 125][rank - 1] + 0.6 * ad + 0.3 * ap", "mult": "1.4 + 0.6 * charge", "radius": "340 + 90 * charge", "knockback": 120, "slow": 0.25, "slow_time": 1, "hitstop": "0.07 + 0.03 * charge"},
+            {"type": "attack_reset"}
+          ]
+        }
+      ]
+    },
+
+    "w": {
+      "name": "Hylian Shield",
+      "icon": "icons/w.png",
+      "short_description": "Raise the shield. Time it right for a Perfect Parry that reflects projectiles and staggers attackers.",
+      "description": "Link raises the Hylian Shield toward the cursor for 1.25s (it follows the cursor; 35% slower, no basic attacks). Hits from the front deal 30/37.5/45/52.5/60% less damage. Perfect Parry: during the first 0.3s nothing from the front gets through. Projectiles fly back at their thrower, melee attackers and nearby casters are stunned for 0.5s and pushed back, and enemy crowd control doesn't land. Parrying a champion or large monster readies Counter (next Hero's Blade strike instant, +40% damage) and refunds 60% of the cooldown. True damage, damage over time, ultimates and hits from behind ignore the shield. Q, E or R lowers it. Recast: Shield Bash.",
+      "cooldown": [16, 15, 14, 13, 12],
+      "targeting": "direction",
+      "range": 300,
+      "buffer": 0.15,
+      "cancels_attacks": true,
+      "auto_rank": false,
+      "indicator": {"shape": "cone", "radius": 170, "angle": 140},
+      "effects": [
+        {"type": "link_shield", "duration": 1.25, "parry": 0.3, "guard": [0.3, 0.375, 0.45, 0.525, 0.6], "refund": 0.6, "slow": 0.35, "arc": 140}
+      ],
+      "recast": {
+        "name": "Shield Bash",
+        "icon": "icons/w_bash.png",
+        "short_description": "Bash with the shield, knocking enemies back.",
+        "description": "Bash enemies in a cone with the shield for {[40, 60, 80, 100, 120][rank - 1] + 0.04 * max_hp + 0.2 * ap} damage, knocking them back (interrupting dashes and channels) and slowing them by 30% for 1s. Ends the guard.",
+        "status": "link_shield",
+        "cooldown": 0,
+        "targeting": "direction",
+        "range": 200,
+        "cast_time": 0.1,
+        "auto_rank": false,
+        "anim": "bash",
+        "indicator": {"shape": "cone", "radius": 200, "angle": 120},
+        "effects": [
+          {"type": "link_bash", "amount": "[40, 60, 80, 100, 120][rank - 1] + 0.04 * max_hp + 0.2 * ap", "radius": 200, "angle": 120, "knockback": 80, "slow": 0.3, "slow_time": 1}
+        ]
+      }
+    },
+
+    "e": {
+      "name": "Adventurer's Pouch",
+      "icon": "icons/e_bomb.png",
+      "short_description": "Use the selected gadget. Hold C for the pouch wheel; tap C for the previous gadget.",
+      "description": "Six gadgets, each with its own cooldown. After any gadget, all of them wait a moment ({[1.0, 0.9, 0.8, 0.7, 0.6][rank - 1]}s). Hold the ability-select key (C) to open the pouch wheel and flick toward a gadget; tap it to swap back to the previous one; while holding, the mouse wheel or 1-6 also pick. Gadgets combine with each other, the sword, the shield and the terrain.",
+      "cooldown": 12,
+      "targeting": "point",
+      "range": 750,
+      "approach": false,
+      "buffer": 0.15,
+      "auto_rank": false,
+      "select": {"order": ["bomb", "boomerang", "hookshot", "cryonis", "stasis", "fairy"], "default": "bomb", "lockout": [1.0, 0.9, 0.8, 0.7, 0.6]},
+      "variants": {
+        "bomb": {
+          "name": "Remote Bomb",
+          "icon": "icons/e_bomb.png",
+          "short_description": "Lob a bomb; press E again to set it off. It blasts enemies away and can launch Link over walls.",
+          "description": "Lob a remote bomb (750 range). Press E again to set it off. It also goes off after 8s or when a sword beam or the Light Arrow touches it. The blast deals {[70, 110, 150, 190, 230][rank - 1] + 0.7 * ap + 0.3 * bonus_ad} damage in a 275 radius and knocks enemies away; enemies slammed into terrain, walls or ice are stunned for 0.5s. Destroys enemy traps and hits wards. Caught in it, Link is launched 450 over walls for 4% of his current health (free and farther if he guards toward it). Q strikes bat it; Stasis, the Boomerang, the Hookshot and ice pillars react to it.",
+          "cooldown": [12, 11, 10, 9, 8],
+          "targeting": "point",
+          "range": 750,
+          "cast_time": 0.18,
+          "anim": "bomb_throw",
+          "indicator": {"shape": "circle", "radius": 275},
+          "effects": [
+            {"type": "link_bomb", "amount": "[70, 110, 150, 190, 230][rank - 1] + 0.7 * ap + 0.3 * bonus_ad", "radius": 275, "fuse": 8, "knockback": 150, "wall_stun": 0.5}
+          ]
+        },
+        "detonate": {
+          "name": "Detonate",
+          "icon": "icons/e_detonate.png",
+          "short_description": "Set off your remote bomb.",
+          "description": "Set off your remote bomb wherever it is.",
+          "cooldown": 0,
+          "targeting": "self",
+          "cast_time": 0,
+          "no_lockout": true,
+          "while_cc": true,
+          "anim": "detonate",
+          "indicator": {"shape": "self", "radius": 0},
+          "effects": [{"type": "link_detonate"}]
+        },
+        "boomerang": {
+          "name": "Boomerang",
+          "icon": "icons/e_boomerang.png",
+          "short_description": "A curving boomerang that hits on the way out and back, slows and scouts brush.",
+          "description": "Throw a curving boomerang (800 range) that comes back to Link: {[50, 75, 100, 125, 150][rank - 1] + 0.5 * ap + 0.4 * bonus_ad} damage on the way out, 60% on the way back (60% to minions), slowing by 30% for 1s. It turns back after hitting a champion or a wall, bounces off ice pillars, reveals enemies near its path (even in brush) for 2s and carries his bomb to where it turns. Catching it takes 1.5s off its cooldown.",
+          "cooldown": [9, 8.5, 8, 7.5, 7],
+          "targeting": "direction",
+          "range": 800,
+          "cast_time": 0.15,
+          "anim": "boomerang_throw",
+          "indicator": {"shape": "line", "width": 68},
+          "effects": [
+            {"type": "link_boomerang", "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.5 * ap + 0.4 * bonus_ad", "range": 800, "back_mult": 0.6, "minion_mult": 0.6, "slow": 0.3, "slow_time": 1, "reveal": 250, "reveal_time": 2, "catch_refund": 1.5}
+          ]
+        },
+        "hookshot": {
+          "name": "Hookshot",
+          "icon": "icons/e_hookshot.png",
+          "short_description": "Grapple terrain, ice, bombs or enemies and get pulled there.",
+          "description": "Fire the hookshot (900 range). It latches onto terrain, walls, his ice pillars, his bomb or an enemy and pulls Link there. Champions and monsters take {[30, 50, 70, 90, 110][rank - 1] + 0.4 * bonus_ad + 0.3 * ap} damage and are slowed by 20%. An enemy held in Stasis is pulled to Link instead. Grappling his ice pillar puts him on top of it; grappling his bomb sets it off under him and vaults him 500 further. A miss refunds 40% of the cooldown.",
+          "cooldown": [14, 13, 12, 11, 10],
+          "targeting": "direction",
+          "range": 900,
+          "cast_time": 0.12,
+          "anim": "hookshot_fire",
+          "requires": "not has('pin') and not has('root')",
+          "indicator": {"shape": "line", "width": 44},
+          "effects": [
+            {"type": "link_hookshot", "amount": "[30, 50, 70, 90, 110][rank - 1] + 0.4 * bonus_ad + 0.3 * ap", "range": 900, "speed": 2200, "pull_speed": 1600, "slow": 0.2, "slow_time": 0.5, "miss_refund": 0.4}
+          ]
+        },
+        "cryonis": {
+          "name": "Cryonis",
+          "icon": "icons/e_cryonis.png",
+          "short_description": "Raise an ice pillar that blocks movement and throws enemies aside.",
+          "description": "Raise an ice pillar (650 range, lasts 6s, up to 2). It blocks movement like terrain; enemies where it rises are thrown aside and take {[40, 65, 90, 115, 140][rank - 1] + 0.5 * ap} magic damage. Enemies break it with 3 basic attacks. Cast it on your own pillar to shatter it into ice shards (50% cooldown refund). On the river it becomes a bigger ice floe (9s) that Link can step onto. Standing on a pillar, Link sees and reveals enemies around him and his next strike leaps down.",
+          "cooldown": [13, 12, 11, 10, 9],
+          "targeting": "point",
+          "range": 650,
+          "cast_time": 0.2,
+          "anim": "cryonis",
+          "indicator": {"shape": "circle", "radius": 60},
+          "effects": [
+            {"type": "link_cryonis", "amount": "[40, 65, 90, 115, 140][rank - 1] + 0.5 * ap", "duration": 6, "knockup": 0.6, "max": 2, "size": 55, "river_mult": 1.4, "river_duration": 9, "shard_mult": 0.6, "shard_slow": 0.4, "shatter_refund": 0.5}
+          ]
+        },
+        "stasis": {
+          "name": "Stasis",
+          "icon": "icons/e_stasis.png",
+          "short_description": "Freeze an enemy in time; the damage it takes launches it when Stasis ends.",
+          "description": "Freeze the first enemy in a line (800 range) in time; his bomb and ice pillars can be frozen too. Champions can't move, dash or blink for {[1.25, 1.35, 1.45, 1.55, 1.65][rank - 1]}s but can still attack and cast (minions 2.5s, large monsters 1.5s, epic 0.75s). Damage they take is stored. When Stasis ends they are launched along it (up to 650) for {[30, 45, 60, 75, 90][rank - 1] + 0.25 * ap} + 15% of the stored damage as magic damage. Slamming into terrain, ice or another enemy champion stuns both for 0.75s and deals {[60, 90, 120, 150, 180][rank - 1] + 0.6 * ap} more. A frozen bomb stores the hits it takes and flies off when Stasis ends.",
+          "cooldown": [16, 15, 14, 13, 12],
+          "targeting": "direction",
+          "range": 800,
+          "cast_time": 0.15,
+          "anim": "stasis",
+          "indicator": {"shape": "line", "width": 80},
+          "effects": [
+            {"type": "link_stasis", "range": 800, "duration": [1.25, 1.35, 1.45, 1.55, 1.65], "minion": 2.5, "large": 1.5, "epic": 0.75, "object": 3, "per_damage": 1.2, "max_distance": 650, "amount": "[30, 45, 60, 75, 90][rank - 1] + 0.25 * ap", "stored": 0.15, "impact": "[60, 90, 120, 150, 180][rank - 1] + 0.6 * ap", "stun": 0.75}
+          ]
+        },
+        "fairy": {
+          "name": "Fairy Bottle",
+          "icon": "icons/e_fairy.png",
+          "short_description": "A fairy removes crowd control and heals. Usable while stunned.",
+          "description": "Usable while stunned, rooted, pinned, silenced or taunted (not airborne). A fairy removes those and slows, heals {[50, 75, 100, 125, 150][rank - 1] + 0.4 * ap} + 10% of his missing health, then another 6% of his missing health over 3s.",
+          "cooldown": [60, 55, 50, 45, 40],
+          "targeting": "self",
+          "cast_time": 0,
+          "while_cc": true,
+          "anim": "fairy",
+          "indicator": {"shape": "self", "radius": 90},
+          "effects": [
+            {"type": "cleanse", "target": "self", "cc_only": true},
+            {"type": "heal", "target": "self", "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.4 * ap + 0.1 * missing_hp"},
+            {"type": "hot", "target": "self", "amount": "0.01 * missing_hp", "interval": 0.5, "duration": 3},
+            {"type": "link_fairy"}
+          ]
+        }
+      }
+    },
+
+    "r": {
+      "name": "Light Arrow",
+      "icon": "icons/r.png",
+      "short_description": "Hold R to draw the Bow of Light, release to fire a piercing arrow of light across the map.",
+      "description": "Hold R to draw the Bow of Light for up to 1.5s (40% slower, fired by itself after 3s; Stop cancels and refunds 75% of the cooldown; stuns, silences and knock-ups interrupt it). Release: an arrow of light flies 1500 to 3000 range (by charge) through everything, dealing {[200, 300, 400][rank - 1] + bonus_ad + 0.8 * ap} damage to champions (60% at minimum charge; 40% to minions and monsters), slowing by 40% for 1.25s and revealing them for 3s. Passing through his ice pillars it splits in three (60% each), and it sets off his bombs. Drawn in mid-leap, Link hangs in the air and charges 2.5 times as fast (Aerial Focus); on an ice pillar 1.5 times as fast.",
+      "cooldown": [100, 85, 70],
+      "targeting": "direction",
+      "range": "1500 + 1500 * charge",
+      "during_dash": true,
+      "auto_rank": false,
+      "anim": "bow_fire",
+      "charge": {"min": 0.4, "max": 1.5, "auto": 3, "slow": 0.4, "anim_set": "bow", "cancel_refund": 0.75, "interrupt_cooldown": 25},
+      "indicator": {"shape": "line", "width": 90},
+      "effects": [
+        {"type": "link_arrow", "amount": "[200, 300, 400][rank - 1] + bonus_ad + 0.8 * ap", "min_mult": 0.6, "speed": 3000, "minion_mult": 0.4, "slow": 0.4, "slow_time": 1.25, "reveal": 3}
+      ]
+    }
+  },
+
+  "rules": {
+    "role": "bruiser",
+    "bot_pick": false,
+    "builds": {
+      "AD Skirmisher": ["divine_sunderer", "plated_steelcaps", "black_cleaver", "steraks_gage", "deaths_dance", "guardian_angel"],
+      "AP Hero of Magic": ["riftmaker", "sorcerers_shoes", "lich_bane", "rod_of_ages", "rabadons_deathcap", "zhonyas_hourglass"]
+    },
+    "link": {
+      "beam": {"threshold": 0.9, "amount": "[15, 30, 45, 60, 75][max(rank_of('q'), 1) - 1] + 0.5 * ad + 0.25 * ap", "range": 650, "speed": 1700,
+        "ring_radius": 600, "ring_full_bonus": 100, "ring_mult": 1.25},
+      "shield": {"melee_range": 400, "stagger": 0.5, "stagger_push": 60, "counter": 2.0, "counter_bonus": 0.4},
+      "bomb": {"jump": 450, "jump_cost": 0.04, "shield_jump": 1.3, "vault": 500, "bat": 400},
+      "plunge": {"radius": 275, "mult": 1.3, "slow": 0.3, "slow_time": 1.0},
+      "vantage": {"vision": 200, "reveal": 900, "leap": 450, "charge_rate": 1.5},
+      "aerial": {"hover": 1.0, "charge_rate": 2.5},
+      "arrow": {"prism_mult": 0.6, "prism_angle": 20},
+      "sounds": {}
+    }
+  }
+}

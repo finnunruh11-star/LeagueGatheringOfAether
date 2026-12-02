@@ -36,7 +36,7 @@ extends Node
 ##   time:S         set the match clock to S seconds     ally_minion   spawn an allied minion 500 units behind A
 ##   sum_minion:N   A uses summoner N on that allied minion        kill_ally_minion   it dies
 ##   summons        list A's living summons (kind, HP, distance to A, statuses)
-##   counter:ID=V   set A's counter ID to V (e.g. counter:g_stacks=50)   cmdarg:NAME=ARG   A runs a command with one argument
+##   counter:ID=V   set A's counter ID to V (e.g. counter:g_stacks=50)   cmdarg:NAME=ARG   A runs a command with ARG (several: "A/B")
 ##   kit            print A's counters and the HUD's kit state (slot_offers, slot_marks, slot_badges)
 ##   release:SLOT/DX   A releases a "press_cast" key with the cursor DX units right of the enemy (negative = left)
 ##   minions:N      spawn N enemy melee minions in a ring 120 units around the enemy   kill_minions   they die (A's credit)
@@ -362,7 +362,8 @@ func _ready() -> void:
 				print("[itemtest] counter %s = %s" % [kv2[0], str(a.counters[kv2[0]])])
 			"cmdarg":
 				var kv3 := arg.split("=")
-				a.command(kv3[0], [kv3[1] if kv3.size() > 1 else ""])
+				# Several arguments are separated by "/" (e.g. "select_variant=e/boomerang").
+				a.command(kv3[0], Array(kv3[1].split("/")) if kv3.size() > 1 and kv3[1].contains("/") else [kv3[1] if kv3.size() > 1 else ""])
 				await _wait(0.15)
 			"bar_mark":
 				# The HP mark A's kit draws on B's health bar (e.g. Sniff's Assassinate kill line).

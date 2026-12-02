@@ -107,6 +107,11 @@ var _cursor_sent := Vector2.INF
 var _champs_toggle := false        # target-champions-only switched on (its key, a tap of it, or the HUD button)
 var _champs_press_ms := 0
 var pings := PINGS.new()
+var _charge_key := ""              # the ability key held down to charge it (released = fire)
+var _aim_send_t := 0.0
+var _aim_sent := Vector2.INF       # last cursor position streamed to the host while charging / tracking
+var _player_cast_t := -100.0       # when the local player last cast an ability (cursor tracking follows it)
+var select_wheel := {}             # the open variant wheel of a "select" ability: {slot, origin (screen), t}
 
 
 func start(cfg: Dictionary) -> void:
@@ -557,7 +562,7 @@ func shake_at(pos: Vector2, amount: float) -> void:
 		shake(amount * clampf(1.3 - d / 1000.0, 0.2, 1.0))
 
 
-func _sfx(sound: String, pos, volume: float) -> void:
+func _sfx(sound: String, pos, volume: float, pitch := 1.0) -> void:
 	if not Sfx.allow(sound):
 		return
 	var p: Node
@@ -565,6 +570,7 @@ func _sfx(sound: String, pos, volume: float) -> void:
 		var p2 := AudioStreamPlayer2D.new()
 		p2.stream = Sfx.stream(sound)
 		p2.volume_db = volume
+		p2.pitch_scale = pitch
 		p2.max_distance = 2200.0
 		p2.position = pos
 		p = p2
@@ -572,6 +578,7 @@ func _sfx(sound: String, pos, volume: float) -> void:
 		var p1 := AudioStreamPlayer.new()
 		p1.stream = Sfx.stream(sound)
 		p1.volume_db = volume
+		p1.pitch_scale = pitch
 		p = p1
 	fx_layer.add_child(p)
 	p.finished.connect(p.queue_free)
@@ -588,6 +595,9 @@ func _play_sound(d: Dictionary) -> void:
 	var p := AudioStreamPlayer2D.new()
 	p.stream = stream
 	p.volume_db = float(d.get("volume", 0.0))
+	# "pitch" scales playback speed; "pitch_var" adds a random +- fraction so repeated sounds vary.
+	var pv := float(d.get("pitch_var", 0.0))
+	p.pitch_scale = clampf(float(d.get("pitch", 1.0)) * (1.0 + randf_range(-pv, pv)), 0.1, 4.0)
 	p.max_distance = 2500.0
 	fx_layer.add_child(p)
 	p.global_position = d.get("pos", Vector2.ZERO)
@@ -665,8 +675,81 @@ func _receive_team_ping(kind: String, at: Vector2, text := "", who := "") -> voi
 
 
 func _input(event: InputEvent) -> void:
-	if _handle_ping_input(event, get_viewport().get_mouse_position()):
+	if _handle_select_input(event, get_viewport().get_mouse_position()):
 		get_viewport().set_input_as_handled()
+	elif _handle_ping_input(event, get_viewport().get_mouse_position()):
+		get_viewport().set_input_as_handled()
+
+
+## The first ability slot of the local champion with a "select" block (its variants: Link's gadgets).
+func select_slot() -> String:
+	var c := local_champion
+	if c == null:
+		return ""
+	for s in Champion.SLOTS:
+		if not c.select_order(s).is_empty():
+			return s
+	return ""
+
+
+## The variant wheel: hold the select key to open it at the cursor, flick toward a variant and let go.
+## A quick tap swaps back to the previous variant; while it is open the mouse wheel cycles and the
+## number keys 1-9 pick directly.
+func _handle_select_input(event: InputEvent, mouse: Vector2) -> bool:
+	if not started or ended or closing:
+		return false
+	var action := Controls.action_of(event, Game.prefs.move_mode)
+	if select_wheel.is_empty():
+		if action != "ability_select" or not event.is_pressed() or event.is_echo() or not keys_free() or hud.shop_open():
+			return false
+		var slot := select_slot()
+		if slot == "":
+			return false
+		select_wheel = {"slot": slot, "origin": mouse, "t": _now()}
+		return true
+	var slot: String = select_wheel.slot
+	var order := local_champion.select_order(slot) if local_champion != null else []
+	if order.is_empty():
+		select_wheel = {}
+		return false
+	if action == "ability_select" and not event.is_pressed():
+		var picked := select_wheel_pick(mouse)
+		if picked != "":
+			send_command("select_variant", [slot, picked])
+		elif _now() - float(select_wheel.t) < 0.25:
+			send_command("select_variant", [slot, "@prev"])
+		select_wheel = {}
+		return true
+	if event is InputEventMouseButton and event.pressed:
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+				send_command("select_variant", [slot, "@back" if event.button_index == MOUSE_BUTTON_WHEEL_UP else "@next"])
+				select_wheel.t = -100.0   # used the wheel: letting go doesn't count as a tap
+				return true
+			MOUSE_BUTTON_RIGHT:
+				select_wheel = {}
+				return true
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			select_wheel = {}
+			return true
+		var n: int = event.keycode - KEY_1
+		if n >= 0 and n < mini(order.size(), 9):
+			send_command("select_variant", [slot, order[n]])
+			select_wheel = {}
+			return true
+	return event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]
+
+
+## The variant the cursor points at on the open wheel ("" while it is still near the middle).
+func select_wheel_pick(mouse: Vector2) -> String:
+	if select_wheel.is_empty() or local_champion == null:
+		return ""
+	var order := local_champion.select_order(str(select_wheel.slot))
+	var offset: Vector2 = mouse - Vector2(select_wheel.origin)
+	if order.is_empty() or offset.length_squared() < 28.0 * 28.0:
+		return ""
+	return order[posmod(roundi((offset.angle() + PI * 0.5) * order.size() / TAU), order.size())]
 
 
 func _handle_ping_input(event: InputEvent, mouse: Vector2) -> bool:
@@ -1424,6 +1507,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var pressed := event.is_pressed()
 	var slot := ""
+	if act == "ability_select":
+		return   # handled in _input (the variant wheel)
 	if act.begins_with("ability_"):
 		slot = act.substr(8)
 	elif act.begins_with("item_"):
@@ -1464,6 +1549,22 @@ func _unhandled_input(event: InputEvent) -> void:
 			_press_slot = ""
 			send_command("slot_release", [slot, get_global_mouse_position()])
 			return
+		if slot in Champion.SLOTS and local_champion != null and local_champion.sion == null:
+			if pressed:
+				var cab = aim_ability(slot)
+				if cab != null and cab.get("charge") is Dictionary:
+					# Charged abilities: pressing starts the charge (in every cast mode), letting go fires it.
+					amove_armed = false
+					if action_mode() and not aiming:
+						_action_cast(slot)
+					else:
+						_cast(slot)
+					_charge_key = slot
+					aim_slot = slot
+					return
+			elif _charge_key == slot:
+				_release_charge_key()
+				return
 		if pressed:
 			var ab = aim_ability(slot)
 			amove_armed = false
@@ -1694,6 +1795,7 @@ func _action_cast(slot: String) -> void:
 	var ab = aim_ability(slot)
 	if c == null or ab == null or ended:
 		return
+	_player_cast_t = _now()
 	if c.dead or channeling(slot) or (c.sion != null and c.sion.form == SionKit.ZOMBIE):
 		_cast(slot)
 		return
@@ -1831,6 +1933,8 @@ func aim_ability(slot: String):
 		return it.active if it != null else null
 	if slot.begins_with("s"):
 		return local_champion.summoner_ability(int(slot.substr(1)))
+	if local_champion.charge_slot == slot and local_champion.charging_ability() != null:
+		return local_champion.charging_ability()
 	return local_champion.active_ability(slot)
 
 
@@ -1857,6 +1961,7 @@ func _cast(slot: String, at := Vector2.INF, tid_override := -1) -> void:
 	var c := local_champion
 	if c == null or ended:
 		return
+	_player_cast_t = _now()
 	var ab = aim_ability(slot)
 	if ab == null or (c.dead and not (not slot in Champion.SLOTS and ab.get("while_dead", false))):
 		return
@@ -1923,6 +2028,46 @@ func _release_sion_q() -> void:
 	send_command("sion_release")
 
 
+## The charge key was let go: fire toward the cursor (Action controls: the marked enemy).
+func _release_charge_key() -> void:
+	var slot := _charge_key
+	_charge_key = ""
+	if aim_slot == slot:
+		aim_slot = ""
+	send_command("charge_release", [slot, _charge_aim(slot)])
+
+
+## Where a charged (or cursor-tracking) ability points right now.
+func _charge_aim(slot := "") -> Vector2:
+	var c := local_champion
+	if action_mode() and not aiming and c != null and slot != "":
+		var ab = aim_ability(slot)
+		if ab != null:
+			var o := _aim_opts()
+			o.slot = slot
+			var r := ActionAim.aim_ability(c, ab, o)
+			if not r.has("fail"):
+				return r.aim
+	return cursor_world()
+
+
+## While the local player holds a charged ability's key (or a kit tracks the cursor, like Link's shield, after
+## the player's own cast), the cursor is sent to the host up to 15 times a second so the champion faces and
+## aims where you point. Casts the player didn't make (autopilot, scripts) keep their own aim.
+func _stream_aim(delta: float) -> void:
+	var c := local_champion
+	if c == null or ended or c.dead or not (_charge_key != "" or (c.track_aim and _now() - _player_cast_t < 3.0)):
+		return
+	_aim_send_t -= delta
+	if _aim_send_t > 0.0:
+		return
+	var m := _charge_aim(c.charge_slot if c.charge_slot != "" else _charge_key)
+	if m.is_finite() and m.distance_to(_aim_sent) > 4.0:
+		_aim_sent = m
+		_aim_send_t = 1.0 / 15.0
+		send_command("aim", [m])
+
+
 func _process(delta: float) -> void:
 	pings.tick(delta)
 	if pings.open_action != "" and (not keys_free() or hud.shop_open() or not Input.is_action_pressed(pings.open_action)):
@@ -1935,6 +2080,11 @@ func _process(delta: float) -> void:
 		_action_process(delta)
 	if _sion_q_held and not Input.is_action_pressed("ability_q"):
 		_release_sion_q()
+	if _charge_key != "" and (ended or not Input.is_action_pressed("ability_" + _charge_key)):
+		_release_charge_key()
+	_stream_aim(delta)
+	if not select_wheel.is_empty() and (not keys_free() or hud.shop_open() or not Input.is_action_pressed("ability_select")):
+		select_wheel = {}
 	if local_champion != null and local_champion.sion != null and local_champion.sion.action == SionKit.CHARGE and not ended:
 		_sion_steer_timer -= delta
 		if _sion_steer_timer <= 0.0:
@@ -2062,8 +2212,10 @@ func _draw_indicator(n: Node2D) -> void:
 	if ab == null:
 		return
 	var ind: Dictionary = ab.get("indicator", {})
-	var rng := Effects.num(ab.range, {"caster": c, "rank": maxi(int(c.ranks.get(aim_slot, 1)), 1)}, 700.0)
-	var on_cd: bool = c.cooldowns.get(aim_slot, 0.0) > 0.0
+	# A charged ability's range and indicator size can grow with the charge (the `charge` variable).
+	var ictx := {"caster": c, "rank": maxi(int(c.ranks.get(aim_slot, 1)), 1), "charge": c.charge_amount if c.charge_slot == aim_slot else 0.0}
+	var rng := Effects.num(ab.range, ictx, 700.0)
+	var on_cd: bool = c.cooldowns.get(aim_slot, 0.0) > 0.0 and c.charge_slot != aim_slot
 	if aim_slot == "t":
 		on_cd = c.trinket_charges <= 0
 	elif aim_slot.begins_with("i"):
@@ -2094,7 +2246,7 @@ func _draw_indicator(n: Node2D) -> void:
 		if t != null:
 			n.draw_arc(t.global_position, t.radius + 8.0, 0, TAU, 32, col, 4.0, true)
 		return
-	var r: float = ind.get("radius", ab.indicator_radius)
+	var r: float = Effects.num(ind.get("radius", ab.indicator_radius), ictx, 0.0)
 	match str(ind.get("shape", "")):
 		"line":
 			var count := int(ind.get("count", 1))

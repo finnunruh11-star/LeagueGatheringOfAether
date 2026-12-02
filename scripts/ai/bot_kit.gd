@@ -169,8 +169,9 @@ static func _walk(list, p: Dictionary, st: Dictionary, depth: int) -> void:
 						"mults": s.mults + [e.get("duration", 3.0)], "conds": s.conds, "dflt": 20.0})
 					p.dot = true
 					_mark(p, s, false)
-			"stun", "root", "silence", "taunt":
-				var cct: String = "stun" if type == "taunt" else type
+			"stun", "root", "silence", "taunt", "pin":
+				# A pin (Stasis) holds the target in place like a root.
+				var cct: String = "stun" if type == "taunt" else ("root" if type == "pin" else type)
 				if foe:
 					p.cc[cct] = maxf(float(p.cc.get(cct, 0.0)), _n(e.get("duration"), 1.0))
 					_mark(p, s, true)
@@ -653,12 +654,18 @@ static func heals(c: Champion) -> bool:
 ## Basic abilities in the order to max them: curated for known characters, otherwise by damage
 ## (and crowd control / healing) per second of cooldown.
 ## A character's fixed recommended build (the shop's "preset" and the first items of a bot's plan):
-## its "build" list in character.json, the curated one above, or [] (then Champion.recommended_build
-## falls back to a role build). Situational "@" entries take sensible defaults here.
+## its "build" list in character.json, its first curated "rules.builds" entry (Champion.curated_builds),
+## the curated one above, or [] (then Champion.recommended_build falls back to a role build).
+## Situational "@" entries take sensible defaults here.
 static func preset_build(d: Dictionary) -> Array:
 	var own = d.get("build")
 	if own is Array and not own.is_empty():
 		return own.filter(func(id): return id is String and Game.items.has(id))
+	var curated := Champion.curated_builds(d)
+	if not curated.is_empty() and curated.values()[0] is Array:
+		var first: Array = curated.values()[0].filter(func(id): return id is String and Game.items.has(id))
+		if not first.is_empty():
+			return first
 	var b = BUILDS.get(str(d.get("id", "")))
 	if b == null:
 		return []

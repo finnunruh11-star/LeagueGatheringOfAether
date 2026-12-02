@@ -1,0 +1,13 @@
+{
+ "bomb": {"sheet": "props/bomb.webp", "frame_width": 40, "frame_height": 40, "frames": 8, "fps": 12, "anchor": [20.0, 32.2]},
+ "boomerang": {"sheet": "props/boomerang.webp", "frame_width": 26, "frame_height": 44, "frames": 1, "fps": 12, "anchor": [11.2, 21.5]},
+ "hook_head": {"sheet": "props/hook_head.webp", "frame_width": 29, "frame_height": 18, "frames": 1, "fps": 12, "anchor": [3.2, 8.0]},
+ "chain": {"sheet": "props/chain.webp", "frame_width": 26, "frame_height": 12, "frames": 1, "fps": 12, "anchor": [13.0, 6.0]},
+ "pillar_rise": {"sheet": "props/pillar_rise.webp", "frame_width": 150, "frame_height": 185, "frames": 6, "fps": 24, "anchor": [68.0, 135.5], "top": [68.0, 40.5]},
+ "pillar": {"sheet": "props/pillar.webp", "frame_width": 134, "frame_height": 176, "frames": 8, "fps": 8, "anchor": [61.0, 130.5], "top": [61.0, 35.5]},
+ "pillar_break": {"sheet": "props/pillar_break.webp", "frame_width": 247, "frame_height": 267, "frames": 10, "fps": 24, "anchor": [124.0, 220.5], "top": [124.0, 125.5]},
+ "shard": {"sheet": "props/shard.webp", "frame_width": 38, "frame_height": 16, "frames": 1, "fps": 12, "anchor": [19.0, 8.0]},
+ "fairy": {"sheet": "props/fairy.webp", "frame_width": 26, "frame_height": 21, "frames": 8, "fps": 16, "anchor": [13.0, 11.0]},
+ "beam": {"sheet": "props/beam.webp", "frame_width": 29, "frame_height": 74, "frames": 1, "fps": 12, "anchor": [14.5, 37.0]},
+ "light_arrow": {"sheet": "props/light_arrow.webp", "frame_width": 124, "frame_height": 36, "frames": 1, "fps": 12, "anchor": [90.0, 18.0]}
+}

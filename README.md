@@ -91,7 +91,8 @@ units are gray. The HUD health bar and ground rings use the same palette.
 | | |
 |---|---|
 | Right mouse | move / attack (hold to keep moving). Turrets, inhibitors and the Nexus can't be clicked or attack-moved onto while they are still protected. |
-| Q W E R | quick cast on press by default. Hovering an ability on the bar shows its range around your champion and on the minimap. Settings also offers quick cast with an indicator on release and normal cast with left-click confirmation. Right-click cancels an armed cast. Targeted spells and ground-targeted areas cast out of range walk you into range first, then cast (like League); skillshots, dashes and blinks go off right away. |
+| Q W E R | quick cast on press by default. Hovering an ability on the bar shows its range around your champion and on the minimap. Settings also offers quick cast with an indicator on release and normal cast with left-click confirmation. Right-click cancels an armed cast. Targeted spells and ground-targeted areas cast out of range walk you into range first, then cast (like League); skillshots, dashes and blinks go off right away. Charged abilities (Link's Great Spin and Light Arrow, Sion's Q) always charge while you hold the key and fire when you let go; S cancels a charge. |
+| C | ability select, for abilities with several selectable versions (Link's gadgets): hold for a wheel at the cursor and flick toward one (or use the mouse wheel / 1-9 while holding), tap to swap back to the previous one. Also clickable in the tray above the ability. |
 | Ctrl + Q W E R | spend a skill point (or click the **+** above an ability) |
 | Alt + Q W E R | spend an empower point, for characters that have them (or click **UP**) |
 | Shift | show detailed ability numbers and scaling in champion select or while hovering the ability bar |
@@ -317,6 +318,15 @@ traps, knockbacks, beams, zones...), passives and sprites. The bundled character
   nobody can walk through (attacks and spells pass), a 3-second stun from across the screen, and an
   ultimate that speeds up any champion she picks while shattering every enemy around her. Her passive
   gives her 33% more gold, but items give her 10% less stats.
+- **Link** - The Legend of Zelda's Hero of Hyrule, a high-skill skirmisher (Top or Jungle). Master Sword
+  beams while he's above 90% health; a three-strike combo whose third strike is a Spin Attack (hold Q for a
+  Great Spin); a Hylian Shield whose Perfect Parry (the first 0.3 s) reflects projectiles and staggers melee
+  attackers; an Adventurer's Pouch of six gadgets with their own cooldowns, picked with the C wheel - Remote
+  Bomb, Boomerang, Hookshot, Cryonis, Stasis and Fairy Bottle - that combine with each other, the sword, the
+  shield and the terrain (bomb jumps over walls, shattering ice with a bomb, launching a bomb frozen in Stasis,
+  hookshotting onto his own ice pillar for a lookout, ricochets...); and a charged Light Arrow that crosses
+  the map. Both AD and AP builds work (the shop offers both). Bots never pick him. See
+  `characters/link/TEST.md` for what to try.
 
 Zeri's numbers are based on the [16.23 client data](https://raw.communitydragon.org/16.23/game/data/characters/zeri/zeri.bin.json).
 She uses CusOba's built-in visuals, older item pool, and collision rules. Wall abilities do not
@@ -426,6 +436,11 @@ Blender 4.5 (`characters/clorinde/art/`: model, IK pose solver with cloth/hair s
 animations, weapon trails and muzzle flashes). `clorinde_render.py` renders the 8 directions and
 `clorinde_sheets.py` packs them into `characters/clorinde/sprites/` (lossy WebP) and updates the
 sprite block of her character.json. Godot ignores the `.py` files.
+
+Link's sprites, props, icons and portrait come the same way from an original model built, rigged and
+animated by Python scripts for Blender 4.5 (`characters/link/art/`, rebuild commands in its README); his
+sprite block is the generated `characters/link/sprite.json`. His sounds are named cues
+(`characters/link/sfx/README.md`) that fall back to synthesized stand-ins until audio files are added.
 
 All four lane minion types use Blender-rendered PNGs in [assets/minions](./assets/minions),
 with separate blue and red palettes. Lane minions use League's gameplay radii (48 for melee and

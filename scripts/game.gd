@@ -225,6 +225,15 @@ func default_character() -> String:
 	return ids[0] if not ids.is_empty() else ""
 
 
+## Characters bots may get at random: all except those whose "rules" set "bot_pick": false (characters bots
+## can't play, e.g. Link). A bot can still be given one on purpose (--bot_char, the lobby).
+func bot_character_ids() -> Array:
+	var ids := characters.keys().filter(func(id) -> bool:
+		var rules = characters[id].get("rules") if characters[id] is Dictionary else null
+		return not (rules is Dictionary and rules.get("bot_pick", true) == false))
+	return ids if not ids.is_empty() else characters.keys()
+
+
 # ---------------------------------------------------------------- session ---
 
 func start_practice() -> void:
@@ -591,7 +600,7 @@ func set_setting(key: String, value) -> void:
 func add_bot(team: int, difficulty := "") -> void:
 	if not is_host() or characters.is_empty():
 		return
-	var ids := characters.keys()
+	var ids := bot_character_ids()
 	var cid: String = ids[randi() % ids.size()]
 	players[_next_bot] = {"name": "Bot %d" % -_next_bot, "team": team, "character": cid, "bot": true,
 		"summoners": default_summoners(cid), "difficulty": BotBrain.level_name(difficulty if difficulty != "" else prefs.bot_difficulty),
@@ -617,7 +626,7 @@ func _redeal_champion_cards() -> void:
 
 
 func _deal_champion_cards(pid: int) -> void:
-	var pool := characters.keys()
+	var pool := bot_character_ids() if players[pid].get("bot", false) else characters.keys()
 	if pool.is_empty():
 		return
 	var available := pool.duplicate()

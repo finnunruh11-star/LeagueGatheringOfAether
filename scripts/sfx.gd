@@ -51,6 +51,32 @@ static func _make(sound: String) -> AudioStreamWAV:
 			s.append_array(_sweep(1320.0, 1320.0, 0.14, 10.0, true))
 		"error":
 			s = _sweep(220.0, 180.0, 0.16, 6.0, true)
+		"swish":   # a blade cutting the air
+			s = _noise(0.16, 9.0, 0.6)
+			_mix(s, _sweep(900.0, 320.0, 0.16, 9.0, false), 0.25)
+		"clang":   # a hit stopped by a shield
+			s = _sweep(620.0, 560.0, 0.22, 7.0, true)
+			_mix(s, _noise(0.08, 25.0, 0.7), 0.7)
+		"ping":    # a perfect parry: bright metallic ring
+			s = _sweep(1760.0, 1700.0, 0.4, 3.0, false)
+			_mix(s, _sweep(2640.0, 2600.0, 0.4, 4.0, false), 0.5)
+			_mix(s, _noise(0.05, 30.0, 0.8), 0.6)
+		"chime":   # something is ready (sword beams back, full charge)
+			s = _sweep(1046.0, 1046.0, 0.09, 8.0, false)
+			s.append_array(_sweep(1568.0, 1568.0, 0.18, 6.0, false))
+		"ice":     # ice rising or cracking
+			s = _noise(0.25, 7.0, 0.9)
+			_mix(s, _sweep(2400.0, 1800.0, 0.25, 6.0, false), 0.3)
+		"whoosh":  # something thrown or a chain shooting out
+			s = _noise(0.3, 5.0, 0.15)
+			_mix(s, _sweep(240.0, 620.0, 0.3, 5.0, false), 0.3)
+		"fairy":   # a sparkling arpeggio
+			s = _sweep(1318.0, 1318.0, 0.07, 10.0, false)
+			s.append_array(_sweep(1568.0, 1568.0, 0.07, 10.0, false))
+			s.append_array(_sweep(2093.0, 2093.0, 0.07, 10.0, false))
+			s.append_array(_sweep(2637.0, 2637.0, 0.2, 6.0, false))
+		"click":   # a quick selection tick
+			s = _sweep(1400.0, 1200.0, 0.035, 30.0, true)
 		_:
 			s = _sweep(440.0, 440.0, 0.1, 10.0, false)
 	var bytes := PackedByteArray()

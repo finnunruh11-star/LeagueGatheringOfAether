@@ -38,6 +38,8 @@ var hits_structures := false
 var through_walls := true   # abilities fly over terrain unless their effect says "through_walls": false
 var last_hit = null
 var done := false
+var reflectable := true      # false: a parry can block it but never send it back ("reflectable": false)
+var reflected := false       # turned around by a parry (Projectile.reflect)
 var trail: Line2D
 var swept_hit: Callable
 var swept_wall: Callable
@@ -93,6 +95,7 @@ func init_ability(e: Dictionary, c: Dictionary, d: Vector2, homing_target) -> vo
 	hit_radius = Effects.num(e.get("hit_radius"), c, -1.0)
 	stop_on_champion = bool(e.get("stop_on_champion", false))
 	return_hits = bool(e.get("return_hits", true))
+	reflectable = bool(e.get("reflectable", true))
 	target = homing_target
 
 
@@ -112,6 +115,8 @@ func _physics_process(delta: float) -> void:
 		var to: Vector2 = target.global_position - global_position
 		if to.length() <= speed * delta + target.radius:
 			global_position = target.global_position
+			if _intercepted(target):
+				return
 			_hit(target)
 			_finish()
 			return
@@ -144,6 +149,9 @@ func _physics_process(delta: float) -> void:
 	for u in world.query(global_position, hit_radius if hit_radius >= 0.0 else radius, team, affects, hits_structures):
 		if u == ctx.get("caster") or hit_ids.has(u.net_id):
 			continue
+		if _intercepted(u):
+			hit_ids[u.net_id] = true
+			return
 		hit_ids[u.net_id] = true
 		_hit(u)
 		if done:
@@ -172,6 +180,51 @@ func _turn_back() -> void:
 		_run_end()
 
 
+## About to hit `u`: a character kit's "intercept" hook (Link's shield) may take the projectile over
+## (Projectile.reflect) or destroy it. True when it must not hit `u` now.
+func _intercepted(u) -> bool:
+	if not (u is Unit) or not u.hooks.has("intercept"):
+		return false
+	return bool(u.hooks.intercept.call(u, self))
+
+
+## Who sent this projectile (the attacker of a basic attack, the caster of an ability).
+func thrower() -> Unit:
+	var t = source if mode == "attack" else ctx.get("caster")
+	return t if is_instance_valid(t) and t is Unit else null
+
+
+## Sends the projectile back for `by` (a parry): it joins `by`'s team and flies along `new_dir`; homing
+## ones turn toward their thrower. Ability projectiles keep the thrower's numbers (their formulas read the
+## thrower's stats through "stats_from") but `by` gets the credit. Basic attacks deal their damage, no on-hit.
+func reflect(by: Unit, new_dir: Vector2) -> void:
+	var back := thrower()
+	team = by.team
+	reflected = true
+	if mode == "attack":
+		source = by
+		target = back if back != null and not back.dead else null
+		if target == null:
+			world.despawn(self)
+		return
+	var c := ctx.duplicate()
+	c.stats_from = back
+	c.caster = by
+	c.team = by.team
+	c.src_slot = "reflect"
+	c.ability = "Reflected " + str(ctx.get("ability", ""))
+	c.char = str(ctx.get("char", ""))
+	ctx = c
+	dir = new_dir.normalized() if new_dir.length() > 0.01 else -dir
+	rotation = dir.angle()
+	hit_ids.clear()
+	returning = false
+	traveled = 0.0
+	max_dist = maxf(max_dist, 600.0)
+	if target != null:
+		target = back if back != null and not back.dead and back.team != team else null
+
+
 func _attack_step(delta: float) -> void:
 	if not is_instance_valid(target) or target.dead:
 		world.despawn(self)
@@ -179,7 +232,13 @@ func _attack_step(delta: float) -> void:
 	var to: Vector2 = target.global_position - global_position
 	var step := speed * delta
 	if to.length() <= step + target.radius * 0.5:
-		if is_instance_valid(source):
+		if _intercepted(target):
+			return
+		if reflected:
+			# A parried basic attack: its damage, now dealt by the one who sent it back (no on-hit effects).
+			target.take_damage(damage, source if is_instance_valid(source) else null, "physical",
+				{"proc": true, "vfx": "spark", "col": color, "dir": dir.angle()})
+		elif is_instance_valid(source):
 			source.land_attack(target, damage, crit, attack, attack_pierce, to if to.length() > 1.0 else dir)
 		else:
 			target.take_damage(damage, null, "physical", {"attack": true})
@@ -213,6 +272,9 @@ func _swept_step(delta: float) -> void:
 			continue
 		hit_ids[u.net_id] = true
 		global_position = from + dir * float(entry.distance)
+		if _intercepted(u):
+			_finish()   # kit-scripted shots can be blocked, not sent back
+			return
 		if bool(swept_hit.call(u)) or pierce == 0:
 			_finish()
 			return
