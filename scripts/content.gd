@@ -70,7 +70,7 @@ const EFFECT_TYPES := [
 	"shield_break", "fire_event", "passive_cooldown", "reveal", "level_up", "xp", "bond_of_life",
 	"empower_point",
 	"tether", "taunt", "guard", "disarm",
-	"busy", "camera", "animation", "no_summoners",
+	"busy", "camera", "animation", "no_summoners", "sight",
 ]
 const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break", "on_wall"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).
@@ -511,8 +511,8 @@ static func _ability(a: Dictionary, slot: String, def: Dictionary, errors: Packe
 		effects = [effects]
 	ab.effects = effects
 	ab.icon = texture(def, a.icon) if a.has("icon") else null
-	if not ab.targeting in ["direction", "point", "self", "unit", "ally", "champion"]:
-		errors.append("%s %s: unknown targeting '%s' (use direction, point, self, unit, ally or champion)" % [def.id, slot, ab.targeting])
+	if not ab.targeting in ["direction", "point", "self", "unit", "ally", "champion", "vector"]:
+		errors.append("%s %s: unknown targeting '%s' (use direction, point, self, unit, ally, champion or vector)" % [def.id, slot, ab.targeting])
 	_validate(effects, "%s %s (%s)" % [def.id, slot.to_upper(), ab.name], errors)
 	if a.has("start_effects"):
 		var se = a.start_effects

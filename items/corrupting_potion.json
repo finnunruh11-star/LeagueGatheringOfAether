@@ -18,7 +18,7 @@
   "passives": [],
   "active": {
     "name": "Drink",
-    "description": "Use a charge to restore 100 health and 75 mana over 12s. Meanwhile your attacks and abilities that damage an enemy champion burn it for 15 magic damage over 3s (20 if you have no mana, half from area or periodic damage). Holds 3 charges, refilled at your fountain.",
+    "description": "Use a charge to restore 150 health and 50 mana over 12s. Meanwhile your attacks and abilities that damage an enemy champion burn it for 15-35 (by level) magic damage over 3s (half from area or periodic damage). Holds 3 charges, refilled at your fountain. (Its launch version, the strongest one.)",
     "cooldown": 0.5,
     "targeting": "self",
     "consume": true,
@@ -36,7 +36,7 @@
               {
                 "type": "dot",
                 "id": "corrupting_potion_burn",
-                "amount": "(15 + 5 * int(max_mana == 0)) / 3.0 * (1 - 0.5 * int(is_aoe or is_dot))",
+                "amount": "(15.0 + 20.0 * (min(level, 18.0) - 1.0) / 17.0) / 3.0 * (1 - 0.5 * int(is_aoe or is_dot))",
                 "duration": 3,
                 "interval": 0.5,
                 "damage_type": "magic",
@@ -48,7 +48,7 @@
       },
       {
         "type": "hot",
-        "amount": "100 / 12.0",
+        "amount": "150 / 12.0",
         "duration": 12,
         "interval": 0.5,
         "id": "corrupting_potion"
@@ -61,7 +61,7 @@
           {
             "type": "mana",
             "target": "self",
-            "amount": 6.25,
+            "amount": 4.1667,
             "if": "has('corrupting_potion_corruption')"
           }
         ]

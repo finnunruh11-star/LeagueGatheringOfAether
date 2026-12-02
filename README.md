@@ -50,6 +50,36 @@ Each bot in the lobby has a difficulty (the host picks it next to the bot; new b
 Bots understand abilities by reading their effects (`scripts/ai/bot_kit.gd`), so custom characters
 work too; the bundled ones also have curated builds and skill orders.
 
+### Bot positions and personalities
+Next to its difficulty, every bot has a **position** and a **personality** (host picks them in the lobby).
+
+| Position | |
+|---|---|
+| Any position | fills the map's free roles in order (default) |
+| Toplane / Midlane / ADC | goes to that lane (on maps that have it) |
+| Jungle | jungles (maps with a jungle) |
+| Support | sticks to its ADC, leaves the farm, helps allies fighting nearby |
+
+| Personality | |
+|---|---|
+| Standard | baseline |
+| Teamplayer | supportive: joins allies' fights, peels for them, bolder with them around |
+| E-Kitten | takes no resources (no farm, no kills), follows the richest ally and pushes them up; enchanter items |
+| Draven | only cares about itself: steals kills, holds its damage until it can kill alone, ignores allies and their calls, and ? pings them while dead |
+| Loner | keeps a bit of distance from teammates and stays in its own lane |
+| Mastermind | macro first: towers, objectives, invades the enemy jungle when it's safe; avoids even skirmishes; pings On My Way, Assist Me and jungle timers |
+| Goofball | plays for clips: off-meta builds (AP on AD champions...), level 1 invades, flashy Flash plays, wanders lanes - but reacts and dodges a bit better to make up for it |
+
+Normal and Scripting bots also play by their champion's **class** (`BotKit.CLASSES`, or
+`"rules": {"class": ...}` in character.json): assassins pick off low-health squishies and wait until
+their target is alone, tanks lead fights and peel, supports stay with their lane partner and leave
+the farm, marksmen and mages hit whatever is closest and safe. All of them get bolder with allies
+around and play safe when alone with enemies missing, take Dragon with nearby teammates (or when
+the enemy is down a champion), respect turrets more but dive for certain kills, and push towers
+when the enemy team is down a champion. A jungler that falls behind farms a lane to catch up;
+supports and junglers switch to Oracle Lens from level 7. After their first three core items, bots
+buy what the item suggestions recommend (see Autobuy).
+
 ## Controls
 Default keys - **every key can be changed in Settings** (main menu, lobby, or Esc in a match).
 The bottom of the screen always shows your current keys.
@@ -61,21 +91,22 @@ units are gray. The HUD health bar and ground rings use the same palette.
 | | |
 |---|---|
 | Right mouse | move / attack (hold to keep moving). Turrets, inhibitors and the Nexus can't be clicked or attack-moved onto while they are still protected. |
-| Q W E R | quick cast on press by default. Settings also offers quick cast with an indicator on release and normal cast with left-click confirmation. Right-click cancels an armed cast. Targeted spells and ground-targeted areas cast out of range walk you into range first, then cast (like League); skillshots, dashes and blinks go off right away. |
+| Q W E R | quick cast on press by default. Hovering an ability on the bar shows its range around your champion and on the minimap. Settings also offers quick cast with an indicator on release and normal cast with left-click confirmation. Right-click cancels an armed cast. Targeted spells and ground-targeted areas cast out of range walk you into range first, then cast (like League); skillshots, dashes and blinks go off right away. |
 | Ctrl + Q W E R | spend a skill point (or click the **+** above an ability) |
 | Alt + Q W E R | spend an empower point, for characters that have them (or click **UP**) |
 | Shift | show detailed ability numbers and scaling in champion select or while hovering the ability bar |
 | D / F | summoner spells (Flash, Ignite... picked in the lobby). Flash works while an ability charges or channels: the ability goes off from where you land. |
 | 1 2 3 5 6 7 | use item actives (aimed ones work like abilities). Drag an item onto another slot to move it - anywhere, not only in the shop. |
-| 4 | Stealth Ward trinket: every champion has one (2 charges, recharging in 210-120 s by average level). Wards turn invisible to enemies after 1 second, see 900 around them for 90-120 s and take 3 basic attacks; at most 3 per player. Not available in ARAM. |
-| P | shop (in your fountain or while dead; anywhere in Practice). Click for details; right-click or double-click to buy, including from the build row. Right-click an item you can't afford yet to **quick buy** its parts: the combination of components that uses the most gold. Shift+right-click removes a build entry. |
+| 4 | Trinket (swap it in the shop). **Stealth Ward** (default): 2 charges, recharging in 210-120 s by average level; wards turn invisible to enemies after 1 second, see 900 around them for 90-120 s and take 3 basic attacks; at most 3 per player. **Oracle Lens**: an 8 s sweep around you that reveals and blinds hidden enemy wards within 600 and shows stealthed enemies as outlines; recharges in 90-60 s. **Farsight Alteration** (level 9+): a visible ward up to 4000 away that sees 500 until killed (1 basic attack), at most 3; recharges in 198-99 s. A swapped-in trinket starts recharging (at most 60 s; ready at once in the first 90 s). Not available in ARAM. |
+| P | shop (in your fountain or while dead; anywhere in Practice). **Undo** (or Ctrl+Z) takes back your last buys/sells while you're still shopping. Click for details; right-click or double-click to buy, including from the build row. Right-click an item you can't afford yet to **quick buy** its parts: the combination of components that uses the most gold. Shift+right-click removes a build entry. |
 | A | arm attack-move, then left-click to issue it. Settings can choose the nearest enemy to you instead of the cursor and bind a separate instant Attack Move Click key. |
-| Backtick (` or ^ on QWERTZ) | target only champions with direct clicks and targeted spells; does not filter attack-move. Settings > Gameplay chooses hold (default), toggle or always on; the HUD shows when it's active. |
+| Backtick (` or ^ on QWERTZ) | target only champions with direct clicks and targeted spells; does not filter attack-move. In the default hold mode, holding it works while held and a quick tap switches it on or off; Settings > Gameplay can make the key a pure toggle or always on. The **Champions only** button above the minimap toggles it too. |
 | S | stop |
-| B | recall to base (8s, cancelled by damage or moving) |
+| B | recall to base (a 0.5s startup, then 8s; cancelled by damage or moving) |
 | Y or Z | lock/unlock camera (edge-pan or arrow keys when unlocked; speed in Settings), hold Space = center on your champion. A locked camera stays exactly on your champion. |
 | Mouse wheel | zoom |
 | Tab | hold to show the scoreboard (with creep score); hover an item to inspect it |
+| Tab (jungle timers) | the scoreboard lists every jungle camp's respawn time on maps with a jungle; click one to ping its timer to your team ("Dragon spawns at 12:30"), which also shows in the kill feed |
 | G / V / H | hold G for the tactical ping wheel, V for an immediate retreat ping, hold H for the vision wheel. Flick toward an option and release, or tap for Attention / Enemy Vision. Aim at the battlefield or minimap; only teammates see the markers. Artwork is temporary. |
 | Esc | menu (Resume / **Settings** / leave) |
 | F11 or Alt+Enter | fullscreen on/off anywhere (also Settings > Display; saved) |
@@ -86,8 +117,12 @@ units are gray. The HUD health bar and ground rings use the same palette.
 online) below. Kills appear underneath with the killer's portrait (smaller portraits for assists),
 crossed swords and the victim, in blue (your team) or red (enemies). The minimap shows champions as
 their portraits in blue or red circles (yours in gold) and draws the route you're walking as a white
-line. Critical damage numbers are larger and end in **!**. Your keystone rune sits on your portrait
-with its cooldown and stacks.
+line. Critical damage numbers are larger and end in **!**. Your keystone rune sits on your portrait with its
+cooldown and stacks; keystones also play their own visuals when they go off (Electrocute lightning, Dark Harvest's
+scythe and soul, Demolish crystals, Comet, Aery, Glacial ice...).
+
+**Stealth:** you and your allies see a stealthed champion as a see-through violet shimmer with an outline. Enemies
+who reveal it (standing close, a Control Ward, reveal effects, or hitting it) only see a flashing outline.
 
 **WASD mode** (Settings > Controls): W A S D walk, **left-click directly targets an enemy**
 (one attack, then you keep walking while you hold a direction), right-click still moves/attacks.
@@ -199,8 +234,14 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
   build for that character in order (the item, or its most expensive affordable component). Make a
-  build in the shop (Ctrl+click items or "Add to build") - until then it follows a recommended build
-  for your character's role. Builds are saved per character.
+  build in the shop (Ctrl+click items or "Add to build") - until then it follows the shop's
+  **suggested items** (default) or the character's **preset build** (switch it next to the
+  suggestions). Builds are saved per character.
+- **Suggested items:** the top of the shop's lower panel shows the 3 best items to buy next, like
+  League's recommended items, with the reason ("core build", "mythic first", "boots",
+  "anti-heal vs Mender", "vs magic damage", "vs tanky enemies"...). They follow your champion's
+  class, its preset build, what you own and the enemy team (their damage type, healing and
+  tankiness, and whether you're behind). Click one to inspect it, right-click to buy.
 - **Summoner spells:** pick two in the lobby (next to "Spells"): Flash, Ghost, Heal, Barrier, Exhaust,
   Ignite, Cleanse, Teleport (channel 4s to an allied tower; minions and wards too after 10:00) and
   Smite (600 true damage to a monster, minion or pet - secure buffs, Dragon and Baron), plus the ARAM spells Clarity and Mark

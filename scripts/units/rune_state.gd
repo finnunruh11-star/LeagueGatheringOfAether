@@ -13,6 +13,8 @@ var keystone: int
 var rotation := [8005, 8008, 8021, 8010, 8112, 8128, 9923, 8214, 8229, 8230, 8992, 8437, 8439, 8465, 8351, 8369, 8124, 8231, 8359]
 var rotation_index := 0
 var last_pos := Vector2.INF
+var _fx_t: Unit = null       # the unit the current proc is about (for its visual)
+var _fx_last := {}          # rune id -> when its visual was last sent
 
 
 func _init(champion: Champion, page: Dictionary) -> void:
@@ -34,6 +36,7 @@ func ready(id: int) -> bool:
 func proc(id: int, cooldown: float) -> void:
 	timers[id] = c.world.time + cooldown
 	cd_total[id] = cooldown
+	_visual(id)
 	if id == active_keystone() and c.world.time - float(_announced.get(id, -INF)) >= (3.0 if cooldown > 0.0 else 8.0):
 		# Keystones say so when they go off (everyone sees it, like League's rune effects).
 		_announced[id] = c.world.time
@@ -41,6 +44,23 @@ func proc(id: int, cooldown: float) -> void:
 			"color": Runes.tree_color(id), "size": 20, "team": c.team})
 	if keystone == 8358 and id == rotation[rotation_index]:
 		state.rotate = c.world.time + lerpf(9.0 if c.attack_def.ranged else 5.0, 7.0 if c.attack_def.ranged else 3.0, progress())
+
+
+## Sends the rune's visual (RuneFx) to every client, at most every so often per rune.
+const FX_GAP := {8008: 2.0, 8010: 3.0, 8992: 1.0, 8359: 1.0, 8021: 0.8}
+const FX_NONE := [8351, 8137, 8304, 8345, 8313, 8324, 8360, 8317]
+
+
+func _visual(id: int) -> void:
+	var now: float = c.world.time
+	if id in FX_NONE or now - float(_fx_last.get(id, -INF)) < float(FX_GAP.get(id, 0.3)):
+		return
+	_fx_last[id] = now
+	var d := {"id": id, "s": c.net_id, "pos": c.global_position}
+	if is_instance_valid(_fx_t) and not _fx_t.dead and _fx_t.global_position.distance_to(c.global_position) < 2500.0:
+		d.t = _fx_t.net_id
+		d.tp = _fx_t.global_position
+	c.world.fx("rune", d)
 
 
 ## The keystone in effect right now (Omnistone's current pick for 8358).
@@ -252,6 +272,7 @@ func defend(src: Unit, info: Dictionary, tags: Dictionary, dtype: String) -> voi
 
 
 func guard(ally: Champion, damage: float, victim_hp: float) -> void:
+	_fx_t = ally
 	var key := "guard_damage_%d" % ally.net_id
 	var window: Dictionary = state.get(key, {"total": 0.0, "end": 0.0})
 	if c.world.time >= window.end: window = {"total": 0.0, "end": c.world.time + 2.5}
@@ -274,6 +295,7 @@ func give_shield(target: Unit, amount: float, duration: float, id: int) -> void:
 
 
 func dealt(t: Unit, amount: float, tags: Dictionary) -> void:
+	_fx_t = t
 	if t.team == c.team or tags.get("proc", false):
 		return
 	var attack := bool(tags.get("attack", false) or tags.get("onhit", false))
@@ -369,6 +391,7 @@ func dealt(t: Unit, amount: float, tags: Dictionary) -> void:
 
 
 func multi_hit(t: Unit, amount: float, slot: String) -> void:
+	_fx_t = t
 	var now: float = c.world.time
 	var recent: Array = hits.get(t.net_id, [])
 	var window := 4.0 if has(8231) else 3.0
@@ -388,6 +411,7 @@ func multi_hit(t: Unit, amount: float, slot: String) -> void:
 
 
 func attack_champion(t: Unit) -> void:
+	_fx_t = t
 	var now: float = c.world.time
 	var ranged: bool = c.attack_def.ranged
 	if ready(8005):
@@ -427,6 +451,7 @@ func attack_champion(t: Unit) -> void:
 
 
 func launch_attack(t: Unit) -> void:
+	_fx_t = t
 	if t.is_champion and t.team != c.team and ready(9923):
 		proc(9923, 10.0)
 		state.blades = 3
@@ -462,6 +487,7 @@ func impaired(t: Unit) -> bool:
 
 
 func crowd_control(t: Unit, hard: bool, duration := 0.0) -> void:
+	_fx_t = t
 	if t.team == c.team or not t.is_champion:
 		return
 	if has(8463) and not t.dead:
@@ -483,9 +509,11 @@ func crowd_control(t: Unit, hard: bool, duration := 0.0) -> void:
 		while rays.size() < 3:
 			rays.append(origin + direction.rotated(1.05 if rays.size() == 1 else -1.05) * 550.0)
 		state.glacial = {"pos": origin, "rays": rays, "end": c.world.time + 3.0 + duration, "id": t.net_id}
+		c.world.fx("rune", {"id": 8351, "s": c.net_id, "pos": origin, "rays": rays})
 
 
 func support(t: Unit) -> void:
+	_fx_t = t
 	if t != c and t.team == c.team and t.is_champion and has(8465):
 		state["guard_%d" % t.net_id] = c.world.time + 2.5
 	if t != c and t.team == c.team and t.is_champion and ready(8214):
@@ -569,6 +597,7 @@ func tick(delta: float) -> void:
 		if is_instance_valid(target): hit(target, lerpf(30, 60, progress()), "magic")
 		state.erase("scorch")
 	if state.has("aftershock") and now >= state.aftershock:
+		c.world.fx("rune", {"id": 8439, "k": "boom", "s": c.net_id, "pos": c.global_position})
 		for t in c.world.query(c.global_position, 350, c.team):
 			hit(t, lerpf(40.0, 140.0, progress()) + 0.035 * c.stats.max_hp, "magic")
 		state.erase("aftershock")

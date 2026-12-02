@@ -30,9 +30,12 @@ const F_UNTARGETABLE := 262144
 const F_REVEAL0 := 524288     # revealed to team 0 ("reveal" effect); F_REVEAL0 << team
 const F_REVEAL1 := 1048576
 const F_DEBUFF := 2097152     # a stat buff applied by an enemy (shred, curses, slows of attack speed...)
+const F_SLEEP := 4194304      # asleep ("sleep" status): can't move, attack or cast; most damage wakes it
+const F_DROWSY := 8388608     # drowsy ("drowsy" status): slowed more and more, then falls asleep
 const NET_BASE := 25
-const HARD_CC := ["stun", "root", "slow", "silence", "dot", "grievous", "taunt"]
-const CC_TYPES := ["stun", "root", "slow", "silence", "taunt"]
+const HARD_CC := ["stun", "root", "slow", "silence", "dot", "grievous", "taunt", "drowsy", "sleep"]
+const CC_TYPES := ["stun", "root", "slow", "silence", "taunt", "drowsy", "sleep"]
+const WAKE_GRACE := 0.33     # a unit woken from "sleep" carries a "woke" mark this long (e.g. Darkrai's R may still target it)
 const COMBAT_TIME := 3.0
 const BOND_CAP := 2.0       # Bond of Life can't grow past this many times max HP (unless an effect sets "max")
 const BOND_COLOR := Color(0.9, 0.18, 0.38)
@@ -59,6 +62,36 @@ var is_ward := false        # wards: take 1 damage per basic attack, ignored by 
 var reveal := false         # reveals stealthed enemies inside its vision (control wards)
 var aggro_priority := 0.0   # added to towers' and minions' target score: negative = attacked first (Jürgen)
 var area_damage_taken := 1.0   # multiplier on damage from area effects ("aoe" hits), e.g. 0.5 for Ava's scarabs
+## How the local player sees this unit's stealth: 0 not stealthed, 1 own team (see-through with an
+## outline), 2 a revealed enemy (only a flashing outline).
+var stealth_look := 0
+var _anim_skipped := 0.0     # animation time not yet applied while off-screen
+var _anim_idle_t := 0.0
+var _stealth_mat: ShaderMaterial
+static var _stealth_shader: Shader
+const STEALTH_SHADER := """
+shader_type canvas_item;
+uniform vec4 line_col : source_color = vec4(0.75, 0.55, 1.0, 1.0);
+uniform vec4 fill_col : source_color = vec4(0.55, 0.45, 1.0, 1.0);
+uniform float fill = 0.4;
+uniform float width = 2.5;
+uniform float alpha = 1.0;
+void fragment() {
+	vec4 t = texture(TEXTURE, UV);
+	vec2 px = TEXTURE_PIXEL_SIZE * width;
+	float a = 0.0;
+	for (int i = 0; i < 12; i++) {
+		float an = float(i) * 0.5235988;
+		a = max(a, texture(TEXTURE, UV + vec2(cos(an), sin(an)) * px).a);
+	}
+	float edge = clamp(a - t.a, 0.0, 1.0);
+	float band = 0.5 + 0.5 * sin(UV.y * 90.0 - TIME * 7.0 + UV.x * 25.0);
+	vec3 body = mix(t.rgb, fill_col.rgb, 0.6) + fill_col.rgb * 0.35 * band;
+	vec4 inner = vec4(body, t.a * fill * (0.8 + 0.4 * band));
+	COLOR = mix(inner, vec4(line_col.rgb, line_col.a), edge);
+	COLOR.a = max(inner.a, edge * line_col.a) * alpha;
+}
+"""
 ## Character-kit callbacks (see Kits): hook name -> Callable. Empty for almost every unit.
 ##   "guard_hit"(unit, src, hit)  a hit landed while a "guard" status was up
 ##   "ally_damage"(unit, victim, dealt)  this unit (or its summon) damaged its own team
@@ -326,14 +359,25 @@ func _separate() -> void:
 	if stats.get("ghost", 0.0) > 0.0:
 		return
 	var push := Vector2.ZERO
-	for u in world.units:
-		if u == self or u.dead or not u.separate or u.stats.get("ghost", 0.0) > 0.0:
-			continue
-		var d: Vector2 = global_position - u.global_position
-		var min_d: float = pathing_radius() + u.pathing_radius()
-		var l: float = d.length()
-		if l < min_d:
-			push += (d / l if l > 0.01 else Vector2.from_angle(randf() * TAU)) * (min_d - l)
+	var grid: Dictionary = world.separation_grid()
+	var my_r := pathing_radius()
+	var p := global_position
+	var reach: float = my_r + world._sep_max_r
+	var c0 := Vector2i(floori((p.x - reach) / world.SEP_CELL), floori((p.y - reach) / world.SEP_CELL))
+	var c1 := Vector2i(floori((p.x + reach) / world.SEP_CELL), floori((p.y + reach) / world.SEP_CELL))
+	for cx in range(c0.x, c1.x + 1):
+		for cy in range(c0.y, c1.y + 1):
+			var cell = grid.get(Vector2i(cx, cy))
+			if cell == null:
+				continue
+			for u in cell:
+				if u == self:
+					continue
+				var d: Vector2 = p - u.global_position
+				var min_d: float = my_r + u.pathing_radius()
+				var l: float = d.length()
+				if l < min_d:
+					push += (d / l if l > 0.01 else Vector2.from_angle(randf() * TAU)) * (min_d - l)
 	velocity += push * 6.0
 
 
@@ -412,18 +456,19 @@ func taunted_by() -> Unit:
 
 func can_move() -> bool:
 	return not dead and not is_structure and forced == null and stats.move_speed > 0.0 and not has_status("stun") \
-		and not has_status("root") and not has_status("stasis") and not has_status("busy")
+		and not has_status("root") and not has_status("stasis") and not has_status("busy") and not has_status("sleep")
 
 
 func can_attack() -> bool:
 	return not dead and forced == null and stats.attack_damage > 0.0 and not has_status("stun") and not has_status("stasis") \
-		and not has_status("guard") and not has_status("busy") and not has_status("disarm")
+		and not has_status("guard") and not has_status("busy") and not has_status("disarm") and not has_status("sleep")
 
 
 ## `over_attacks`: the ability may interrupt a basic attack that is about to land or recovering.
-func can_cast(over_attacks := false, during_dash := false) -> bool:
+func can_cast(over_attacks := false, during_dash := false, ignore_guard := false) -> bool:
 	return (over_attacks or not attack_action_locked()) and not dead and (forced == null or (during_dash and forced.dash)) and not has_status("stun") and not has_status("silence") \
-		and not has_status("stasis") and not has_status("guard") and not has_status("taunt") and not has_status("busy")
+		and not has_status("stasis") and (ignore_guard or not has_status("guard")) and not has_status("taunt") and not has_status("busy") \
+		and not has_status("sleep") and not has_status("no_cast")
 
 
 func trigger(_event: String, _target = null, _pos = null, _extra := {}, _only := "") -> bool:
@@ -647,6 +692,9 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			trigger("blocked", source, null, _hit_vars(hit, amount, dtype))
 		return 0.0
 	var src = source if is_instance_valid(source) and source != self else null
+	# Hitting a stealthed enemy briefly reveals it (as a flashing outline) to the attacker's team.
+	if src != null and flags & F_STEALTH and not is_ward and src.team != team and src.team <= 1:
+		add_status({"type": "reveal", "time": 1.0, "team": src.team}, src, "hit_reveal_%d" % src.team)
 	# Friendly fire (Ava): the attacker gains nothing from hitting its own team.
 	var friendly: bool = src != null and _credit_of(src).team == team
 	var raw := bool(hit.get("raw", false))
@@ -687,6 +735,7 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			self.rune_state.check_orb(float(info.amount), dtype)
 		var vars := _hit_vars(hit, amount, dtype, before_mit)
 		vars["dmg_info"] = info
+		vars["_victim"] = self
 		if src != null and not friendly:
 			src.trigger("deal_damage_pre", self, null, vars)
 		vars.dmg = info.amount
@@ -711,6 +760,9 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 	hp -= amount
 	flash = 0.12
 	hurt_t = world.time
+	# Sleep: a hit wakes the unit, except damage over time and hits marked "no_wake" (Darkrai's passive).
+	if not statuses.is_empty() and not hit.get("dot", false) and not hit.get("no_wake", false) and dealt > 0.0:
+		wake(src)
 	var credit = src
 	if src != null and friendly:
 		credit = _credit_of(src)
@@ -969,9 +1021,32 @@ func _interrupted() -> void:
 	recovery_lock = 0.0
 
 
+## Ends every "sleep" status at once (a hit landed). Each one's `on_wake` effects run as whoever put the unit
+## to sleep, aimed at this unit (e.g. Darkrai's E: bonus damage), and the unit carries a "woke" mark for
+## WAKE_GRACE seconds (expressions: t_has_any('woke')).
+func wake(by = null) -> void:
+	var slept: Array = statuses.filter(func(s): return s.type == "sleep")
+	if slept.is_empty():
+		return
+	statuses = statuses.filter(func(s): return s.type != "sleep")
+	stats_dirty = true
+	add_status({"type": "mark", "id": "woke", "time": WAKE_GRACE}, by if is_instance_valid(by) else null, "woke")
+	if Game.debug_log:
+		print("[status] t=%.2f %s wakes up" % [world.time, display_name])
+	for s in slept:
+		var fx = s.get("on_wake")
+		if fx is Array and not fx.is_empty() and s.get("wake_ctx") is Dictionary and is_instance_valid(s.source):
+			# Runs after the waking hit has been counted (bonus damage is a hit of its own).
+			var c: Dictionary = Effects.sub(s.wake_ctx, {"target": self, "pos": global_position, "origin": global_position})
+			world.schedule(0.0, func():
+				if not dead:
+					Effects.run(fx, c))
+
+
 func cleanse(cc_only := false) -> void:
 	var types: Array = CC_TYPES if cc_only else HARD_CC
-	statuses = statuses.filter(func(s): return not s.type in types)
+	# Suppression (a stun with "suppress") can't be cleansed.
+	statuses = statuses.filter(func(s): return not s.type in types or bool(s.get("suppress", false)))
 	stats_dirty = true
 
 
@@ -986,13 +1061,22 @@ func _update_statuses(delta: float) -> void:
 		elif s.type == "slow" and s.has("decay_from"):
 			s.amount = s.decay_from * clampf(s.time / s.total, 0.0, 1.0)
 			stats_dirty = true
+		elif s.type == "drowsy":
+			stats_dirty = true   # its slow grows every frame
+			if s.time <= 0.0 and float(s.get("sleep", 0.0)) > 0.0:
+				# Drowsy ran out (not removed): the unit falls asleep.
+				var sl := {"type": "sleep", "time": float(s.sleep)}
+				for k in ["id", "on_wake", "wake_ctx"]:
+					if s.has(k):
+						sl[k] = s[k]
+				add_status(sl, s.source, str(s.key))
 		if s.type == "dot" or s.type == "hot":
 			s.tick -= delta
 			if s.tick <= 0.0:
 				s.tick += s.interval
 				if s.type == "dot":
 					if s.has("live") and is_instance_valid(s.source):
-						s.amount = Effects.num(s.live, Effects.sub(s.live_ctx, {"target": self}), s.amount)
+						s.amount = Effects.dmg_num(s.live, Effects.sub(s.live_ctx, {"target": self}), s.amount) if s.type == "dot" else Effects.num(s.live, Effects.sub(s.live_ctx, {"target": self}), s.amount)
 					take_damage(s.amount * s.interval, s.source, s.dtype, {"vfx": "dot", "col": s.get("col", Color(1, 0.5, 0.2)),
 						"dot": true, "ability": s.get("src_slot", ""), "item": s.get("item", ""), "raw": s.get("raw", false),
 						"proc": s.get("proc", false), "vamp": s.get("vamp", 0.0)})
@@ -1040,6 +1124,9 @@ func recompute_stats() -> void:
 				slow = maxf(slow, s.amount)
 		elif s.type == "guard":
 			slow = maxf(slow, float(s.get("slow", 0.0)))
+		elif s.type == "drowsy":
+			# Drowsy: the slow grows from 0 to its full `slow` over the drowsy time.
+			slow = maxf(slow, float(s.get("slow", 0.0)) * clampf(1.0 - float(s.time) / maxf(float(s.get("total", 1.0)), 0.01), 0.0, 1.0))
 	if not mult.is_empty():
 		pre_mult = st.duplicate()
 	elif not pre_mult.is_empty():
@@ -1138,6 +1225,8 @@ func _compute_flags() -> int:
 			"grievous": f |= F_GRIEVOUS
 			"untargetable": f |= F_UNTARGETABLE
 			"reveal": f |= F_REVEAL0 << clampi(int(s.get("team", 0)), 0, 1)
+			"sleep": f |= F_SLEEP
+			"drowsy": f |= F_DROWSY
 	if forced != null and not forced.dash:
 		f |= F_AIR
 	if dead:
@@ -1337,12 +1426,22 @@ func _process(delta: float) -> void:
 	squash = move_toward(squash, 0.0, delta * 5.0)
 	kick = kick.lerp(Vector2.ZERO, minf(14.0 * delta, 1.0))
 	_update_ghost_hp(delta)
-	_afterimages(delta)
+	var shown := world == null or world.on_screen(global_position, (900.0 if is_structure else 260.0) + radius * 3.0)
+	if shown:
+		_afterimages(delta)
 	_update_status_fx()
-	if sprite != null:
-		_update_sprite(delta)
-	queue_redraw()
-	overlay.queue_redraw()
+	_update_stealth_look()
+	# Off-screen units pause their sprite animation (it resumes when they come into view).
+	if sprite != null and (shown or _anim_idle_t <= 0.0):
+		_update_sprite(delta + _anim_skipped)
+		_anim_skipped = 0.0
+		_anim_idle_t = 0.25
+	elif sprite != null:
+		_anim_skipped = minf(_anim_skipped + delta, 0.25)
+		_anim_idle_t -= delta
+	if shown:
+		queue_redraw()
+		overlay.queue_redraw()
 
 
 ## Visual reaction to a hit (played on every client by the hit FX).
@@ -1769,7 +1868,7 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 
 ## Freezes the current pose on top and fades it out over `length` seconds.
 func _begin_fade(length: float) -> void:
-	if length <= 0.0:
+	if length <= 0.0 or stealth_look != 0:
 		return
 	_fade.texture = sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
 	_fade.flip_h = sprite.flip_h
@@ -1781,7 +1880,46 @@ func _begin_fade(length: float) -> void:
 	_fade_t = length
 
 
+func _update_stealth_look() -> void:
+	var look := 0
+	if world != null and not dead and flags & F_STEALTH:
+		look = 1 if team == world.local_team or world.local_team > 1 else 2
+	if look != stealth_look and sprite == null:
+		queue_redraw()
+	stealth_look = look
+	if sprite == null:
+		return
+	if look == 0:
+		if sprite.material != null:
+			sprite.material = null
+		return
+	if _stealth_mat == null:
+		if _stealth_shader == null:
+			_stealth_shader = Shader.new()
+			_stealth_shader.code = STEALTH_SHADER
+		_stealth_mat = ShaderMaterial.new()
+		_stealth_mat.shader = _stealth_shader
+	sprite.material = _stealth_mat
+	if _fade != null:
+		_fade.visible = false
+	var m := _stealth_mat
+	m.set_shader_parameter("alpha", modulate.a)
+	if look == 1:
+		# You and your allies: a see-through violet shimmer with a steady outline.
+		m.set_shader_parameter("fill", 0.42)
+		m.set_shader_parameter("width", 2.2)
+		m.set_shader_parameter("line_col", Color(0.8, 0.6, 1.0, 0.65 + 0.25 * sin(life * 3.0)))
+	else:
+		# A revealed enemy: no body, only an outline that flashes.
+		var pulse := pow(0.5 + 0.5 * sin(life * 11.0), 2.0)
+		m.set_shader_parameter("fill", 0.0)
+		m.set_shader_parameter("width", 3.0)
+		m.set_shader_parameter("line_col", Color(1.0, 0.3 + 0.4 * pulse, 0.85, 0.25 + 0.75 * pulse))
+
+
 func _tint() -> Color:
+	if flags & F_SLEEP:
+		return Color(0.72, 0.72, 1.05)
 	if flags & F_STUN:
 		return Color(1, 1, 0.6)
 	if flags & F_SLOW:
@@ -1823,7 +1961,10 @@ func _draw() -> void:
 	_draw_ground()
 	draw_set_transform(_body_offset(), 0.0, _squash_scale())
 	if sprite == null:
-		_draw_body()
+		if stealth_look == 2:
+			draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color(1.0, 0.45, 0.9, 0.3 + 0.7 * pow(0.5 + 0.5 * sin(life * 11.0), 2.0)), 3.0, true)
+		else:
+			_draw_body()
 	draw_set_transform(_body_offset())
 	_draw_statuses()
 	draw_set_transform(Vector2.ZERO)
@@ -1855,8 +1996,8 @@ func _draw_windup() -> void:
 ## Shadow, team ring and hover highlight (stays on the ground).
 func _draw_ground() -> void:
 	draw_set_transform(Vector2(0, radius * 0.75), 0.0, Vector2(1.0, 0.45))
-	if sprite_info == null or sprite_info.shadow:
-		draw_circle(Vector2.ZERO, radius * 1.05, Color(0, 0, 0, 0.32))
+	if (sprite_info == null or sprite_info.shadow) and stealth_look != 2:
+		draw_circle(Vector2.ZERO, radius * 1.05, Color(0, 0, 0, 0.32 if stealth_look == 0 else 0.14))
 	if world != null and not dead:
 		if not is_structure:
 			draw_arc(Vector2.ZERO, radius * 1.22, 0, TAU, 40, Color(ring_color(), 0.85 if is_champion else 0.5), 5.0 if is_champion else 3.0, true)
@@ -1895,7 +2036,12 @@ func _draw_statuses() -> void:
 		for i in 3:
 			var a := t * 5.0 + i * TAU / 3.0
 			_star(Vector2(cos(a) * radius * 0.75, -radius - 10.0 + sin(a) * 4.0), 6.0, Color(1, 0.9, 0.25))
-	if flags & F_RECALL:
+	if flags & F_RECALL and self is Champion and self.recall_timer > 8.0:
+		# Recall startup: the ring closes in and brightens before the channel starts.
+		var k: float = clampf((8.0 + Champion.RECALL_STARTUP - float(self.recall_timer)) / Champion.RECALL_STARTUP, 0.0, 1.0)
+		draw_arc(Vector2.ZERO, (radius + 14.0) * (2.2 - 1.2 * k), 0, TAU, 40, Color(0.5, 0.75, 1.0, 0.3 + 0.6 * k), 2.0 + 2.0 * k, true)
+		draw_arc(Vector2.ZERO, (radius + 14.0) * (2.2 - 1.2 * k), t * 4.0, t * 4.0 + TAU * k, 30, Color(0.85, 0.95, 1.0, 0.8), 3.0, true)
+	elif flags & F_RECALL:
 		var pulse := 0.5 + 0.5 * sin(t * 6.0)
 		draw_arc(Vector2.ZERO, radius + 14.0, 0, TAU, 40, Color(0.5, 0.75, 1.0, 0.5 + 0.4 * pulse), 3.0, true)
 		draw_rect(Rect2(-radius * 0.55, -radius * 3.2, radius * 1.1, radius * 3.2), Color(0.55, 0.75, 1.0, 0.12 + 0.08 * pulse))
@@ -2002,7 +2148,7 @@ func _draw_bond(n: CanvasItem, r: Rect2) -> void:
 
 func _draw_status_icons(n: Node2D, y: float) -> void:
 	var icons := []
-	for pair in [[F_STUN, "stun"], [F_ROOT, "root"], [F_SILENCE, "silence"], [F_SLOW, "slow"], [F_DOT, "dot"],
+	for pair in [[F_SLEEP, "sleep"], [F_DROWSY, "drowsy"], [F_STUN, "stun"], [F_ROOT, "root"], [F_SILENCE, "silence"], [F_SLOW, "slow"], [F_DOT, "dot"],
 			[F_HOT, "hot"], [F_BUFF, "buff"], [F_DEBUFF, "debuff"], [F_INVULN, "invuln"]]:
 		if flags & pair[0]:
 			icons.append(pair[1])

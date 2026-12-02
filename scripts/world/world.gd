@@ -71,6 +71,7 @@ var proj_layer: Node2D
 var fx_layer: Node2D
 var fog: FogOfWar
 var indicator: DrawNode
+var hover_slot := ""   # the ability icon under the mouse (HUD): its range is shown around you and on the minimap
 var camera: Camera2D
 var hud: Hud
 
@@ -91,15 +92,20 @@ var _cursor_attack := false
 var _cam_hold := false             # camera_center key held
 var _amove_ring := 0.0             # attack-range ring flash after an instant attack-move
 var _steer_sent := Vector2.ZERO    # last WASD direction sent to the host
+var _press_slot := ""   # a "press_cast" ability whose key is held (its release sends "slot_release")
 var _sion_q_held := false
 var _sion_steer_timer := 0.0
-var _champs_toggle := false        # target-champions-only switched on by its key ("toggle" mode)
 var soft_target: Unit = null       # Action controls: the enemy an attack goes for right now (white marker)
 var aiming := false                # Action controls: right mouse held - attacks and skills go where you point
 var _attack_held := false          # Action controls: left mouse held for attacks
 var _sticky: Unit = null           # Action controls: the unit you fight keeps targeting priority for a while
 var _sticky_t := -100.0
 var _retarget_t := 0.0
+var _vec_start := Vector2.INF     # first point of a "vector" ability while its key is held (Wynn's Q)
+var _cursor_t := 0.0              # "track_cursor" characters: time until the cursor is sent again
+var _cursor_sent := Vector2.INF
+var _champs_toggle := false        # target-champions-only switched on (its key, a tap of it, or the HUD button)
+var _champs_press_ms := 0
 var pings := PINGS.new()
 
 
@@ -206,18 +212,20 @@ func begin() -> void:
 		spawn("tower", s)
 	var per_team := [0, 0]
 	var start_gold := float(map.data.get("start_gold", 500.0))
+	var roles := _assign_roles(config.players)
 	for pid in config.players:
 		var p: Dictionary = config.players[pid]
 		var t := clampi(int(p.team), 0, 1)
 		var off := Vector2(0, 70).rotated(per_team[t] * 2.1) if per_team[t] > 0 else Vector2.ZERO
 		var gone: bool = online and pid != 1 and not bool(p.get("bot", false)) and not Game.players.has(pid)
-		var role := map.role_lane(per_team[t])
+		var role: int = roles[pid].lane
 		var sums: Array = p.get("summoners", Game.default_summoners(p.character)).duplicate()
 		if role < 0 and bool(p.get("bot", false)) and jungle != null and Game.summoners.has("smite") and not "smite" in sums and sums.size() == 2:
 			sums[1 if sums[0] == "flash" else 0] = "smite"  # bot junglers take Smite
 		var c: Champion = spawn("champion", {"peer": pid, "team": t, "character": p.character, "name": p.name, "gold": start_gold,
 			"bot": bool(p.get("bot", false)) or gone, "difficulty": str(p.get("difficulty", "normal")),
-			"pos": map.spawn_point(t) + off, "lane": role, "summoners": sums, "runes": p.get("runes", {})})
+			"pos": map.spawn_point(t) + off, "lane": role, "summoners": sums, "runes": p.get("runes", {}),
+			"position": roles[pid].position, "personality": str(p.get("personality", "standard"))})
 		for k in int(map.data.get("start_level", 1)) - 1:
 			c.cheat("level")
 		if mayhem:
@@ -228,6 +236,54 @@ func begin() -> void:
 	wave_timer = map.first_wave
 	if jungle != null:
 		sync_jungle()
+
+
+## Lanes for everyone: bots with a lobby position take that role first, everyone else fills the
+## map's free roles in "lane_order" (a lane listed twice is the support's). -> pid -> {lane, position}
+func _assign_roles(players: Dictionary) -> Dictionary:
+	var out := {}
+	var order: Array = map.lane_order.duplicate() if not map.lane_order.is_empty() else range(maxi(map.lane_count(), 1))
+	var slot_pos := []
+	var seen := {}
+	for l in order:
+		var lane := int(l)
+		var name := "jungle" if lane < 0 else map.lane_name(lane).to_lower()
+		var p := "jungle" if lane < 0 else ("support" if seen.has(lane) else ("adc" if name.begins_with("bot") else
+			("top" if name.begins_with("top") else ("mid" if name.begins_with("mid") else "auto"))))
+		seen[lane] = true
+		slot_pos.append(p)
+	for t in 2:
+		var free := range(order.size())
+		var team_ids := []
+		for pid in players:
+			if clampi(int(players[pid].team), 0, 1) == t:
+				team_ids.append(pid)
+		for pid in team_ids:
+			var want := BotBrain.position_name(players[pid].get("position", "auto")) if bool(players[pid].get("bot", false)) else "auto"
+			if want == "auto":
+				continue
+			var k := -1
+			for i in free:
+				if slot_pos[i] == want:
+					k = i
+					break
+			if k < 0 and want != "jungle":
+				for i in order.size():
+					if slot_pos[i] == want:
+						k = i   # taken twice (two bots asked for it): share the lane
+						break
+			if k < 0:
+				continue
+			free.erase(k)
+			out[pid] = {"lane": int(order[k]), "position": want}
+		var n := 0
+		for pid in team_ids:
+			if out.has(pid):
+				continue
+			var k: int = free.pop_front() if not free.is_empty() else posmod(n, order.size())
+			n += 1
+			out[pid] = {"lane": int(order[k]), "position": slot_pos[k]}
+	return out
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -582,19 +638,30 @@ func _send_team_ping(pid: int, team: int, args: Array) -> void:
 		return
 	var kind: String = args[0]
 	var at: Vector2 = args[1]
+	var text: String = str(args[2]) if args.size() > 2 else ""
+	var who: String = champions[pid].player_name if champions.has(pid) else ""
 	if team == local_team:
-		_receive_team_ping(kind, at)
+		_receive_team_ping(kind, at, text, who)
 	if online:
 		for peer in multiplayer.get_peers():
 			var recipient: Champion = champions.get(peer)
 			if recipient != null and recipient.team == team:
-				_receive_team_ping.rpc_id(peer, kind, at)
+				_receive_team_ping.rpc_id(peer, kind, at, text, who)
+
+
+## A bot (host side) pings its team like a player would (rate limited the same way).
+func bot_ping(c: Champion, kind: String, at: Vector2, text := "") -> void:
+	if c == null or ended or not started:
+		return
+	_send_team_ping(c.peer, c.team, [kind, at, text] if text != "" else [kind, at])
 
 
 @rpc("authority", "call_remote", "reliable")
-func _receive_team_ping(kind: String, at: Vector2) -> void:
+func _receive_team_ping(kind: String, at: Vector2, text := "", who := "") -> void:
 	if not ended and not closing:
-		pings.show_ping(kind, at)
+		pings.show_ping(kind, at, text)
+		if text != "" and hud != null:
+			hud.announce("%s: %s" % [who, text] if who != "" else text, World.PINGS.color(kind))
 
 
 func _input(event: InputEvent) -> void:
@@ -875,12 +942,57 @@ func cheats_allowed() -> bool:
 	return not aram and (not online or bool(map.data.get("cheats", false)))
 
 
+## The world-space area the camera shows this frame; units outside it skip redrawing (see Unit._process).
+var _view_frame := -1
+var _view_rect := Rect2()
+
+
+func on_screen(p: Vector2, margin: float) -> bool:
+	var f := Engine.get_process_frames()
+	if f != _view_frame:
+		_view_frame = f
+		if camera == null or not is_inside_tree():
+			_view_rect = Rect2(-1e9, -1e9, 2e9, 2e9)
+		else:
+			var size := get_viewport_rect().size / camera.zoom
+			_view_rect = Rect2(camera.get_screen_center_position() - size * 0.5, size)
+	return _view_rect.grow(margin).has_point(p)
+
+
+## Units that push each other apart, bucketed into a grid once per physics tick (see Unit._separate).
+const SEP_CELL := 128.0
+var _sep_frame := -1
+var _sep_grid := {}
+var _sep_max_r := 0.0
+
+
+func separation_grid() -> Dictionary:
+	var f := Engine.get_physics_frames()
+	if f != _sep_frame:
+		_sep_frame = f
+		_sep_grid.clear()
+		_sep_max_r = 0.0
+		for u in units:
+			if u.dead or not u.separate or u.stats.get("ghost", 0.0) > 0.0:
+				continue
+			var r: float = u.pathing_radius()
+			_sep_max_r = maxf(_sep_max_r, r)
+			var c := Vector2i(floori(u.global_position.x / SEP_CELL), floori(u.global_position.y / SEP_CELL))
+			if _sep_grid.has(c):
+				_sep_grid[c].append(u)
+			else:
+				_sep_grid[c] = [u]
+	return _sep_grid
+
+
 ## Whether `u` can be seen by `viewer_team` (fog of war and stealth).
 func can_see(u: Unit, viewer_team: int) -> bool:
 	if u.team == viewer_team:
 		return true
 	if fog != null and fog.enabled:
 		return fog.sees(u, viewer_team)
+	if viewer_team <= 1 and u.flags & (Unit.F_REVEAL0 << viewer_team):
+		return true
 	if u.flags & Unit.F_STEALTH and not _revealed(u, viewer_team):
 		return false
 	return true
@@ -990,9 +1102,12 @@ func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> vo
 			"c": hit.get("col", Color.WHITE), "r": float(hit.get("dir", randf() * TAU)), "s": src.net_id if src != null else 0,
 			"crit": bool(hit.get("crit", false))})
 	if src != null and src.is_champion and victim.is_champion:
+		# hit.by: the unit that physically landed a hit credited to a champion (Lilly's zombies): towers go for it.
+		var body = hit.get("by")
+		var culprit: Unit = body if body is Unit and is_instance_valid(body) and not body.dead else src
 		for t in structures:
 			if t.team == victim.team and t.global_position.distance_to(victim.global_position) < t.stats.attack_range + 300.0:
-				t.aggro(src)
+				t.aggro(culprit)
 	# Basic attacks and targeted spells (not skillshots or areas) call nearby minions for help.
 	if src != null and src.is_champion and victim.team != src.team and (hit.get("attack", false) or hit.get("targeted", false)):
 		src.aggro_target_id = victim.net_id
@@ -1195,7 +1310,11 @@ func pick_unit(pos: Vector2, team: int, enemy: bool, tolerance: float, structs :
 			continue
 		if attack_only and u.is_structure and u.is_protected():
 			continue
-		var d: float = u.global_position.distance_to(pos) - u.selection_radius()
+		# Clicks land anywhere on the body: the distance is to a line from the feet up to near the health bar
+		# (the sprite stands on its position), not only to the feet.
+		var body_top: Vector2 = u.global_position + Vector2(0, minf(u.bar_top() * 0.85, -u.radius * 0.5))
+		var near: Vector2 = Geometry2D.get_closest_point_to_segment(pos, u.global_position, body_top)
+		var d: float = near.distance_to(pos) - u.selection_radius()
 		if d <= tolerance and d < bd:
 			bd = d
 			best = u
@@ -1333,12 +1452,29 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif _sion_q_held:
 				_release_sion_q()
 			return
+		# "press_cast" abilities cast on key press in every cast mode, and releasing the key sends
+		# "slot_release" with the cursor (Lilly's W: hold to see two cards, release to pick one).
+		if pressed and slot in Champion.SLOTS and aim_ability(slot) != null and bool(aim_ability(slot).get("press_cast", false)):
+			aim_slot = ""
+			amove_armed = false
+			_press_slot = slot
+			_cast(slot)
+			return
+		if not pressed and _press_slot == slot:
+			_press_slot = ""
+			send_command("slot_release", [slot, get_global_mouse_position()])
+			return
 		if pressed:
 			var ab = aim_ability(slot)
 			amove_armed = false
 			if action_mode() and not aiming:
 				aim_slot = ""
 				_action_cast(slot)
+				return
+			if _is_vector(slot):
+				# Two points (like Viktor's E): pressing sets the first one, releasing aims and casts.
+				aim_slot = slot
+				_vec_start = _vector_start(slot)
 				return
 			if _casts_on_release(slot) and not channeling(slot):
 				aim_slot = slot
@@ -1348,7 +1484,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cast(slot)
 				return
 			aim_slot = slot
-		elif aim_slot == slot and (Game.prefs.cast_mode == "indicator" or _casts_on_release(slot)):
+		elif aim_slot == slot and (Game.prefs.cast_mode == "indicator" or _casts_on_release(slot) or _is_vector(slot)):
 			_cast(slot)
 			aim_slot = ""
 		return
@@ -1359,8 +1495,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cam_hold = pressed
 		"target_champions":
 			if pressed and Game.prefs.target_champs_mode == "toggle":
-				_champs_toggle = not _champs_toggle
-				hud.notice("Targeting champions only" if _champs_toggle else "Targeting all units")
+				toggle_champions_only()
+			elif Game.prefs.target_champs_mode == "hold":
+				# Hold mode: holding works while held; a quick tap switches it on or off for good.
+				if pressed:
+					_champs_press_ms = Time.get_ticks_msec()
+				elif Time.get_ticks_msec() - _champs_press_ms < 250:
+					toggle_champions_only()
 	if not pressed:
 		return
 	match act:
@@ -1385,9 +1526,35 @@ func _unhandled_input(event: InputEvent) -> void:
 			cam_locked = not cam_locked
 
 
+## True for abilities aimed with two points ("targeting": "vector").
+func _is_vector(slot: String) -> bool:
+	var ab = aim_ability(slot)
+	return ab != null and str(ab.get("targeting", "")) == "vector"
+
+
+## The first point of a vector ability: the cursor, pulled in to the ability's range.
+func _vector_start(slot: String) -> Vector2:
+	var m: Vector2 = test_aim if test_aim != null else get_global_mouse_position()
+	var c := local_champion
+	var ab = aim_ability(slot)
+	if c == null or ab == null:
+		return m
+	var rng := Effects.num(ab.range, {"caster": c, "rank": maxi(int(c.ranks.get(slot, 1)), 1)}, 700.0)
+	var to := m - c.global_position
+	return c.global_position + to.limit_length(rng)
+
+
 func _casts_on_release(slot: String) -> bool:
 	var ab = aim_ability(slot)
 	return ab != null and bool(ab.get("cast_on_release", false)) and Game.prefs.cast_mode != "normal"
+
+
+## The unit a targeted ability would pick under the cursor. Abilities with "allies_too" or "target_if"
+## ask the champion (Champion.pick_cast_target), the rest pick the nearest enemy / ally.
+func _pick_cast_unit(c: Champion, ab: Dictionary, m: Vector2, tolerance: float, champs_only := false) -> Unit:
+	if ab.has("target_if") or bool(ab.get("allies_too", false)):
+		return c.pick_cast_target(ab, m, tolerance)
+	return pick_unit(m, local_team, ab.targeting == "unit", tolerance, bool(ab.get("structures", false)), champs_only)
 
 
 ## True while clicks and targeted spells should only pick enemy champions (see Settings: held key,
@@ -1398,7 +1565,13 @@ func target_champions_only() -> bool:
 			return true
 		"toggle":
 			return _champs_toggle
-	return keys_free() and Input.is_action_pressed("target_champions")
+	return _champs_toggle or (keys_free() and Input.is_action_pressed("target_champions"))
+
+
+## Switches target-champions-only on or off (its key in "toggle" mode, a tap in "hold" mode, or the HUD button).
+func toggle_champions_only() -> void:
+	_champs_toggle = not _champs_toggle
+	hud.notice("Targeting champions only" if _champs_toggle else "Targeting all units")
 
 
 ## Attack-move at the cursor: the host attacks the enemy in range closest to the cursor (or to
@@ -1605,7 +1778,7 @@ func send_build() -> void:
 		return
 	var b = Game.prefs.builds.get(local_champion.char_id, [])
 	send_command("build", [b if b is Array else []])
-	send_command("autobuy", [bool(Game.prefs.autobuy)])
+	send_command("autobuy", [bool(Game.prefs.autobuy), str(Game.prefs.get("rec_mode", "dynamic"))])
 
 
 ## Round trip time to the host in milliseconds (-1 when hosting or offline).
@@ -1652,7 +1825,7 @@ func aim_ability(slot: String):
 	if local_champion == null:
 		return null
 	if slot == "t":
-		return Champion.TRINKET
+		return local_champion.trinket_def()
 	if slot.begins_with("i"):
 		var it = local_champion.item_def(int(slot.substr(1)))
 		return it.active if it != null else null
@@ -1700,15 +1873,17 @@ func _cast(slot: String, at := Vector2.INF, tid_override := -1) -> void:
 		if tc != null:
 			tid = tc.net_id
 	elif ab.targeting == "unit" or ab.targeting == "ally":
-		var t := pick_unit(m, local_team, ab.targeting == "unit", 14.0, bool(ab.get("structures", false)), target_champions_only())
+		var t := _pick_cast_unit(c, ab, m, 14.0, target_champions_only())
 		if t != null:
 			tid = t.net_id
 	if slot == "t":
-		if c.trinket_charges > 0:
+		if c.trinket_kind == "farsight" and c.level < Champion.FARSIGHT_LEVEL:
+			hud.notice("Farsight Alteration unlocks at level %d" % Champion.FARSIGHT_LEVEL)
+		elif c.trinket_charges > 0:
 			send_command("trinket", [m])
 			_sfx("cast", c.global_position, -14.0)
 		else:
-			hud.notice("No ward charges - next one in %ds" % ceili(c.trinket_cd))
+			hud.notice("%s recharging - ready in %ds" % [c.trinket_def().name, ceili(c.trinket_cd)])
 		return
 	if slot.begins_with("i"):
 		var i := int(slot.substr(1))
@@ -1731,7 +1906,14 @@ func _cast(slot: String, at := Vector2.INF, tid_override := -1) -> void:
 	if c.cooldowns.get(slot, 0.0) <= 0.0 and not c.can_pay(ab):
 		hud.notice("Not enough health" if ab.cost_type == "health" else "Not enough mana")
 		return
-	send_command("cast", [slot, m, tid])
+	if ab.targeting == "vector":
+		# First point from the key press (else an explicit aim, e.g. Action controls, or the cursor
+		# now), second point = the cursor now.
+		var start := _vec_start if aim_slot == slot and _vec_start.is_finite() else (m if at.is_finite() else _vector_start(slot))
+		_vec_start = Vector2.INF
+		send_command("cast", [slot, start, 0, m])
+	else:
+		send_command("cast", [slot, m, tid])
 	if c.cooldowns.get(slot, 0.0) <= 0.0:
 		_sfx("cast", c.global_position, -14.0)
 
@@ -1771,6 +1953,16 @@ func _process(delta: float) -> void:
 			send_command("sion_steer", [steer_to])
 	else:
 		_sion_steer_timer = 0.0
+	# Characters with "rules": {"track_cursor": true} (Wynn's R drag) keep the host told where the cursor is.
+	if local_champion != null and not ended and local_champion.def.get("rules") is Dictionary \
+			and bool(local_champion.def.rules.get("track_cursor", false)):
+		_cursor_t -= delta
+		if _cursor_t <= 0.0:
+			var cm: Vector2 = test_aim if test_aim != null else get_global_mouse_position()
+			if cm.distance_to(_cursor_sent) > 8.0:
+				_cursor_t = 0.1
+				_cursor_sent = cm
+				send_command("cursor", [cm])
 	_amove_ring = maxf(_amove_ring - delta, 0.0)
 	var focus = entities.get(_cam_focus) if _cam_focus_t > 0.0 else null
 	hud.minimap_dragging = hud.minimap_dragging and not ended and keys_free() and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
@@ -1839,6 +2031,17 @@ func inspect_at(pos: Vector2) -> Unit:
 	return u
 
 
+## Range of the ability icon under the mouse (0 when none, or it has no range).
+func hover_range() -> float:
+	var c := local_champion
+	if hover_slot == "" or c == null or c.dead:
+		return 0.0
+	var ab = aim_ability(hover_slot)
+	if ab == null or not ab.has("range"):
+		return 0.0
+	return Effects.num(ab.range, {"caster": c, "rank": maxi(int(c.ranks.get(hover_slot, 1)), 1)}, 0.0)
+
+
 func _draw_indicator(n: Node2D) -> void:
 	var c := local_champion
 	if c == null or c.dead or ended:
@@ -1850,6 +2053,10 @@ func _draw_indicator(n: Node2D) -> void:
 	if action_mode():
 		_draw_action(n, c)
 	if aim_slot == "":
+		var hr := hover_range()
+		if hr > 0.0:
+			n.draw_circle(p, hr, Color(0.45, 0.82, 1.0, 0.06))
+			n.draw_arc(p, hr, 0, TAU, 96, Color(0.45, 0.82, 1.0, 0.6), 2.5, true)
 		return
 	var ab = aim_ability(aim_slot)
 	if ab == null:
@@ -1871,9 +2078,19 @@ func _draw_indicator(n: Node2D) -> void:
 	var end := p + dir * minf(to.length(), rng)
 	if ab.targeting != "self":
 		n.draw_arc(p, rng, 0, TAU, 96, Color(col, 0.35), 2.0, true)
+	if ab.targeting == "vector":
+		# Only the caster sees the two points: the first one, and the line toward the cursor.
+		var st := _vec_start if _vec_start.is_finite() else end
+		var d2 := m - st
+		var vd := d2.normalized() if d2.length() > 10.0 else ((st - p).normalized() if (st - p).length() > 1.0 else dir)
+		var vctx := {"caster": c, "target": c, "rank": maxi(int(c.ranks.get(aim_slot, 1)), 1)}
+		var vlen := Effects.num(ab.get("vector_length", 800.0), vctx, 800.0)
+		var vw := Effects.num(ab.get("vector_width", 100.0), vctx, 100.0)
+		_draw_lane(n, st, vd, vlen, vw, col)
+		_draw_disc(n, st, 24.0, col)
+		return
 	if ab.targeting in Champion.UNIT_TARGETING:
-		var t := pick_champion(m, local_team, 70.0) if ab.targeting == "champion" \
-			else pick_unit(m, local_team, ab.targeting == "unit", 70.0, bool(ab.get("structures", false)))
+		var t: Unit = pick_champion(m, local_team, 70.0) if ab.targeting == "champion" else _pick_cast_unit(c, ab, m, 70.0)
 		if t != null:
 			n.draw_arc(t.global_position, t.radius + 8.0, 0, TAU, 32, col, 4.0, true)
 		return

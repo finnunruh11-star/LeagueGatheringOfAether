@@ -66,6 +66,7 @@ var prefs := {
 	"fullscreen": false,        # borderless fullscreen window (F11 or Alt+Enter toggles it)
 	"target_champs_mode": "hold", # target-champions-only key: "hold", "toggle", or "always" on
 	"autobuy": false,
+	"rec_mode": "dynamic",       # recommended build: "dynamic" (suggested from the game) or "preset"
 	"summoners": ["flash", "ignite"],
 	"runes": {},
 	"builds": {},               # character id -> [item ids]: what autobuy buys, in order
@@ -563,6 +564,12 @@ func _apply_change(pid: int, key: String, value) -> void:
 		"difficulty":
 			if bool(players[pid].get("bot", false)):
 				players[pid].difficulty = BotBrain.level_name(value)
+		"position":
+			if bool(players[pid].get("bot", false)):
+				players[pid].position = BotBrain.position_name(value)
+		"personality":
+			if bool(players[pid].get("bot", false)):
+				players[pid].personality = BotBrain.persona_name(value)
 	_broadcast_lobby()
 
 
@@ -587,7 +594,8 @@ func add_bot(team: int, difficulty := "") -> void:
 	var ids := characters.keys()
 	var cid: String = ids[randi() % ids.size()]
 	players[_next_bot] = {"name": "Bot %d" % -_next_bot, "team": team, "character": cid, "bot": true,
-		"summoners": default_summoners(cid), "difficulty": BotBrain.level_name(difficulty if difficulty != "" else prefs.bot_difficulty)}
+		"summoners": default_summoners(cid), "difficulty": BotBrain.level_name(difficulty if difficulty != "" else prefs.bot_difficulty),
+		"position": "auto", "personality": BotBrain.persona_name(prefs.get("bot_personality", "standard"))}
 	if uses_random_draft(settings.map):
 		_deal_champion_cards(_next_bot)
 	_next_bot -= 1

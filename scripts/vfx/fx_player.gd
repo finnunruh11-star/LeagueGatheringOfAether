@@ -22,6 +22,9 @@ static func play(w: World, kind: String, d: Dictionary) -> bool:
 		"blast": blast(w, d)
 		"kill": kill(w, d)
 		"particles": particles(w, d)
+		"sight":   # vision of a spot for one team ("sight" effect); the host already added it
+			if not w.is_server and w.fog != null:
+				w.fog.add_sight(int(d.get("team", 0)), d.get("pos", Vector2.ZERO), float(d.get("radius", 0.0)), float(d.get("dur", 0.0)))
 		_: return Kits.play_fx(w, kind, d)   # fx kinds a character kit added
 	return true
 

@@ -89,6 +89,7 @@ var end_label: Label
 var menu_panel: PanelContainer
 var feed: Array = []            # kill feed entries: {kind: "kill" | "text", t (ms), ...}
 var champs_label: Label
+var champs_button: Button
 var _path := PackedVector2Array()  # minimap path line of the local champion
 var _path_goal := Vector2.INF
 var _path_t := 0.0
@@ -173,6 +174,18 @@ func _ready() -> void:
 	champs_label.add_theme_color_override("font_color", Color(1, 0.55, 0.45))
 	_place(champs_label, 0.5, 1.0, -200, -262, 400, 24)
 	champs_label.visible = false
+	champs_button = Button.new()
+	champs_button.focus_mode = Control.FOCUS_NONE
+	champs_button.toggle_mode = true
+	champs_button.add_theme_font_size_override("font_size", 13)
+	champs_button.tooltip_text = "Only enemy champions can be clicked or targeted.\nTap its key (%s) to toggle, or hold it. Settings has more options." % Controls.label("target_champions")
+	champs_button.pressed.connect(func():
+		if str(Game.prefs.target_champs_mode) == "always":
+			notice("Always on (change it in Settings)")
+		else:
+			world.toggle_champions_only())
+	_place(champs_button, 1.0, 1.0, -226, -280, 216, 26)
+	root.add_child(champs_button)
 	center_label = _label(root, 36, HORIZONTAL_ALIGNMENT_CENTER)
 	_place(center_label, 0.5, 0.3, -400, 0, 800, 110)
 	help_label = _label(root, 13, HORIZONTAL_ALIGNMENT_LEFT)
@@ -267,7 +280,7 @@ func _ready() -> void:
 	trinket_box.position = Vector2(TRINKET_X, 37)
 	trinket_box.size = Vector2(44, 44)
 	trinket_box.gui_input.connect(func(ev): _slot_click(ev, "t"))
-	trinket_box.tooltip_text = "%s (%s)\n%s" % [Champion.TRINKET.name, Controls.label("trinket"), Champion.TRINKET.description]
+	trinket_box.tooltip_text = _trinket_tip()
 	bar.add_child(trinket_box)
 	for i in 2:
 		var s := DrawControl.new()
@@ -568,7 +581,7 @@ func refresh_controls() -> void:
 	help_label.text = Controls.help_text(Game.prefs.move_mode)
 	for key in plus_buttons:
 		plus_buttons[key].tooltip_text = "Level up (Ctrl+%s)" % Controls.label("ability_" + key)
-	trinket_box.tooltip_text = "%s (%s)\n%s" % [Champion.TRINKET.name, Controls.label("trinket"), Champion.TRINKET.description]
+	trinket_box.tooltip_text = _trinket_tip()
 	_tooltip_key = ""
 
 
@@ -587,6 +600,8 @@ func flash_slot(slot: String) -> void:
 
 
 func show_scores(on: bool) -> void:
+	if on and world.jungle != null:
+		_place(scores, 0.5, 0.5, -515, -260, 1030, 520)   # room for the jungle timers
 	scores.visible = on
 	var ch := world.local_champion
 	var picks: Array = ch.rune_page.major + ch.rune_page.minor if ch != null and not ch.rune_page.is_empty() else []
@@ -702,6 +717,11 @@ func _process(_delta: float) -> void:
 	stats_panel.queue_redraw()
 	var ch := world.local_champion
 	champs_label.visible = ch != null and not world.ended and world.target_champions_only()
+	champs_button.visible = ch != null and not world.ended
+	var mm_rect := minimap.get_global_rect()
+	champs_button.global_position = Vector2(mm_rect.end.x - champs_button.size.x, mm_rect.position.y - champs_button.size.y - 6.0)
+	champs_button.set_pressed_no_signal(world.target_champions_only())
+	champs_button.text = "Champions only: %s" % ("ON" if champs_button.button_pressed else "OFF")
 	_update_path(_delta, ch)
 	center_label.text = ""
 	if not world.started:
@@ -711,7 +731,7 @@ func _process(_delta: float) -> void:
 	elif ch != null and ch.dead and not world.ended:
 		center_label.text = "YOU DIED\nRespawning in %d" % ceili(ch.respawn_timer)
 	elif ch != null and ch.recall_timer > 0.0:
-		center_label.text = "Recalling... %.1f" % ch.recall_timer
+		center_label.text = "Recall starting..." if ch.recall_timer > 8.0 else "Recalling... %.1f" % ch.recall_timer
 	if ch != null and _tooltips_for != ch.char_id:
 		_tooltips_for = ch.char_id
 		_build_tooltips(ch)
@@ -841,6 +861,7 @@ func _update_ability_tip(ch: Champion, delta: float) -> void:
 	var hovered := get_viewport().gui_get_hovered_control()
 	var key = slot_boxes.find_key(hovered)
 	var slot: String = key if key != null and ch != null else ""
+	world.hover_slot = slot
 	if slot != _hovered_slot:
 		_hovered_slot = slot
 		_hover_time = 0.0
@@ -1019,7 +1040,7 @@ func _draw_pings(c: Control) -> void:
 			continue
 		var tint := Color(World.PINGS.color(ping.kind), minf(1.0, ping.left * 2.0))
 		c.draw_arc(at, 14.0 + fmod((World.PINGS.LIFETIME - ping.left) * 25.0, 12.0), 0.0, TAU, 32, tint, 2.0, true)
-		_ping_text(c, at - Vector2(0, 24), World.PINGS.LABELS[ping.kind], tint)
+		_ping_text(c, at - Vector2(0, 24), ping.text if str(ping.get("text", "")) != "" else World.PINGS.LABELS[ping.kind], tint)
 	if pings.open_action == "":
 		return
 	var origin := pings.origin
@@ -1241,7 +1262,14 @@ func _draw_kit_rows(c: Control, ch: Champion, y: float) -> float:
 	return y
 
 
-## The Stealth Ward trinket: charges (bottom right), recharge sweep and its key.
+func _trinket_tip() -> String:
+	var ch := world.local_champion if world != null else null
+	var tdef: Dictionary = ch.trinket_def() if ch != null else Champion.TRINKET
+	return "%s (%s)\n%s\nSwap trinkets in the shop." % [tdef.name, Controls.label("trinket"), tdef.description]
+
+
+## The trinket: its icon (Stealth Ward / Oracle Lens / Farsight), charges (bottom right),
+## recharge sweep and its key.
 func _draw_trinket(c: Control) -> void:
 	var r := Rect2(Vector2.ZERO, c.size)
 	c.draw_rect(r, Color(0.08, 0.09, 0.12))
@@ -1252,10 +1280,26 @@ func _draw_trinket(c: Control) -> void:
 		c.draw_rect(r, Color(0.25, 0.27, 0.32), false, 1.0)
 		return
 	var mid := c.size * 0.5
-	var col := Champion.WARD_COLOR
-	c.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -16), mid + Vector2(12, 0), mid + Vector2(0, 16), mid + Vector2(-12, 0)]), col.darkened(0.3))
-	c.draw_circle(mid, 7.0, Color(0.95, 0.95, 0.88))
-	c.draw_circle(mid, 3.5, Color(0.08, 0.08, 0.1))
+	var col := {"oracle": Champion.ORACLE_COLOR, "farsight": Champion.FARSIGHT_COLOR}.get(ch.trinket_kind, Champion.WARD_COLOR) as Color
+	if trinket_box.tooltip_text.begins_with(ch.trinket_def().name) == false:
+		trinket_box.tooltip_text = _trinket_tip()
+	match ch.trinket_kind:
+		"oracle":
+			c.draw_circle(mid, 15.0, col.darkened(0.45))
+			c.draw_arc(mid, 13.0, 0.0, TAU, 24, col, 2.0, true)
+			c.draw_line(mid, mid + Vector2.from_angle(Time.get_ticks_msec() / 400.0) * 13.0, Color(1, 0.85, 0.8), 2.0, true)
+			c.draw_circle(mid, 3.0, Color(1, 0.9, 0.85))
+		"farsight":
+			c.draw_colored_polygon(PackedVector2Array([mid + Vector2(-15, 0), mid + Vector2(0, -9), mid + Vector2(15, 0), mid + Vector2(0, 9)]), col.darkened(0.35))
+			c.draw_circle(mid, 6.0, Color(0.85, 0.95, 1.0))
+			c.draw_circle(mid, 3.0, Color(0.05, 0.15, 0.35))
+		_:
+			c.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -16), mid + Vector2(12, 0), mid + Vector2(0, 16), mid + Vector2(-12, 0)]), col.darkened(0.3))
+			c.draw_circle(mid, 7.0, Color(0.95, 0.95, 0.88))
+			c.draw_circle(mid, 3.5, Color(0.08, 0.08, 0.1))
+	if ch.trinket_kind == "farsight" and ch.level < Champion.FARSIGHT_LEVEL:
+		c.draw_rect(r, Color(0, 0, 0, 0.6))
+		c.draw_string(font, Vector2(0, 29), "9", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 15, Color(0.7, 0.75, 0.8))
 	var n := ch.trinket_charges
 	var frac := clampf(ch.trinket_cd / maxf(ch.trinket_cd_total, 0.01), 0.0, 1.0)
 	if n <= 0:
@@ -1263,7 +1307,7 @@ func _draw_trinket(c: Control) -> void:
 		var txt := str(ceili(ch.trinket_cd))
 		c.draw_string_outline(font, Vector2(0, 29), txt, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 16, 4, Color.BLACK)
 		c.draw_string(font, Vector2(0, 29), txt, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 16)
-	elif n < Champion.TRINKET_CHARGES:
+	elif n < ch.trinket_max():
 		c.draw_rect(Rect2(2, c.size.y - 5, (c.size.x - 4) * (1.0 - frac), 3), col)
 	c.draw_string_outline(font, Vector2(0, c.size.y - 3), str(n), HORIZONTAL_ALIGNMENT_RIGHT, c.size.x - 3, 13, 3, Color.BLACK)
 	c.draw_string(font, Vector2(0, c.size.y - 3), str(n), HORIZONTAL_ALIGNMENT_RIGHT, c.size.x - 3, 13)
@@ -1495,6 +1539,10 @@ func _draw_minimap_units(c: Control) -> void:
 		c.draw_polyline(pts, Color(0, 0, 0, 0.55), 3.5, true)
 		c.draw_polyline(pts, Color(1, 1, 1, 0.9), 1.6, true)
 		c.draw_circle(pts[pts.size() - 1], 2.5, Color.WHITE)
+	# Hovering an ability icon shows its range on the minimap too.
+	var hr: float = world.hover_range()
+	if me != null and hr > 0.0:
+		c.draw_arc(me.global_position * sc, hr * sc, 0, TAU, 48, Color(0.45, 0.82, 1.0, 0.85), 1.5, true)
 	var champs := []
 	for u in world.units:
 		if u.dead and not u.is_structure:
@@ -1841,6 +1889,48 @@ func _draw_scores(c: Scoreboard) -> void:
 			y += 40.0 + long_name
 			y = _draw_kit_rows(c, ch, y)
 		y += 20.0
+	_draw_jungle_timers(c)
+
+
+## Jungle timers on the scoreboard (hold Tab): every camp's respawn; click one to ping its timer to your team.
+func _draw_jungle_timers(c: Scoreboard) -> void:
+	var jg := world.jungle
+	if jg == null:
+		return
+	var x := c.size.x - 250.0
+	var y := 44.0
+	c.draw_string(font, Vector2(x, y), "JUNGLE TIMERS (click to ping)", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.6, 1.0, 0.7))
+	y += 26.0
+	for i in jg.camps.size():
+		var cp: Dictionary = jg.camps[i]
+		var name := camp_name(i)
+		var wait := jg.respawn_in(i)
+		var up := wait <= 0.0
+		var txt := "up" if up else "spawns %s" % clock_text(world.time + wait)
+		var col: Color = CAMP_COLORS.get(cp.kind, Color(0.95, 0.82, 0.35))
+		var r := Rect2(x - 4, y - 16, 246, 22)
+		c.draw_rect(r, Color(1, 1, 1, 0.04))
+		c.draw_string(font, Vector2(x, y), name, HORIZONTAL_ALIGNMENT_LEFT, 150, 14, col.lightened(0.2))
+		c.draw_string(font, Vector2(x + 150, y), txt, HORIZONTAL_ALIGNMENT_LEFT, 92, 14, Color(0.9, 0.9, 0.9) if not up else Color(0.6, 1.0, 0.6))
+		if wait > 0.0:
+			_score_boxes.append([r, "ping", ["timer", cp.pos, "%s spawns at %s" % [name, clock_text(world.time + wait)]]])
+		elif up:
+			_score_boxes.append([r, "ping", ["timer", cp.pos, "%s is up" % name]])
+		y += 24.0
+		if y > c.size.y - 20.0:
+			break
+
+
+func camp_name(i: int) -> String:
+	var cp: Dictionary = world.jungle.camps[i]
+	var n := str(cp.def.get("name", str(cp.kind).capitalize()))
+	if cp.def.get("epic", false) or cp.kind == "scuttle":
+		return n
+	return "%s (%s)" % [n, "ours" if int(cp.side) == world.local_team else "theirs"]
+
+
+static func clock_text(t: float) -> String:
+	return "%d:%02d" % [int(t) / 60, int(t) % 60]
 func _update_inspection() -> void:
 	var u := inspected_unit
 	var panel := inspect_label.get_parent() as Control

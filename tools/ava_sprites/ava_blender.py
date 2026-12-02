@@ -445,22 +445,29 @@ def a_run(t):
 
 
 def a_attack(t):
-    wind = P(shoulder_R=(25.0, 30.0, 0), elbow_R=(-110.0, 0, 0), chest=(0, 0, -18.0), spine=(0, 0, 0), orb_R=0.55,
-             hips=(0, 0, -6.0), head=(4.0, 0, 8.0))
-    hit = P(shoulder_R=(-88.0, 6.0, 0), elbow_R=(-6.0, 0, 0), chest=(4.0, 0, 14.0), spine=(9.0, 0, 0), orb_R=1.05,
-            hips=(0, 0, 6.0), thigh_L=(-14.0, -4.0, 0), knee_L=(16.0, 0, 0), hips_y=-0.03, cape1=(16.0, 0, 0))
+    # Shield bash: pulls the greatshield back to her side, then rams it forward with a lunge.
+    wind = P(shoulder_L=(-40.0, 30.0, 0), elbow_L=(-110.0, 0, 0), sh_loc=(0.26, -0.18, -0.1), sh_rot=(10.0, 0.0, 34.0),
+             chest=(0, 0, 26.0), spine=(4.0, 0, 0), hips=(0, 0, 8.0), head=(4.0, 0, -6.0), thigh_R=(14.0, 8.0, 0), knee_R=(22.0, 0, 0),
+             knee_L=(16.0, 0, 0), hips_z=-0.05, shoulder_R=(-10.0, 30.0, 0), elbow_R=(-60.0, 0, 0))
+    hit = P(shoulder_L=(-86.0, 6.0, 0), elbow_L=(-18.0, 0, 0), sh_loc=(0.02, -0.66, -0.08), sh_rot=(-6.0, 0.0, -4.0),
+            chest=(6.0, 0, -18.0), spine=(18.0, 0, 0), hips=(0, 0, -8.0), thigh_L=(-36.0, -8.0, 0), knee_L=(34.0, 0, 0),
+            thigh_R=(22.0, 8.0, 0), knee_R=(14.0, 0, 0), hips_y=-0.1, hips_z=-0.08, glow=0.6, burst=0.12,
+            shoulder_R=(20.0, 30.0, 0), elbow_R=(-40.0, 0, 0), cape1=(22.0, 0, 0))
     after = dict(hit)
-    after.update(orb_R=0.0, shoulder_R=(-78.0, 8.0, 0), elbow_R=(-14.0, 0, 0))
-    return keyed(t, [(0.0, P()), (0.36, wind), (0.47, hit), (0.5, after), (0.62, after), (1.0, P())])
+    after.update(sh_loc=(0.04, -0.6, -0.1), burst=0.0)
+    return keyed(t, [(0.0, P()), (0.34, wind), (0.47, hit), (0.52, after), (0.64, after), (1.0, P())])
 
 
 def a_attack2(t):
-    wind = P(shoulder_R=(-40.0, -40.0, 0), elbow_R=(-120.0, 0, 0), chest=(0, 0, 16.0), orb_R=0.5, head=(4, 0, -6.0))
-    hit = P(shoulder_R=(-80.0, 48.0, 0), elbow_R=(-8.0, 0, 0), chest=(5.0, 0, -16.0), spine=(8.0, 0, 0), orb_R=1.05,
-            hips=(0, 0, -6.0))
+    # Sweeping bash: the greatshield swings across in front of her, edge first.
+    wind = P(shoulder_L=(-50.0, -10.0, -30.0), elbow_L=(-80.0, 0, 0), sh_loc=(0.46, -0.16, -0.06), sh_rot=(0.0, 10.0, 84.0),
+             chest=(0, 0, 34.0), hips=(0, 0, 10.0), head=(2.0, 0, -10.0), knee_L=(18.0, 0, 0), knee_R=(14.0, 0, 0), hips_z=-0.04)
+    hit = P(shoulder_L=(-80.0, 50.0, 0), elbow_L=(-14.0, 0, 0), sh_loc=(-0.28, -0.52, -0.06), sh_rot=(0.0, -8.0, -42.0),
+            chest=(6.0, 0, -36.0), spine=(14.0, 0, 0), hips=(0, 0, -10.0), thigh_L=(-24.0, -6.0, 0), knee_L=(26.0, 0, 0),
+            hips_y=-0.06, hips_z=-0.06, glow=0.6, burst=0.12, cape1=(18.0, 0, 0))
     after = dict(hit)
-    after.update(orb_R=0.0, shoulder_R=(-70.0, 52.0, 0))
-    return keyed(t, [(0.0, P()), (0.36, wind), (0.47, hit), (0.5, after), (0.62, after), (1.0, P())])
+    after.update(sh_loc=(-0.32, -0.46, -0.08), burst=0.0)
+    return keyed(t, [(0.0, P()), (0.34, wind), (0.47, hit), (0.52, after), (0.64, after), (1.0, P())])
 
 
 def a_cast_q(t):
@@ -604,14 +611,15 @@ def a_w_run(t):
 
 
 def a_w_attack(t):
+    # The empowered sword hit: a big overhead cut with a burst of light on impact.
     wind = W(shoulder_R=(-150.0, 35.0, 0), elbow_R=(-95.0, 0, 0), sword_rx=10.0, chest=(0, 0, -32.0), spine=(-4.0, 0, 0),
-             hips=(0, 0, -8.0), thigh_R=(18.0, 10.0, 0), knee_R=(24.0, 0, 0), head=(0, 0, 14.0))
+             hips=(0, 0, -8.0), thigh_R=(18.0, 10.0, 0), knee_R=(24.0, 0, 0), head=(0, 0, 14.0), glow=1.0, orb_L=0.5)
     hit = W(shoulder_R=(-45.0, -38.0, 0), elbow_R=(-8.0, 0, 0), sword_rx=50.0, chest=(8.0, 0, 30.0), spine=(20.0, 0, 0),
             hips=(0, 0, 10.0), thigh_L=(-32.0, -8.0, 0), knee_L=(34.0, 0, 0), thigh_R=(20.0, 8.0, 0), hips_y=-0.06,
-            hips_z=-0.09, glow=1.0, burst=0.3)
+            hips_z=-0.09, glow=1.0, burst=0.75)
     after = dict(hit)
     after.update(shoulder_R=(-25.0, -48.0, 0), burst=0.0)
-    return keyed(t, [(0.0, W()), (0.28, wind), (0.4, hit), (0.55, after), (1.0, W())])
+    return keyed(t, [(0.0, W()), (0.28, wind), (0.4, hit), (0.48, dict(hit, burst=0.95)), (0.58, after), (1.0, W())])
 
 
 def a_w_cast_w(t):

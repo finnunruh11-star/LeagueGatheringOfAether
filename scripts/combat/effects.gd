@@ -17,7 +17,7 @@ const VARS := [
 	"dmg", "dtype", "crit_hit", "is_attack", "is_ability", "is_dot", "is_aoe", "slot", "amount",
 	"in_combat", "combat_time", "since_hit", "since_combat", "gold", "kills", "deaths", "assists", "energy", "legendaries", "moving",
 	"cc", "t_self", "at_base", "t_summon", "dmg_raw", "shield", "t_shield", "t_ward", "bond", "t_bond",
-	"t_monster", "t_large_monster", "t_epic",
+	"t_monster", "t_large_monster", "t_epic", "cast_dist",
 ]
 const DAMAGE_TYPES := ["physical", "magic", "true"]
 const FORMULA_WORDS := [
@@ -195,12 +195,162 @@ static func num(v, ctx: Dictionary, def := 0.0) -> float:
 	if v is String:
 		if v.is_valid_float():
 			return v.to_float()
+		var pinned = _needle_num(v, ctx)
+		if pinned != null:
+			return pinned
 		var r = _eval(v, ctx)
 		if r is bool:
 			return 1.0 if r else 0.0
 		if r is float or r is int:
 			return float(r)
 	return def
+
+
+## Pithing Needle (and Anathema's Chains): the chosen enemy's formulas can't scale with the holder's stats.
+## This works for every number any effect computes (damage, durations, slows, conditions, damage types...),
+## including characters and items that don't exist yet: whenever a formula with the chosen enemy as caster
+## and the holder as target (or as the "holder" of a mark/buff) reads something about the holder, each
+## thing it reads is tried at 0 and at 9999 and the value best for the holder is used (normally the
+## lowest). Nothing has to be marked up by whoever writes the formula. What it reads is found from the
+## formula's text:
+##   - every target variable "t_..." (also ones added to VARS later) except NEEDLE_KEEP_VARS,
+##   - every stat named in a call like t_stat('lethality') / h_stat('tenacity') except NEEDLE_KEEP_STATS,
+##   - any other function starting with "t_" or "h_" (except NEEDLE_KEEP_FUNCS): then all of the
+##     holder's stats are pinned together, since we can't know which one it reads.
+## Stats are pinned by swapping the holder's whole stats dictionary for the evaluation, so every way of
+## reading them is caught. Health (and shields) and what kind of unit the holder is still count.
+const NEEDLE_MARK := "pithing_needle_mark"
+const NEEDLE_LOW := 0.0
+const NEEDLE_HIGH := 9999.0
+const NEEDLE_KEEP_VARS := ["t_hp", "t_max_hp", "t_missing_hp", "t_bonus_hp", "t_shield", "t_bond", "t_champion",
+	"t_minion", "t_structure", "t_ranged", "t_self", "t_summon", "t_ward", "t_monster", "t_large_monster", "t_epic"]
+const NEEDLE_KEEP_STATS := ["max_hp", "hp_regen", "hp_regen_percent"]
+const NEEDLE_KEEP_FUNCS := ["t_has", "t_has_any", "t_stacks", "t_facing_away", "h_hp", "h_dist"]
+## Target variables that are really stats: pinned through the stats swap.
+const NEEDLE_STAT_VARS := {"t_armor": "armor", "t_mr": "magic_resist", "t_ms": "move_speed", "t_max_mana": "max_mana"}
+const NEEDLE_MAX_KEYS := 8
+static var _needle_keys := {}      # formula -> Array of pins it needs ("t_level", "stat:armor", "*")
+static var _needle_frame := -1
+static var _needle_any := false
+static var _ident_re: RegEx
+static var _statarg_re: RegEx
+
+
+## Whether `c`'s formulas against `t` fall under t's Pithing Needle (t chose c with it). Summons count as
+## their owner.
+static func needled(c, t) -> bool:
+	if not (is_instance_valid(c) and c is Unit and is_instance_valid(t) and t is Champion and c != t):
+		return false
+	var f := Engine.get_physics_frames()
+	if f != _needle_frame:
+		# Cheap early-out: nobody owns the item, nothing to do.
+		_needle_frame = f
+		_needle_any = Game.world != null and Game.world.champions.values().any(func(ch): return is_instance_valid(ch) \
+			and (ch.has_item("pithing_needle") or ch.has_item("anathemas_chains")))
+	if not _needle_any:
+		return false
+	var src: Unit = c
+	if c is Summon and is_instance_valid(c.owner_unit):
+		src = c.owner_unit
+	return not src.find_status(NEEDLE_MARK, t).is_empty() and (t.has_item("pithing_needle") or t.has_item("anathemas_chains"))
+
+
+## The holder a formula in `ctx` must be protected from reading, or null.
+static func _needle_unit(ctx: Dictionary) -> Unit:
+	if ctx.has("_needle"):
+		return null   # already pinning (no nesting)
+	var c = ctx.get("caster")
+	for k in ["target", "holder"]:
+		var u = ctx.get(k)
+		if needled(c, u):
+			return u
+	return null
+
+
+## What a formula reads about its target/holder (cached per formula text).
+static func _needle_pins(v: String) -> Array:
+	if _needle_keys.has(v):
+		return _needle_keys[v]
+	if _ident_re == null:
+		_ident_re = RegEx.create_from_string("(?<![A-Za-z0-9_'\"])([th]_[A-Za-z0-9_]+)\\s*(\\()?")
+		_statarg_re = RegEx.create_from_string("(?<![A-Za-z0-9_])([th]_[A-Za-z0-9_]+)\\s*\\(\\s*['\"]([A-Za-z0-9_]+)['\"]")
+	var keys: Array = []
+	for m in _ident_re.search_all(v):
+		var id := m.get_string(1)
+		var call := m.get_string(2) != ""
+		var key := ""
+		if call:
+			if id in ["t_stat", "h_stat"] or id in NEEDLE_KEEP_FUNCS:
+				continue
+			key = "*"   # an unknown function about the holder: pin everything
+		elif id in VARS and not id in NEEDLE_KEEP_VARS:
+			key = "stat:" + NEEDLE_STAT_VARS[id] if NEEDLE_STAT_VARS.has(id) else id
+		if key != "" and not keys.has(key):
+			keys.append(key)
+	for m in _statarg_re.search_all(v):
+		var n := m.get_string(2)
+		if m.get_string(1) in NEEDLE_KEEP_FUNCS:
+			continue   # status ids (t_has('x')) aren't stats
+		if not n in NEEDLE_KEEP_STATS and not keys.has("stat:" + n):
+			keys.append("stat:" + n)
+	if keys.size() > NEEDLE_MAX_KEYS:
+		keys = keys.slice(0, NEEDLE_MAX_KEYS - 1) + ["*"]
+	_needle_keys[v] = keys
+	return keys
+
+
+## Runs formula `v` once for every combination of 0 / 9999 for what it reads about `u`.
+## Returns the raw results (null ones dropped).
+static func _needle_runs(v: String, ctx: Dictionary, u: Unit, keys: Array) -> Array:
+	var real: Dictionary = u.stats
+	var out: Array = []
+	for mask in 1 << keys.size():
+		var pin := {}
+		for i in keys.size():
+			pin[keys[i]] = NEEDLE_HIGH if mask & (1 << i) else NEEDLE_LOW
+		var fake := real.duplicate()
+		for k in fake:
+			if k in NEEDLE_KEEP_STATS or not (fake[k] is float or fake[k] is int):
+				continue
+			if pin.has("stat:" + k):
+				fake[k] = pin["stat:" + k]
+			elif pin.has("*"):
+				fake[k] = pin["*"]
+		ctx["_needle"] = pin
+		ctx["_needle_u"] = u
+		u.stats = fake
+		var r = _eval(v, ctx)
+		u.stats = real
+		ctx.erase("_needle")
+		ctx.erase("_needle_u")
+		if r != null:
+			out.append(r)
+	return out
+
+
+## num() under a Pithing Needle: the lowest value (or the highest where ctx._needle_dir < 0, e.g. the
+## enemy's own damage reduction when the holder hits them). Returns null if no pin applies.
+static func _needle_num(v: String, ctx: Dictionary):
+	var u := _needle_unit(ctx)
+	if u == null:
+		return null
+	var keys := _needle_pins(v)
+	if keys.is_empty():
+		return null
+	var best = null
+	var lowest := float(ctx.get("_needle_dir", 1)) >= 0.0
+	for r in _needle_runs(v, ctx, u, keys):
+		var f := (1.0 if r else 0.0) if r is bool else (float(r) if r is float or r is int else NAN)
+		if is_nan(f):
+			continue
+		if best == null or (f < best if lowest else f > best):
+			best = f
+	return best
+
+
+## Kept for callers of the first version: every num() is protected now.
+static func dmg_num(v, ctx: Dictionary, def := 0.0) -> float:
+	return num(v, ctx, def)
 
 
 ## Tooltip text with live numbers: every {expression} is replaced by its value for `ctx`
@@ -230,6 +380,22 @@ static func damage_type(v, ctx: Dictionary, def := "magic") -> String:
 	var s := str(v)
 	if s in DAMAGE_TYPES:
 		return s
+	var nu := _needle_unit(ctx)
+	if nu != null and not _needle_pins(s).is_empty():
+		# Under a Pithing Needle a damage type picked from the holder's stats is the one they resist best.
+		var best := ""
+		var bm := INF
+		for r2 in _needle_runs(s, ctx, nu, _needle_pins(s)):
+			var t2 := str(r2)
+			if not t2 in DAMAGE_TYPES:
+				continue
+			var src: Unit = ctx.get("caster")
+			var m := 1.0 if t2 == "true" else nu._mitigation(nu.stats.armor if t2 == "physical" else nu.stats.magic_resist, src, t2 == "physical")
+			if m < bm:
+				bm = m
+				best = t2
+		if best != "":
+			return best
 	var r = _eval(s, ctx)
 	var out := str(r) if r is String or r is StringName else ""
 	return out if out in DAMAGE_TYPES else def
@@ -495,6 +661,15 @@ static func _values(ctx: Dictionary) -> Array:
 		vals[75] = 1.0
 		vals[76] = 1.0 if t.large else 0.0
 		vals[77] = 1.0 if t.epic else 0.0
+	# cast_dist: from the caster to the aimed point (ground-targeted abilities, e.g. a crescent at that distance).
+	if cv and ctx.get("pos") is Vector2:
+		vals[78] = c.global_position.distance_to(ctx.pos)
+	var pin = ctx.get("_needle")
+	if pin is Dictionary and ctx.get("_needle_u") == t:
+		for k in pin:
+			var vi := VARS.find(k)
+			if vi >= 0:
+				vals[vi] = float(pin[k])
 	return vals
 
 
@@ -531,7 +706,7 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 		"damage":
 			var u := _unit(e, ctx)
 			if u and not _blocked(u, ctx, bool(e.get("spellshieldable", false))):
-				var amt := num(e.get("amount"), ctx, 50.0) * rmult
+				var amt := dmg_num(e.get("amount"), ctx, 50.0) * rmult
 				var hit := _hit(e, ctx, u)
 				hit.cast = int(ctx.get("cast_id", 0))   # shared by every hit of one ability cast (kits' "dealt" hook)
 				var c := _caster(ctx)
@@ -546,6 +721,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 					hit.vamp = num(e.vamp, ctx, 0.0)
 				if bool(e.get("dot", false)):
 					hit.dot = true
+				if bool(e.get("no_wake", false)):   # doesn't wake a sleeping target (Darkrai's passive)
+					hit.no_wake = true
 				u.take_damage(amt, c, damage_type(e.get("damage_type"), ctx), hit)
 		"heal":
 			var u := _unit(e, ctx)
@@ -613,7 +790,12 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 		"stun", "root", "silence":
 			var u := _unit(e, ctx)
 			if u and not _blocked(u, ctx):
-				_add(u, {"type": type, "time": _cc_time(u, e, ctx, 1.0)}, e, ctx)
+				var cc := {"type": type, "time": _cc_time(u, e, ctx, 1.0)}
+				if type == "stun" and bool(e.get("suppress", false)):
+					# Suppression (Wynn's R): a stun that ignores tenacity and that cleanses don't remove.
+					cc.time = num(e.get("duration"), ctx, 1.0)
+					cc.suppress = true
+				_add(u, cc, e, ctx)
 				_cc_event(type, u, ctx)
 		"invulnerable", "stasis", "stealth", "untargetable", "busy", "no_summoners":
 			var u := _unit(e, ctx)
@@ -646,7 +828,7 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			var u := _unit(e, ctx)
 			if u and (type == "hot" or not _blocked(u, ctx)):
 				var iv := maxf(num(e.get("interval"), ctx, 0.5), 0.1)
-				var amount := num(e.get("amount"), ctx, 20.0) * rmult
+				var amount := (dmg_num(e.get("amount"), ctx, 20.0) if type == "dot" else num(e.get("amount"), ctx, 20.0)) * rmult
 				var hc := _caster(ctx)
 				if type == "hot" and hc and hc.hooks.has("heal_mult"):
 					amount *= float(hc.hooks.heal_mult.call(hc, ctx))
@@ -734,7 +916,14 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 		"modify_damage":
 			var info = ctx.get("dmg_info")
 			if info is Dictionary:
+				# Under a Pithing Needle, a chosen enemy changing damage they take reads the holder's stats as
+				# whatever makes that damage highest.
+				var flip: bool = ctx.get("_victim") != null and ctx.get("_victim") == ctx.get("caster")
+				if flip:
+					ctx["_needle_dir"] = -1
 				info.amount = maxf(float(info.amount) * num(e.get("mult"), ctx, 1.0) + num(e.get("add"), ctx, 0.0), 0.0)
+				if flip:
+					ctx.erase("_needle_dir")
 		"transform":
 			var c := _caster(ctx)
 			if c is Champion:
@@ -781,6 +970,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			if scatter > 0.0:
 				center += Vector2.from_angle(randf() * TAU) * sqrt(randf()) * scatter
 			var radius := num(e.get("radius"), ctx, 150.0)
+			if str(e.get("shape", "")) == "cross":
+				radius = num(e.get("arm_length"), ctx, 300.0)
 			var delay := num(e.get("delay"), ctx, 0.0)
 			var col := _color(e, ctx)
 			if delay > 0.0:
@@ -892,6 +1083,15 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				"pos": _pos(e.get("at", "self"), ctx), "volume": num(e.get("volume"), ctx, 0.0)})
 		"vfx":
 			_vfx(e, ctx)
+		"sight":
+			# The caster's team sees a circle of `radius` around `at` for `duration` seconds (Wynn's E).
+			var team := int(ctx.get("team", 0))
+			var at := _pos(e.get("at", "pos"), ctx)
+			var r := num(e.get("radius"), ctx, 1350.0)
+			var dur := num(e.get("duration"), ctx, 2.0)
+			if w.fog != null:
+				w.fog.add_sight(team, at, r, dur)
+			w.fx("sight", {"pos": at, "radius": r, "dur": dur, "team": team, "only_team": team})
 		_:
 			if not Kits.run_effect(type, e, ctx):   # effect types a character kit added
 				push_warning("Unknown effect type '%s'" % type)
@@ -1034,6 +1234,12 @@ static func _vfx(e: Dictionary, ctx: Dictionary) -> void:
 		"blast":
 			w.fx("blast", {"pos": _pos(e.get("at", "target"), ctx), "radius": num(e.get("radius"), ctx, 100.0), "color": col,
 				"angle": 360.0, "dir": Vector2.RIGHT, "vfx": str(e.get("vfx", "")), "team": int(ctx.get("team", 0))})
+		"line_warn":
+			# A line on the ground that both teams (and bots) see for "dur" seconds: from the caster along the
+			# aim, "length" long and "width" wide (e.g. in "start_effects" of a line cast after a channel).
+			var lf := _pos(e.get("from", "caster"), ctx)
+			w.fx("beam_warn", {"from": lf, "to": lf + Vector2(ctx.get("dir", Vector2.RIGHT)) * num(e.get("length"), ctx, num(ctx.get("range"), ctx, 800.0)),
+				"width": num(e.get("width"), ctx, 70.0), "color": col, "dur": num(e.get("dur"), ctx, 0.5), "team": int(ctx.get("team", 0))})
 		"particles":
 			# Particle bursts only: "style" is "sparks", "embers", "debris" or several joined with "+".
 			w.fx("particles", {"pos": _pos(e.get("at", "self"), ctx), "radius": num(e.get("radius"), ctx, 80.0), "color": col,
@@ -1058,9 +1264,16 @@ static func _area_now(e: Dictionary, ctx: Dictionary, center: Vector2, radius: f
 		return
 	var angle := num(e.get("angle"), ctx, 360.0)
 	var dir: Vector2 = ctx.get("dir", Vector2.RIGHT)
+	var cross: bool = str(e.get("shape", "")) == "cross"
 	if bool(e.get("show", true)):
-		w.fx("blast", {"pos": center, "radius": radius, "color": col, "angle": angle, "dir": dir, "vfx": str(e.get("vfx", "")),
-			"team": int(ctx.get("team", 0))})
+		if cross:
+			for k in int(num(e.get("arms"), ctx, 4.0)):
+				var arm: Vector2 = dir.rotated(deg_to_rad(num(e.get("rotation"), ctx, 45.0)) + TAU * k / maxf(num(e.get("arms"), ctx, 4.0), 1.0))
+				w.fx("beam", {"from": center, "to": center + arm * radius, "width": num(e.get("arm_width"), ctx, 120.0) * 0.5, "color": col,
+					"vfx": "", "team": int(ctx.get("team", 0))})
+		else:
+			w.fx("blast", {"pos": center, "radius": radius, "color": col, "angle": angle, "dir": dir, "vfx": str(e.get("vfx", "")),
+				"team": int(ctx.get("team", 0))})
 	var cone := deg_to_rad(angle) * 0.5
 	var filter := str(e.get("filter", ""))
 	var skip = ctx.get("target") if bool(e.get("exclude_target", false)) else null
@@ -1079,6 +1292,8 @@ static func _area_now(e: Dictionary, ctx: Dictionary, center: Vector2, radius: f
 			var to: Vector2 = u.global_position - center
 			if to.length() > u.radius and absf(dir.angle_to(to)) > cone:
 				continue
+		if cross and not _in_cross(u, center, dir, e, ctx):
+			continue
 		match filter:
 			"champions":
 				if not u.is_champion:
@@ -1118,6 +1333,29 @@ static func _area_now(e: Dictionary, ctx: Dictionary, center: Vector2, radius: f
 		run(e.get("effects"), sub(ctx, {"target": u, "pos": center, "origin": center, "aoe": true}))
 
 
+## "shape": "cross" areas: `arms` (4) arms from the center, turned `rotation` degrees from the aim (45 = an X),
+## each `arm_length` (300) long and `arm_width` (120) wide at the center; with `taper` (default true) they thin
+## out to a point at the tip. A unit is inside when its hitbox touches an arm.
+static func _in_cross(u: Unit, center: Vector2, dir: Vector2, e: Dictionary, ctx: Dictionary) -> bool:
+	var length := num(e.get("arm_length"), ctx, 300.0)
+	var half := num(e.get("arm_width"), ctx, 120.0) * 0.5
+	var arms := maxi(int(num(e.get("arms"), ctx, 4.0)), 1)
+	var rot := deg_to_rad(num(e.get("rotation"), ctx, 45.0))
+	var taper := bool(e.get("taper", true))
+	var to: Vector2 = u.global_position - center
+	if to.length() <= u.radius + half:
+		return true
+	for k in arms:
+		var arm: Vector2 = dir.rotated(rot + TAU * k / arms)
+		var along: float = to.dot(arm)
+		if along < 0.0 or along > length + u.radius:
+			continue
+		var w_here: float = half * (1.0 - clampf(along / maxf(length, 1.0), 0.0, 1.0)) if taper else half
+		if absf(to.cross(arm)) <= w_here + u.radius:
+			return true
+	return false
+
+
 static func _beam_now(e: Dictionary, ctx: Dictionary, start: Vector2, end: Vector2, width: float, col: Color) -> void:
 	var w = Game.world
 	if w == null:
@@ -1141,6 +1379,9 @@ static func _knockback(type: String, e: Dictionary, ctx: Dictionary) -> void:
 		dir = to.normalized()
 		var max_d := maxf(to.length() - u.radius - (c.radius if c else 0.0) - 4.0, 0.0)
 		dist = minf(dist if e.has("distance") else INF, max_d)
+	elif str(e.get("from", "origin")) == "aim":
+		# Along the ability's aim (a projectile's flight direction), not away from a point (Wynn's Q).
+		dir = Vector2(ctx.get("dir", Vector2.RIGHT)).normalized()
 	else:
 		dir = (u.global_position - _pos(e.get("from", "origin"), ctx)).normalized()
 		if dir == Vector2.ZERO:

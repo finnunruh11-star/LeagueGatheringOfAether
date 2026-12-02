@@ -131,6 +131,18 @@ func _setup_lobby(a: Dictionary) -> void:
 					Game.players[pid].character = cid
 					Game.players[pid].summoners = Game.default_summoners(cid)
 					k += 1
+	for key in ["blue_pos", "red_pos", "blue_persona", "red_persona"]:
+		if a.has(key):
+			# Bot positions / personalities, a comma list assigned in order (like blue_char).
+			var vals := str(a[key]).split(",", false)
+			var k := 0
+			var pids := Game.players.keys()
+			pids.sort()
+			pids.reverse()
+			for pid in pids:
+				if Game.players[pid].bot and int(Game.players[pid].team) == (0 if key.begins_with("blue") else 1) and not vals.is_empty():
+					Game.players[pid]["position" if key.ends_with("pos") else "personality"] = vals[mini(k, vals.size() - 1)]
+					k += 1
 
 
 func _process(delta: float) -> void:
@@ -159,6 +171,7 @@ func _process(delta: float) -> void:
 		_screenshot("%s_%s.png" % [str(a.get("shot", "user://shot")), String.num(t, 1)])
 	_at("end_at", func(): if Game.world != null: Game.world.end_match(0))
 	_at("relobby_at", Game.return_to_lobby)
+	_at("scores_at", func(): if Game.world != null: Game.world.hud.show_scores(true))
 	_at("restart_at", Game.start_match)
 	_at("leave_at", func(): Game.leave(); Game.left_game.emit("left (test)"))
 	_at("settings_at", func():
@@ -168,7 +181,9 @@ func _process(delta: float) -> void:
 			screen.add_child(SettingsMenu.new()))
 	if a.has("fpslog") and Game.world != null and int(_clock) % 10 == 0 and int(_clock) != _last_fps_log:
 		_last_fps_log = int(_clock)
-		print("[fps] t=%d fps=%d entities=%d fx_nodes=%d" % [_last_fps_log, Engine.get_frames_per_second(), Game.world.entities.size(), Game.world.fx_layer.get_child_count()])
+		print("[fps] t=%d fps=%d entities=%d fx_nodes=%d proc=%.1fms phys=%.1fms draws=%d nodes=%d" % [_last_fps_log, Engine.get_frames_per_second(), Game.world.entities.size(), Game.world.fx_layer.get_child_count(),
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
 	if _quit_at > 0.0 and _clock >= _quit_at:
 		_quit_at = -1.0
 		_report()

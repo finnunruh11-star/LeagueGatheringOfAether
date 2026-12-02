@@ -38,6 +38,11 @@ extends Node
 ##   summons        list A's living summons (kind, HP, distance to A, statuses)
 ##   counter:ID=V   set A's counter ID to V (e.g. counter:g_stacks=50)   cmdarg:NAME=ARG   A runs a command with one argument
 ##   kit            print A's counters and the HUD's kit state (slot_offers, slot_marks, slot_badges)
+##   release:SLOT/DX   A releases a "press_cast" key with the cursor DX units right of the enemy (negative = left)
+##   minions:N      spawn N enemy melee minions in a ring 120 units around the enemy   kill_minions   they die (A's credit)
+##   cast_ally:q    A casts q at the ally (cooldown/mana reset)   kill_ally   the enemy deals the ally lethal damage
+##   ally_hp        print the ally's HP, statuses and whether it is dead
+##   aim_at:SLOT/X/Y   A casts SLOT at A + (X, Y) (cooldown/mana reset unless the slot's recast is open)
 ##   kill_tower     the closest enemy tower dies with A's credit   cs:N   set A's creep score to N
 ##   eface:DEG      the enemy turns to look toward DEG degrees (0 = right, 180 = left)
 ##   eshield:X      the enemy shields itself for X (3s)         estat   print the enemy's statuses
@@ -47,6 +52,18 @@ extends Node
 ##   cast_self:r / cast_ally:r   A casts on itself / on the ally ("ally" step first) - "ally" or "champion" targeting
 ##   cast_beyond:w=D   A casts w at the spot D units past the enemy, seen from A (negative: in front of it)
 ##   walls          list the temporary walls ("wall" effect) standing right now
+##   vcast:q/DEG    A casts a "vector" ability: first point on the enemy, second point toward DEG degrees from it
+##   cast_at:e/DX/DY   A casts at the point A + (DX, DY) (cooldown/mana reset)    cursor:DX/DY   A's cursor = A + (DX, DY)
+##   ally_at:DX/DY  move the ally (spawned with "ally") to A + (DX, DY)     ahp:F   set the ally's HP fraction
+##   walk:DX/DY/S   A walks toward A + (DX, DY) for S seconds, printing its move speed every 0.5 s
+##   astat          print A's statuses, recasts, cooldowns and mana     vis:DX/DY   does A's team see A + (DX, DY)
+
+## Steps added for Darkrai (any character can use them):
+##   cursor:X/Y     A's cursor (Champion.cursor_pos, "track_cursor") is at A's position + (X, Y); cursor:off clears it
+##   ecursor:X/Y    A's cursor at the enemy's position + (X, Y)
+##   astat          A's statuses, speed, position, targetable / seen by the enemy team, distance to the enemy
+##   eact:S         the enemy walks back and forth for S seconds (to check that sleep stops it)
+##   ehit:X         the enemy takes X magic damage from A (an ability hit: it wakes a sleeping enemy)
 
 var world: World
 var a: Champion
@@ -334,6 +351,8 @@ func _ready() -> void:
 						n += 1
 						print("[itemtest] summon %s %s hp %d/%d dist to A %.0f statuses %s" % [u.kind, u.display_name, u.hp, u.stats.max_hp,
 							u.global_position.distance_to(a.global_position), str(u.statuses.map(func(x): return x.get("id", x.type)))])
+						print("[itemtest]   ad %.1f as %.2f armor %.1f mr %.1f ms %.0f target %s" % [u.stats.attack_damage, u.stats.attack_speed,
+							u.stats.armor, u.stats.magic_resist, u.stats.move_speed, u.attack_target.display_name if is_instance_valid(u.attack_target) else "-"])
 				print("[itemtest] summons: %d" % n)
 			"counter":
 				var kv2 := arg.split("=")
@@ -349,9 +368,80 @@ func _ready() -> void:
 				# The HP mark A's kit draws on B's health bar (e.g. Sniff's Assassinate kill line).
 				var bm = a.hooks.get("bar_mark")
 				print("[itemtest] bar_mark on B: %s (B hp %.0f/%.0f)" % [str(snappedf(float(bm.call(a, b)), 0.1)) if bm is Callable else "none", b.hp, b.stats.max_hp])
+			"release":
+				var rl := arg.split("/")
+				var rdx := float(rl[1]) if rl.size() > 1 else 0.0
+				a.command("slot_release", [rl[0], b.global_position + Vector2(rdx, 0)])
+				print("[itemtest] release %s at enemy %+.0f" % [rl[0], rdx])
+				await _wait(0.1)
+			"minions":
+				for k in maxi(int(v), 1):
+					var ang := TAU * k / maxf(v, 1.0)
+					world.spawn("minion", {"team": 1, "lane": 0, "type": "melee", "pos": b.global_position + Vector2.from_angle(ang) * 120.0, "scale": 1.0})
+				await _wait(0.2)
+			"kill_minions":
+				var nk := 0
+				for u in world.units.duplicate():
+					if u is Minion and u.team != a.team and not u.dead:
+						u.take_damage(99999.0, a, "true", {"raw": true})
+						nk += 1
+				print("[itemtest] killed %d enemy minions" % nk)
+				await _wait(0.2)
+			"cast_ally":
+				if ally != null:
+					a.cooldowns[arg] = 0.0
+					a.mana = a.stats.max_mana
+					print("[itemtest] cast %s at the ally -> %s" % [arg, str(a.cast(arg, ally.global_position, ally.net_id))])
+					await _wait(0.1)
+			"kill_ally":
+				if ally != null:
+					ally.take_damage(99999.0, b, "true", {"raw": true})
+					print("[itemtest] ally takes lethal damage: dead=%s hp %.0f" % [str(ally.dead), ally.hp])
+					await _wait(0.1)
+			"ally_hp":
+				if ally != null:
+					print("[itemtest] ally hp %.1f/%.0f dead=%s statuses %s" % [ally.hp, ally.stats.max_hp, str(ally.dead),
+						str(ally.statuses.map(func(x): return "%s%s(%.1fs)" % [x.type, (":" + str(x.id)) if x.has("id") else "", x.time]))])
+			"aim_at":
+				var al := arg.split("/")
+				var ap := a.global_position + Vector2(float(al[1]) if al.size() > 1 else 0.0, float(al[2]) if al.size() > 2 else 0.0)
+				if not a.recasts.has(al[0]):   # like cast: cooldown and mana reset (a recast keeps the slot's cooldown)
+					a.cooldowns[al[0]] = 0.0
+					a.mana = a.stats.max_mana
+				print("[itemtest] cast %s at %s -> %s" % [al[0], str(ap.round()), str(a.cast(al[0], ap, 0))])
+				await _wait(0.1)
 			"kit":
 				print("[itemtest] kit counters=%s offers=%s marks=%s badges=%s ranks=%s skill_points=%d" % [str(a.counters), str(a.slot_offers),
 					str(a.slot_marks.keys()), str(a.slot_badges), str(a.ranks), a.skill_points])
+			"cursor", "ecursor":
+				# test_aim stands in for the mouse, so the client's "cursor" updates send the same point.
+				if arg == "off":
+					a.cursor_pos = Vector2.INF
+					world.test_aim = null
+				else:
+					var cxy := arg.split("/")
+					var base_p: Vector2 = a.global_position if what == "cursor" else b.global_position
+					a.cursor_pos = base_p + Vector2(float(cxy[0]), float(cxy[1]) if cxy.size() > 1 else 0.0)
+					world.test_aim = a.cursor_pos
+				print("[itemtest] A's cursor at %s" % str(a.cursor_pos.round()))
+			"astat":
+				print("[itemtest] A statuses %s pos %s speed %.0f ms %.0f targetable %s seen_by_enemy %s dist %.0f cds %s mana %.1f" % [
+					str(a.statuses.map(func(x): return "%s%s(%.1fs)" % [x.type, (":" + str(x.id)) if x.has("id") else "", x.time])),
+					str(a.global_position.round()), a.velocity.length(), a.stats.move_speed, str(a.targetable()), str(world.can_see(a, b.team)),
+					a.global_position.distance_to(b.global_position), str(a.cooldowns.values().map(func(x): return snappedf(x, 0.1))), a.mana])
+			"ehit":
+				b.take_damage(v, a, "magic", {"ability": "q", "vfx": "ability"})
+				await _wait(0.05)
+			"eact":
+				var from_p := b.global_position
+				var t_end := world.time + v
+				var dirn := 1.0
+				while world.time < t_end:
+					b.move_goal = from_p + Vector2(0, 200.0 * dirn)
+					dirn = -dirn
+					await _wait(0.5)
+				b.move_goal = null
+				print("[itemtest] enemy moved %.0f units from where it stood" % b.global_position.distance_to(from_p))
 			"eface":
 				b.face(b.global_position + Vector2.from_angle(deg_to_rad(v)) * 100.0)
 				print("[itemtest] enemy faces %d degrees" % int(v))
@@ -379,6 +469,54 @@ func _ready() -> void:
 						if part is Dictionary:
 							print("[tip] %s %s short: %s" % [sl.to_upper(), part.name, Effects.fill_text(part.short_description, tctx).replace("\n", " / ")])
 							print("[tip] %s %s shift: %s" % [sl.to_upper(), part.name, Effects.fill_text(part.description, tctx).replace("\n", " / ")])
+			"vcast":
+				var vp := arg.split("/")
+				var vs := vp[0]
+				var vang := float(vp[1]) if vp.size() > 1 else 0.0
+				a.cooldowns[vs] = 0.0
+				a.mana = a.stats.max_mana
+				var p2: Vector2 = b.global_position + Vector2.from_angle(deg_to_rad(vang)) * 200.0
+				print("[itemtest] vcast %s from %s toward %.0f deg -> %s" % [vs, str(b.global_position.round()), vang, str(a.cast(vs, b.global_position, 0, false, p2))])
+				await _wait(1.5)
+			"cast_at":
+				var cp := arg.split("/")
+				var cpos: Vector2 = a.global_position + Vector2(float(cp[1]) if cp.size() > 1 else 0.0, float(cp[2]) if cp.size() > 2 else 0.0)
+				a.cooldowns[cp[0]] = 0.0
+				a.mana = a.stats.max_mana
+				print("[itemtest] cast %s at %s -> %s" % [cp[0], str(cpos.round()), str(a.cast(cp[0], cpos, 0))])
+				await _wait(0.05)
+			"cursor":
+				var up := arg.split("/")
+				a.cursor_pos = a.global_position + Vector2(float(up[0]), float(up[1]) if up.size() > 1 else 0.0)
+				print("[itemtest] A cursor at %s" % str(a.cursor_pos.round()))
+			"ally_at":
+				if ally != null:
+					var ap := arg.split("/")
+					ally.teleport(a.global_position + Vector2(float(ap[0]), float(ap[1]) if ap.size() > 1 else 0.0))
+					print("[itemtest] ally at %s" % str(ally.global_position.round()))
+			"ahp":
+				if ally != null:
+					ally.hp = ally.stats.max_hp * v
+					print("[itemtest] ally hp=%d/%d" % [ally.hp, ally.stats.max_hp])
+			"walk":
+				var wp := arg.split("/")
+				var goal: Vector2 = a.global_position + Vector2(float(wp[0]), float(wp[1]) if wp.size() > 1 else 0.0)
+				var secs := float(wp[2]) if wp.size() > 2 else 1.0
+				a.command("move", [goal])
+				var tw := 0.0
+				while tw < secs - 0.01:
+					await _wait(minf(0.5, secs - tw))
+					tw += 0.5
+					print("[itemtest] walking: A at %s ms %.0f (move_speed_bonus %.3f) speed now %.0f" % [str(a.global_position.round()), a.stats.move_speed,
+						a.stats.get("move_speed_bonus", 0.0), a.velocity.length()])
+				a.command("stop", [])
+			"astat":
+				print("[itemtest] A statuses %s busy %s casting %s recast_left %s cooldowns %s mana %.1f" % [str(a.statuses.map(func(x): return "%s%s(%.1fs)" % [x.type, (":" + str(x.id)) if x.has("id") else "", x.time])),
+					str(a.has_status("busy")), str(a.casting != null), str(a.recast_left), str(a.cooldowns), a.mana])
+			"vis":
+				var vv := arg.split("/")
+				var vpt: Vector2 = a.global_position + Vector2(float(vv[0]), float(vv[1]) if vv.size() > 1 else 0.0)
+				print("[itemtest] A's team sees %s: %s" % [str(vpt.round()), str(world.fog.point_visible(vpt, a.team) if world.fog != null else true)])
 			"estat":
 				print("[itemtest] enemy statuses %s hp %.0f/%.0f ms %.0f visible_to_A %s" % [str(b.statuses.map(func(x): return "%s%s(%.1fs)" % [x.type, (":" + str(x.id)) if x.has("id") else "", x.time])),
 					b.hp, b.stats.max_hp, b.stats.move_speed, str(b.visible_to(a.team))])

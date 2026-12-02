@@ -22,7 +22,7 @@ const ACTIONS := [
 	["item_4", "Item 4", "5", "5", "5"],
 	["item_5", "Item 5", "6", "6", "6"],
 	["item_6", "Item 6", "7", "7", "7"],
-	["trinket", "Trinket (Stealth Ward)", "4", "4", "4"],
+	["trinket", "Trinket (ward / Oracle Lens / Farsight)", "4", "4", "4"],
 	["attack_move", "Attack move", "A", "X", ""],
 	["attack_move_click", "Attack move click (instant)", "", "", ""],
 	["target_champions", "Target champions only", "QuoteLeft|AsciiCircum", "QuoteLeft|AsciiCircum", "QuoteLeft|AsciiCircum"],
@@ -240,7 +240,7 @@ static func help_text(mode: String) -> String:
 		item_keys.append(label("item_%d" % (i + 1)))
 	parts.append("%s items" % ("".join(item_keys) if "".join(item_keys).length() == 6 else " ".join(item_keys)))
 	if code_of("trinket") != "":
-		parts.append("%s ward" % label("trinket"))
+		parts.append("%s trinket" % label("trinket"))
 	if code_of("attack_move") != "":
 		parts.append("%s attack-move" % label("attack_move"))
 	if code_of("stop") != "":

@@ -17,8 +17,23 @@ const TRINKET := {"name": "Stealth Ward", "slot": "trinket", "targeting": "point
 	"cost": 0.0, "cost_type": "mana", "cooldown": 0.0, "approach": true, "effects": [], "indicator": {}, "indicator_radius": 0.0,
 	"description": "Place a ward that becomes invisible to enemies after 1 second and sees 900 around it for 90 to 120 seconds (longer at higher average levels). Holds 2 charges that recharge in 210 to 120 seconds. At most 3 wards: a fourth replaces the oldest. Destroyed by 3 basic attacks.",
 	"short_description": "Place an invisible ward."}
+## The other two trinkets, swapped in the shop (League's Oracle Lens and Farsight Alteration).
+const ORACLE := {"name": "Oracle Lens", "slot": "trinket", "targeting": "self", "range": 0.0, "cast_time": 0.0,
+	"cost": 0.0, "cost_type": "mana", "cooldown": 0.0, "effects": [], "indicator": {}, "indicator_radius": 0.0,
+	"description": "Sweep the area around you for 8 seconds: hidden wards within 600 are revealed and blinded, and stealthed enemies within 600 show as flashing outlines. Recharges in 90 to 60 seconds (shorter at higher average levels).",
+	"short_description": "Reveal and disable nearby hidden wards and stealthed enemies."}
+const FARSIGHT := {"name": "Farsight Alteration", "slot": "trinket", "targeting": "point", "range": 4000.0, "cast_time": 0.0,
+	"cost": 0.0, "cost_type": "mana", "cooldown": 0.0, "effects": [], "indicator": {}, "indicator_radius": 0.0,
+	"description": "From level 9: place a visible ward up to 4000 away that sees 500 around it until it is killed (one basic attack). Recharges in 198 to 99 seconds (shorter at higher average levels). At most 3: a fourth replaces the oldest.",
+	"short_description": "Place a long-range visible ward."}
+const TRINKET_KINDS := ["ward", "oracle", "farsight"]
 const TRINKET_CHARGES := 2
 const TRINKET_WARD_LIMIT := 3
+const ORACLE_TIME := 8.0
+const ORACLE_RADIUS := 600.0
+const FARSIGHT_LEVEL := 9
+const ORACLE_COLOR := Color("ff5a4a")
+const FARSIGHT_COLOR := Color("5ab4ff")
 const WARD_COLOR := Color("f2d95c")
 const TAP_TIME := 0.3          # Action controls: an attack button press shorter than this is a tap (one attack)
 ## Targeting modes that pick a unit: "unit" (an enemy), "ally" (an ally or you), "champion" (any champion:
@@ -48,9 +63,11 @@ var assists := 0
 var gold := 0.0
 var energy := 0.0
 var items: Array = [null, null, null, null, null, null]  # {id, n, cd, cd_total}
+var shop_undo: Array = []     # host: snapshots {items, gold} before each buy/sell while shopping (the shop's Undo)
 var counters := {}
 var respawn_timer := 0.0
 var recall_timer := 0.0
+const RECALL_STARTUP := 0.5
 var casting = null
 var pending_cast = null        # host: a targeted cast waiting until we walk into range {kind, slot, aim, tid, best, stall}
 var amove = null
@@ -78,6 +95,9 @@ var rune_ks_stacks := 0
 var trinket_charges := 1       # Stealth Ward charges (replicated)
 var trinket_cd := 0.0          # seconds until the next charge while below TRINKET_CHARGES
 var trinket_cd_total := 1.0
+var trinket_kind := "ward"      # "ward", "oracle" or "farsight" (replicated with the charges)
+var oracle_until := 0.0         # world time the Oracle Lens sweep ends (host)
+var _oracle_t := 0.0
 var nav_target := Vector2.INF  # where the champion is walking (nav_goal(), replicated for the minimap path)
 var sum_cd := [0.0, 0.0]
 var sum_cd_total := [1.0, 1.0]
@@ -97,6 +117,10 @@ var zeri_charge := 0.0
 var sion: SionKit
 var bot_lane := 0
 var bot_plan: Array = []
+var rec_mode := "dynamic"       # autobuy without your own build: "dynamic" (ItemAdvisor) or "preset"
+var _dyn_goal := ""             # the item dynamic autobuy is working toward
+var bot_position := "auto"     # lobby position: top / jungle / mid / adc / support (auto = filled by the map)
+var bot_personality := "standard"   # see BotBrain.PERSONALITIES
 var bot_difficulty := "normal"  # brick / normal / scripting (see BotBrain)
 var brain: BotBrain = null     # host: the bot AI while is_bot
 var disabled_slots: Dictionary = {}   # ability slot -> true: can't be cast (set by a character kit, e.g. Ava's team vote)
@@ -104,6 +128,7 @@ var slot_offers: Dictionary = {}      # slot -> button text: the HUD shows a but
 var slot_marks: Dictionary = {}       # slot -> Color: the HUD draws a glowing border (e.g. an empowered ability)
 var slot_badges: Dictionary = {}      # slot ("p", "q"...) -> short text drawn in the slot's corner (e.g. passive stacks)
 var choice_buttons: Array = []        # [{text, color, cmd, args, enabled, tip}]: buttons the HUD shows above the ability bar (a kit's choice, e.g. Sniff's Red / Black)
+var cursor_pos := Vector2.INF        # host: the player's cursor, sent by clients with "cursor" while def.rules.track_cursor is on (Wynn's R drag)
 var _cast_serial := 0                 # host: numbers each cast (ctx.cast_id, passed on to its hits as hit.cast)
 var cs := 0                    # minions and summons killed (host)
 var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
@@ -129,6 +154,8 @@ func setup(d: Dictionary) -> void:
 	is_bot = bool(d.get("bot", false))
 	bot_difficulty = BotBrain.level_name(d.get("difficulty", "normal"))
 	bot_lane = int(d.get("lane", 0))
+	bot_position = BotBrain.position_name(d.get("position", "auto"))
+	bot_personality = BotBrain.persona_name(d.get("personality", "standard"))
 	def = Game.characters.get(char_id, {})
 	if def.is_empty():
 		def = {"id": char_id, "name": "???", "color": Color.MAGENTA, "stats": Content.DEFAULT_STATS.duplicate(),
@@ -211,15 +238,33 @@ func command(cmd: String, args: Array) -> void:
 			return
 		"buy":
 			if args.size() > 0 and args[0] is String:
+				var snap := _shop_snapshot()
 				var err := buy(args[0])
 				if err != "":
 					world.fx("notice", {"peer": peer, "text": err})
+				else:
+					_push_undo(snap)
 			return
 		"sell":
 			if args.size() > 0 and (args[0] is int or args[0] is float):
+				var snap2 := _shop_snapshot()
+				var items_before := str(items)
 				var err := sell(int(args[0]))
 				if err != "":
 					world.fx("notice", {"peer": peer, "text": err})
+				elif str(items) != items_before:
+					_push_undo(snap2)
+			return
+		"undo":
+			# The shop's Undo: the last buy or sell is reverted exactly (items, gold, components) while still shopping.
+			if shop_undo.is_empty() or not can_shop():
+				world.fx("notice", {"peer": peer, "text": "Nothing to undo"})
+				return
+			var s0: Dictionary = shop_undo.pop_back()
+			items = s0.items
+			gold = float(s0.gold)
+			_items_changed()
+			world.fx("buy", {"v": net_id, "i": ""})
 			return
 		"swap_items":
 			if args.size() > 1 and (args[0] is int or args[0] is float) and (args[1] is int or args[1] is float):
@@ -274,6 +319,12 @@ func command(cmd: String, args: Array) -> void:
 				if use_summoner(int(args[0]), args[1], int(args[2]), true) and is_same(pending_cast, queued):
 					pending_cast = null
 			return
+		"trinket_swap":
+			if args.size() > 0 and args[0] is String:
+				var err := swap_trinket(args[0])
+				if err != "":
+					world.fx("notice", {"peer": peer, "text": err})
+			return
 		"trinket":
 			if args.size() > 0 and args[0] is Vector2:
 				var queued = pending_cast
@@ -286,6 +337,11 @@ func command(cmd: String, args: Array) -> void:
 				if bought.is_empty():
 					var err := check_buy(args[0])
 					world.fx("notice", {"peer": peer, "text": err if err != "" else "Nothing to buy toward that item"})
+			return
+		"cursor":
+			# Clients of characters with "rules": {"track_cursor": true} send their cursor a few times a second.
+			if args.size() > 0 and args[0] is Vector2 and args[0].is_finite():
+				cursor_pos = args[0]
 			return
 		"steer":
 			if args.size() > 0 and args[0] is Vector2:
@@ -317,6 +373,8 @@ func command(cmd: String, args: Array) -> void:
 			return
 		"autobuy":
 			autobuy = args.size() > 0 and args[0] is bool and args[0]
+			if args.size() > 1 and str(args[1]) in ["dynamic", "preset"]:
+				rec_mode = str(args[1])
 			_shop_t = 0.0
 			return
 		_:
@@ -372,7 +430,9 @@ func command(cmd: String, args: Array) -> void:
 		"cast":
 			if args.size() >= 3 and args[0] is String and args[1] is Vector2 and (args[2] is int or args[2] is float):
 				var queued = pending_cast
-				if cast(args[0], args[1], int(args[2]), true) and is_same(pending_cast, queued):
+				# A 4th argument is the second point of a "vector" ability (it sets the direction).
+				var aim2: Vector2 = args[3] if args.size() > 3 and args[3] is Vector2 and args[3].is_finite() else Vector2.INF
+				if cast(args[0], args[1], int(args[2]), true, aim2) and is_same(pending_cast, queued):
 					pending_cast = null
 		"recall":
 			if world.aram:
@@ -387,7 +447,7 @@ func attackable(t: Unit) -> bool:
 	return not (t.is_structure and t.is_protected())
 
 
-func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
+func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vector2.INF) -> bool:
 	if sion != null:
 		if dead or not aim.is_finite() or not slot in SLOTS:
 			return false
@@ -407,6 +467,12 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 			if furnace.is_empty() or furnace.amount <= 0.0:
 				_close_recast(slot)
 				return false
+	# A character kit can run a slot itself ("cast_slot" hook: 1 = cast, 0 = refused, -1 = normal cast), e.g.
+	# Lilly's W (pick a card, then load it).
+	if hooks.has("cast_slot"):
+		var hr := int(hooks.cast_slot.call(self, slot, aim, tid))
+		if hr >= 0:
+			return hr == 1
 	var ab = active_ability(slot)
 	var is_recast := ab != null and recasts.has(slot) and not is_same(ab, base_ability(slot))
 	# A recast with "ignore_cooldown" (Ava's "WEAPON") works while the slot is on cooldown and leaves it running.
@@ -418,13 +484,14 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 	var over_attacks := bool(ab.get("cancels_attacks", false))
 	var during_dash: bool = char_id == "zeri" and slot in ["w", "r"] and forced != null \
 		and forced.dash and forced.ctx.get("src_slot") == "e"
-	if not can_cast(over_attacks, during_dash):
+	# A recast with "while_guarding" (Ava's W: end the block early) works while a "guard" status is up.
+	if not can_cast(over_attacks, during_dash, is_recast and bool(ab.get("while_guarding", false))):
 		return false
 	if disabled_slots.has(slot):
 		return false
 	if approach and _needs_approach(ab, aim, tid):
 		return can_pay(ab) and _queue_cast("cast", slot, aim, tid, ab)
-	var ctx := _make_ctx(ab, aim, tid)
+	var ctx := _make_ctx(ab, aim, tid, aim2)
 	if ctx.is_empty():
 		return false
 	# "requires" on an ability: an expression that must be true to cast it (e.g. "not in_combat").
@@ -455,7 +522,9 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 	cancel_attack_windup(over_attacks)
 	if over_attacks:
 		recovery_lock = 0.0
-	if sion == null or sion.action == SionKit.IDLE:
+	# "hide_aim": the caster doesn't turn toward the target spot and no windup arrow points at it (Wynn's E).
+	var hide_aim := bool(ab.get("hide_aim", false))
+	if (sion == null or sion.action == SionKit.IDLE) and not hide_aim:
 		face(ctx.pos)
 	var ct := Effects.num(ab.cast_time, ctx, 0.0)
 	var variant := (ACT_RECAST if is_recast else 1) + SLOTS.find(slot)
@@ -467,7 +536,7 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 	if ct > 0.0:
 		casting = {"ab": ab, "ctx": ctx, "time": ct}
 		var marker: Vector2 = ctx.dir * ctx.range if ab.targeting == "direction" else ctx.pos - global_position
-		begin_windup(ANIM_CAST, ct, Vector2.ZERO if ab.targeting == "self" else ctx.dir, marker)
+		begin_windup(ANIM_CAST, ct, Vector2.ZERO if ab.targeting == "self" or hide_aim else ctx.dir, Vector2.ZERO if hide_aim else marker)
 		start_action(ANIM_CAST, variant, ct)
 	else:
 		set_anim_lock(ANIM_CAST, 0.25)
@@ -636,7 +705,7 @@ func _close_recast(slot: String) -> void:
 		cd_total[slot] = maxf(cd, 0.01)
 
 
-func _make_ctx(ab: Dictionary, aim: Vector2, tid: int) -> Dictionary:
+func _make_ctx(ab: Dictionary, aim: Vector2, tid: int, aim2 := Vector2.INF) -> Dictionary:
 	var r := maxi(int(ranks.get(ab.slot, 1)), 1)
 	_cast_serial += 1
 	var ctx := {"caster": self, "team": team, "ability": ab.name, "char": char_id, "color": color,
@@ -657,11 +726,19 @@ func _make_ctx(ab: Dictionary, aim: Vector2, tid: int) -> Dictionary:
 			var t := _cast_target(ab, aim, tid)
 			if t == null or global_position.distance_to(t.global_position) > rng:
 				return {}
+			if (ab.has("target_if") or bool(ab.get("allies_too", false))) and not _valid_cast_target(ab, t):
+				return {}
 			ctx.target = t
 			ctx.pos = t.global_position
 			ctx.targeted = ab.targeting == "unit" or (ab.targeting == "champion" and t.team != team)
 			if t != self:
 				ctx.dir = (t.global_position - global_position).normalized()
+		"vector":
+			# Two points (like Viktor's E): `aim` is the first point (clamped to range), `aim2` only sets the
+			# direction from it. Without a usable second point the line runs on away from the caster.
+			ctx.pos = global_position + dir * minf(to.length(), rng)
+			var d2: Vector2 = aim2 - Vector2(ctx.pos) if aim2.is_finite() else Vector2.ZERO
+			ctx.dir = d2.normalized() if d2.length() > 10.0 else dir
 		_:
 			ctx.pos = global_position + dir * minf(to.length(), rng)
 	return ctx
@@ -675,14 +752,38 @@ func _cast_target(ab: Dictionary, aim: Vector2, tid: int) -> Unit:
 		return t
 	if ab.targeting == "champion":
 		return world.pick_champion(aim, team, 100.0)
+	if ab.has("target_if") or bool(ab.get("allies_too", false)):
+		return pick_cast_target(ab, aim, 100.0)
 	return world.pick_unit(aim, team, ab.targeting == "unit", 100.0, bool(ab.get("structures", false)))
+
+
+## The unit nearest to `aim` (within `tolerance` of its selection circle) that `ab` may target. Used for
+## abilities with "allies_too" (a "unit" spell that may also target allies, never yourself) or "target_if"
+## (an expression the target must pass, e.g. "t_champion or t_epic").
+func pick_cast_target(ab: Dictionary, aim: Vector2, tolerance: float) -> Unit:
+	var best: Unit = null
+	var bd := INF
+	for u in world.units:
+		if not _valid_cast_target(ab, u):
+			continue
+		var d: float = u.global_position.distance_to(aim) - u.selection_radius()
+		if d <= tolerance and d < bd:
+			bd = d
+			best = u
+	return best
 
 
 func _valid_cast_target(ab: Dictionary, t: Unit) -> bool:
 	if ab.targeting == "champion":
 		return t.is_champion and not t.dead and t.targetable() and t.visible_to(team)
 	var enemy: bool = ab.targeting == "unit"
-	return _unit_ok(t, enemy) or (bool(ab.get("structures", false)) and t.is_structure and not t.dead and (t.team != team) == enemy)
+	var ok: bool = _unit_ok(t, enemy) or (bool(ab.get("structures", false)) and t.is_structure and not t.dead and (t.team != team) == enemy)
+	# "allies_too": a "unit" ability that can also target allied units (never yourself), e.g. Lilly's R.
+	if not ok and enemy and bool(ab.get("allies_too", false)) and t != self:
+		ok = _unit_ok(t, false)
+	if ok and ab.has("target_if"):
+		ok = Effects.num(ab.target_if, {"caster": self, "team": team, "target": t, "rank": maxi(int(ranks.get(str(ab.get("slot", "")), 1)), 1)}, 1.0) != 0.0
+	return ok
 
 
 # -------------------------------------------------------- walk into range ---
@@ -732,7 +833,7 @@ func _pending_ability(p: Dictionary):
 		"summoner":
 			return summoner_ability(int(p.slot))
 		"trinket":
-			return TRINKET if trinket_charges > 0 else null
+			return trinket_def() if trinket_charges > 0 else null
 	return active_ability(str(p.slot))
 
 
@@ -1017,7 +1118,8 @@ func _status_triggers(event: String, target, pos, extra: Dictionary) -> bool:
 			if extra.get("is_proc", false) and event in PROC_GUARDED and not tr.get("procs", false):
 				continue
 			var giver = s.source if is_instance_valid(s.source) else null
-			if giver == null or (giver.dead and giver != self):
+			# "while_dead": the trigger also fires while its giver is dead (Lilly's R revive on an ally).
+			if giver == null or (giver.dead and giver != self and not bool(tr.get("while_dead", false))):
 				continue
 			var tgt = target if is_instance_valid(target) else self
 			var tpos: Vector2 = pos if pos is Vector2 else tgt.global_position
@@ -1325,6 +1427,8 @@ func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
 	var it = item_def(slot)
 	if it == null or it.active == null or has_status("stasis") or (dead and not it.active.get("while_dead", false)):
 		return false
+	if has_status("no_items") and not dead:   # e.g. Darkrai's W shadow form
+		return false
 	var inst: Dictionary = items[slot]
 	if inst.cd > 0.0 or (it.charges > 0 and int(inst.n) <= 0):
 		return false
@@ -1581,7 +1685,44 @@ func _tick_summoners(delta: float) -> void:
 ## Stealth Ward recharge: 210 seconds at an average champion level of 1 down to 120 at 18
 ## (League), shortened by item haste.
 func trinket_recharge() -> float:
-	return lerpf(210.0, 120.0, _average_level_progress()) * 100.0 / (100.0 + maxf(float(stats.get("item_haste", 0.0)), 0.0))
+	var base := {"oracle": [90.0, 60.0], "farsight": [198.0, 99.0]}.get(trinket_kind, [210.0, 120.0]) as Array
+	return lerpf(base[0], base[1], _average_level_progress()) * 100.0 / (100.0 + maxf(float(stats.get("item_haste", 0.0)), 0.0))
+
+
+func trinket_def() -> Dictionary:
+	match trinket_kind:
+		"oracle":
+			return ORACLE
+		"farsight":
+			return FARSIGHT
+	return TRINKET
+
+
+func trinket_max() -> int:
+	return TRINKET_CHARGES if trinket_kind == "ward" else 1
+
+
+## Switches trinkets (in the shop, like League). The new one starts recharging (at most 60 seconds),
+## except in the first 90 seconds of the game. Returns an error text, or "".
+func swap_trinket(kind: String) -> String:
+	if not kind in TRINKET_KINDS or kind == trinket_kind:
+		return ""
+	if world.aram:
+		return "No trinkets here"
+	if not can_shop():
+		return "Swap trinkets in the shop"
+	if kind == "farsight" and level < FARSIGHT_LEVEL:
+		return "Farsight Alteration unlocks at level %d" % FARSIGHT_LEVEL
+	trinket_kind = kind
+	oracle_until = 0.0
+	if world.time < 90.0:
+		trinket_charges = trinket_max()
+		trinket_cd = 0.0
+	else:
+		trinket_charges = 0
+		trinket_cd = minf(trinket_recharge(), 60.0)
+		trinket_cd_total = trinket_cd
+	return ""
 
 
 func _average_level_progress() -> float:
@@ -1592,7 +1733,9 @@ func _tick_trinket(delta: float) -> void:
 	if world.aram:
 		trinket_charges = 0  # no wards on ARAM maps, like League's Howling Abyss
 		return
-	if trinket_charges >= TRINKET_CHARGES:
+	if oracle_until > 0.0:
+		_tick_oracle(delta)
+	if trinket_charges >= trinket_max():
 		trinket_cd = 0.0
 		return
 	if trinket_cd <= 0.0:
@@ -1610,6 +1753,21 @@ func use_trinket(aim: Vector2, approach := false) -> bool:
 		return false
 	if sion != null and sion.action != SionKit.IDLE:
 		return false
+	if trinket_kind == "oracle":
+		trinket_charges -= 1
+		oracle_until = world.time + ORACLE_TIME
+		_oracle_t = 0.0
+		world.fx("oracle", {"s": net_id, "dur": ORACLE_TIME, "r": ORACLE_RADIUS, "team": team, "only_team": team})
+		return true
+	if trinket_kind == "farsight":
+		if level < FARSIGHT_LEVEL:
+			return false
+		var spot := world.map.nearest_open(global_position + (aim - global_position).limit_length(float(FARSIGHT.range)))
+		trinket_charges -= 1
+		_cancel_recall()
+		face(spot)
+		place_farsight(spot)
+		return true
 	if approach and _needs_approach(TRINKET, aim, 0):
 		return _queue_cast("trinket", 0, aim, 0, TRINKET)
 	var at := world.map.nearest_open(global_position + (aim - global_position).limit_length(float(TRINKET.range)))
@@ -1640,6 +1798,42 @@ func place_ward(at: Vector2) -> Summon:
 	return ward
 
 
+## Oracle Lens: every 0.25s, enemy wards within range are revealed and see nothing; stealthed
+## enemies within range are revealed to our team (they show as flashing outlines).
+func _tick_oracle(delta: float) -> void:
+	if dead or world.time >= oracle_until:
+		oracle_until = 0.0
+		return
+	_oracle_t -= delta
+	if _oracle_t > 0.0:
+		return
+	_oracle_t = 0.25
+	for u in world.units:
+		if u.dead or u.team == team or u.team > 1 or u.global_position.distance_to(global_position) > ORACLE_RADIUS + u.radius:
+			continue
+		if u.is_ward:
+			u.add_status({"type": "reveal", "time": 0.4, "team": team}, self, "oracle_%d" % team)
+			u.add_status({"type": "buff", "id": "Oracle Lens", "time": 0.4, "hidden": true, "add": {}, "mult": {"vision": 0.0}}, self, "oracle_blind")
+		elif u.flags & F_STEALTH:
+			u.add_status({"type": "reveal", "time": 0.4, "team": team}, self, "oracle_%d" % team)
+
+
+## Farsight Alteration's ward: visible, one hit, sees 500, lasts until killed (at most 3 per player).
+func place_farsight(at: Vector2) -> Summon:
+	var mine := []
+	for u in world.units:
+		if u is Summon and not u.dead and u.is_ward and u.owner_unit == self and u.display_name == "Farsight Ward":
+			mine.append(u)
+	while mine.size() >= TRINKET_WARD_LIMIT:
+		mine.pop_front().die(null)
+	var ward: Summon = world.spawn("summon", {"pos": at, "team": team, "name": "Farsight Ward", "ward": true, "stationary": true,
+		"stats": {"max_hp": 1.0, "vision": 500.0}, "color": FARSIGHT_COLOR})
+	ward.init_server(self, 1.0e9, {}, {})
+	ward.gold_value = 10.0
+	world.fx("spawn", {"p": at, "c": FARSIGHT_COLOR, "r": 18.0, "team": team})
+	return ward
+
+
 # ---------------------------------------------------------------- autobuy ---
 
 ## Buys the player's build (or the recommended one) whenever you can shop. Items it already
@@ -1650,6 +1844,9 @@ func _autobuy(delta: float) -> void:
 		return
 	_shop_t = 0.5
 	if Game.items.is_empty() or not can_shop():
+		return
+	if build.is_empty() and rec_mode == "dynamic":
+		_autobuy_dynamic()
 		return
 	if build.is_empty() and bot_plan.is_empty():
 		bot_plan = recommended_build(def)
@@ -1663,6 +1860,30 @@ func _autobuy(delta: float) -> void:
 	shop_toward(todo, done)
 	for id in done:
 		_built[id] = true
+
+
+## Dynamic autobuy: the starting items at the start, then whatever ItemAdvisor suggests first
+## (kept as the goal until it's finished, so half-built items aren't abandoned).
+func _autobuy_dynamic() -> void:
+	if count_items("") == 0 and world.time < 120.0:
+		var b = BotKit.BUILDS.get(char_id)
+		var start: Array = b.start if b != null else BotKit.ROLE_START.get(role_of(def), [])
+		shop_toward(start.filter(func(id): return Game.items.has(id)), [])
+		return
+	for attempt in 3:
+		if _dyn_goal == "" or has_item(_dyn_goal) or not check_buy_rules(_dyn_goal):
+			var pick := ItemAdvisor.suggest(self, 1)
+			_dyn_goal = pick[0].id if not pick.is_empty() else ""
+		if _dyn_goal == "":
+			return
+		var done := []
+		var skip := shop_toward([_dyn_goal], done)
+		if not skip.is_empty():
+			_dyn_goal = ""
+			continue
+		if done.is_empty():
+			return   # out of gold
+		_dyn_goal = ""
 
 
 ## True if an item you own was built from `id` (its recipe used `id` up, e.g. Sheen -> Lich Bane).
@@ -1829,9 +2050,12 @@ static func _count_word(text: String, word: String) -> int:
 	return re.search_all(text).size()
 
 
-## A simple build for the character's role: boots, a mythic, tier-2 boots, then legendaries.
-## Bots `shuffle` it for variety; otherwise it's always the same (the shop's recommended build).
+## The character's curated build (BotKit.preset_build), or else a simple build for its role: boots, a
+## mythic, tier-2 boots, then legendaries. Bots `shuffle` the role build for variety; otherwise it's always the same (the shop's recommended build).
 static func recommended_build(d: Dictionary, shuffle := false) -> Array:
+	var preset := BotKit.preset_build(d)
+	if not shuffle and not preset.is_empty():
+		return preset
 	var role := role_of(d)
 	var want: String = {"mage": "SpellDamage", "marksman": "CriticalStrike", "bruiser": "Health"}[role]
 	var also: String = {"mage": "SpellDamage", "marksman": "AttackSpeed", "bruiser": "Damage"}[role]
@@ -1906,7 +2130,20 @@ func cheat(what: String) -> void:
 
 # ------------------------------------------------------------------ think ---
 
+func _shop_snapshot() -> Dictionary:
+	return {"items": items.duplicate(true), "gold": gold}
+
+
+func _push_undo(snap: Dictionary) -> void:
+	shop_undo.append(snap)
+	if shop_undo.size() > 30:
+		shop_undo.pop_front()
+
+
 func _think(delta: float) -> void:
+	# Leaving the shop (or dying, or getting into a fight away from base) ends the chance to undo.
+	if not shop_undo.is_empty() and not can_shop():
+		shop_undo.clear()
 	if sion != null and sion.form == SionKit.ZOMBIE:
 		sion.decay(delta)
 		if dead:
@@ -2014,6 +2251,10 @@ func _tick_items(delta: float) -> void:
 
 
 func _act(delta: float) -> void:
+	# A character kit can drive the movement itself: its "move" hook sets velocity and returns true
+	# (Darkrai's W: a glide with momentum toward the cursor). Move orders are then ignored.
+	if hooks.has("move") and bool(hooks.move.call(self, delta)):
+		return
 	if sion != null and sion.action != SionKit.IDLE:
 		velocity = Vector2.ZERO
 		if sion.action == SionKit.CHARGE:
@@ -2150,7 +2391,8 @@ func start_recall() -> void:
 	if world.aram or dead or recall_timer > 0.0 or casting != null or attack_action_locked():
 		return
 	cancel_attack_windup()
-	recall_timer = 4.0 if not find_status("hand_of_baron").is_empty() else 8.0
+	# A short startup (RECALL_STARTUP) before the channel itself: the ring forms, then the usual countdown.
+	recall_timer = (4.0 if not find_status("hand_of_baron").is_empty() else 8.0) + RECALL_STARTUP
 	move_goal = null
 	attack_target = null
 	amove = null
@@ -2374,7 +2616,7 @@ func net_state() -> PackedFloat32Array:
 	var goal := nav_goal()
 	s.append_array([keystone_view[1], keystone_view[2], keystone_view[3], cs,
 		goal.x if goal.is_finite() else -1.0, goal.y if goal.is_finite() else -1.0,
-		trinket_charges, trinket_cd, trinket_cd_total])
+		trinket_charges + 10 * TRINKET_KINDS.find(trinket_kind), trinket_cd, trinket_cd_total])
 	if world.aram:
 		s.append(1.0 if aram_shop_locked else 0.0)
 	s.append(empower_points)
@@ -2505,7 +2747,9 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 			rune_ks_stacks = int(s[o + 8])
 			cs = int(s[o + 9])
 			nav_target = Vector2(s[o + 10], s[o + 11]) if s[o + 10] >= 0.0 else Vector2.INF
-			trinket_charges = int(s[o + 12])
+			var tv := int(s[o + 12])
+			trinket_charges = tv % 10
+			trinket_kind = TRINKET_KINDS[clampi(tv / 10, 0, TRINKET_KINDS.size() - 1)]
 			trinket_cd = s[o + 13]
 			trinket_cd_total = s[o + 14]
 		if world.aram and o + 15 < s.size():
