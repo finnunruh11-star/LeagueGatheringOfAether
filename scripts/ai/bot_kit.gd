@@ -54,12 +54,15 @@ const BUILDS := {
 	# Lilly's Q and R deal damage over time and slow: Liandry's and Rylai's, then raw AP.
 	"lilly": {"start": ["dorans_ring", "health_potion", "health_potion"],
 		"items": ["liandrys_anguish", "sorcerers_shoes", "rylais_crystal_scepter", "zhonyas_hourglass", "rabadons_deathcap", "void_staff"]},
+	# Darkrai: a melee AP assassin (put them to sleep, Dream Eater in): burst first, Zhonya's to get out.
+	"darkrai": {"start": ["dorans_ring", "health_potion", "health_potion"],
+		"items": ["night_harvester", "sorcerers_shoes", "shadowflame", "zhonyas_hourglass", "rabadons_deathcap", "void_staff"]},
 }
 ## Each bundled character's class (bots play by it, ItemAdvisor weighs stats by it).
 ## A character.json can set "rules": {"class": "..."} instead.
 const CLASSES := {"ava": "bruiser", "clorinde": "bruiser", "ember": "mage", "g": "bruiser", "gizmo": "marksman",
 	"honk_lord": "bruiser", "mender": "support", "null": "marksman", "prism_gauge": "mage", "shadowsniper": "assassin",
-	"sion": "tank", "sir_bonk": "bruiser", "sniff": "mage", "zeri": "marksman", "wynn": "support", "lilly": "mage"}
+	"sion": "tank", "sir_bonk": "bruiser", "sniff": "mage", "zeri": "marksman", "wynn": "support", "lilly": "mage", "darkrai": "assassin"}
 ## Which basic ability to max first (R is always taken when possible).
 const SKILL_ORDER := {
 	"sion": ["q", "w", "e"],
