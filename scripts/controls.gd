@@ -14,6 +14,7 @@ const ACTIONS := [
 	["ability_w", "Ability W", "W", "E", "R"],
 	["ability_e", "Ability E", "E", "R", "F"],
 	["ability_r", "Ability R (ultimate)", "R", "F", "Q"],
+	["ability_select", "Ability select (hold: wheel, tap: previous)", "C", "C", "C"],
 	["summoner_1", "Summoner spell 1", "D", "Space", "Shift"],
 	["summoner_2", "Summoner spell 2", "F", "Shift", "Space"],
 	["item_1", "Item 1", "1", "1", "1"],
@@ -48,7 +49,7 @@ const MODE_NAMES := {"click": "classic", "wasd": "WASD", "action": "Action"}
 const MOUSE_OK := [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_XBUTTON1, MOUSE_BUTTON_XBUTTON2]
 ## Second-choice keys for actions added after a player saved their keys, used when the default is
 ## already taken by one of the saved bindings.
-const FALLBACK_KEYS := {"trinket": "T"}
+const FALLBACK_KEYS := {"trinket": "T", "ability_select": "Mouse 4"}
 ## Short labels for keys whose Godot names are long (the key left of 1: ` on QWERTY, ^ on QWERTZ).
 const KEY_NAMES := {KEY_QUOTELEFT: "`", KEY_ASCIICIRCUM: "^"}
 

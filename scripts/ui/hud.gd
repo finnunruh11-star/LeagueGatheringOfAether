@@ -110,8 +110,14 @@ var _banner_t := 9.0
 var _prev_cd := {}
 var _ready_flash := {}
 var _recast_total := {}   # slot -> longest recast time seen in the current window (for the timer bar)
+var variant_tray: DrawControl = null   # the variants of a "select" ability (Link's gadgets) above its slot
+var _tray_slot := ""
+var flash_rect: ColorRect = null       # full-screen flash for the local player (a "screen_flash" fx)
+var _flash_t := 0.0
+var _flash_len := 0.15
 const RECAST_COLOR := Color(0.95, 0.5, 1.0)
 const EMPOWER_COLOR := Color(1.0, 0.72, 0.2)
+const TRAY_CELL := 34.0
 
 const DESAT_SHADER := """
 shader_type canvas_item;
@@ -150,6 +156,12 @@ func _ready() -> void:
 	vignette = _vignette(root, Color(0, 0, 0, 0.55), 0.6)
 	hurt_rect = _vignette(root, Color(0.85, 0.05, 0.02, 0.85), 0.45)
 	hurt_rect.modulate.a = 0.0
+	flash_rect = ColorRect.new()
+	flash_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash_rect.color = Color(1, 1, 1, 0)
+	flash_rect.visible = false
+	root.add_child(flash_rect)
 
 	banner = _label(root, 46, HORIZONTAL_ALIGNMENT_CENTER)
 	_place(banner, 0.5, 0.2, -500, 0, 1000, 70)
@@ -228,6 +240,11 @@ func _ready() -> void:
 	choice_row.add_theme_constant_override("separation", 8)
 	choice_row.visible = false
 	bar.add_child(choice_row)
+	variant_tray = DrawControl.new()
+	variant_tray.draw_func = _draw_variant_tray
+	variant_tray.visible = false
+	variant_tray.gui_input.connect(_variant_tray_input)
+	bar.add_child(variant_tray)
 	_ability_tip = PanelContainer.new()
 	_ability_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ability_tip.z_index = 1
@@ -499,6 +516,14 @@ func hurt(frac: float) -> void:
 	_hurt = clampf(maxf(_hurt, 0.25 + frac * 3.0), 0.0, 1.0)
 
 
+## A brief full-screen flash in `col` (its alpha is the peak strength), e.g. a perfect parry.
+func screen_flash(col: Color, seconds: float) -> void:
+	flash_rect.color = col
+	flash_rect.visible = true
+	_flash_len = maxf(seconds, 0.02)
+	_flash_t = _flash_len
+
+
 ## Big center-screen announcement.
 func show_banner(text: String, col: Color) -> void:
 	banner.text = text
@@ -731,6 +756,11 @@ func _process(_delta: float) -> void:
 		s.queue_redraw()
 	_place_bar()
 	_update_ability_tip(ch, _delta)
+	_update_variant_tray(ch)
+	if flash_rect.visible:
+		_flash_t -= _delta
+		flash_rect.modulate.a = clampf(_flash_t / _flash_len, 0.0, 1.0)
+		flash_rect.visible = _flash_t > 0.0
 	minimap.queue_redraw()
 	minimap_units.queue_redraw()
 	ping_overlay.queue_redraw()
@@ -785,7 +815,8 @@ func _update_rank_ui(ch: Champion) -> void:
 		if ob.visible:
 			ob.text = str(ch.slot_offers[slot])
 	_update_choice_row(ch)
-	var key := "%s|%s|%d|%s|%d" % [str(ch.ranks), str(ch.level), int(ch.stats.ability_haste), str(ch.empowered), ch.empower_points]
+	var key := "%s|%s|%d|%s|%d|%s|%s" % [str(ch.ranks), str(ch.level), int(ch.stats.ability_haste), str(ch.empowered), ch.empower_points,
+		str(ch.selected), str(ch.recast_stage)]
 	if key != _tooltip_key:
 		_tooltip_key = key
 		_build_tooltips(ch)
@@ -887,8 +918,15 @@ func _ability_tip_content(ch: Champion, slot: String, expanded: bool) -> String:
 		" (rank %d/%d)" % [rank, base.max_rank] if expanded else "", "  EMPOWERED" if ch.empowered.get(slot, false) else ""]])
 	_append_ability_tip(lines, ch, ab, rank, expanded)
 	if base.get("recast") is Dictionary and ab == base:
-		lines.append("\nRecast - %s" % base.recast.name)
-		_append_ability_tip(lines, ch, base.recast, rank, expanded)
+		# A recast chain lists every strike in order.
+		var chain = base.get("recast_chain")
+		for rc in (chain if chain is Array else [base.recast]):
+			lines.append("\nRecast - %s" % rc.name)
+			_append_ability_tip(lines, ch, rc, rank, expanded)
+	var order := ch.select_order(slot)
+	if not order.is_empty():
+		lines.append("\n%d of %d - hold %s for the wheel (tap: previous, wheel or 1-%d while held), or click above the slot." % [
+			order.find(str(ch.selected.get(slot, ""))) + 1, order.size(), Controls.label("ability_select"), mini(order.size(), 9)])
 	var emp = ch.def.abilities[slot].get("empowered")
 	if emp is Dictionary and not ch.empowered.get(slot, false):
 		lines.append("\nEmpowered - %s%s" % [emp.name, "  (Alt+%s to empower now)" % Controls.label("ability_" + slot) if ch.can_empower(slot) else ""])
@@ -1012,6 +1050,7 @@ func _draw_minimap_pings(c: Control, sc: float) -> void:
 
 
 func _draw_pings(c: Control) -> void:
+	_draw_select_wheel(c)
 	var pings := world.pings
 	for ping in pings.markers:
 		var at: Vector2 = world.get_canvas_transform() * ping.at
@@ -1041,6 +1080,124 @@ func _ping_text(c: Control, at: Vector2, text: String, tint: Color) -> void:
 	var p := at - Vector2(60.0, 0.0)
 	c.draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, 4, Color.BLACK)
 	c.draw_string(font, p, text, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, tint)
+
+
+# ------------------------------------------------- "select" ability variants ---
+
+## The tray above a "select" ability's slot (Link's gadgets): every variant with its own cooldown, the picked
+## one framed in gold, the shared lockout as a bar underneath. Click a variant to pick it.
+func _update_variant_tray(ch: Champion) -> void:
+	var slot := world.select_slot() if ch != null else ""
+	variant_tray.visible = slot != "" and not world.ended
+	_tray_slot = slot
+	if not variant_tray.visible:
+		return
+	var n := ch.select_order(slot).size()
+	var w := TRAY_CELL * n + 4.0 * (n - 1)
+	var box: Control = slot_boxes[slot]
+	variant_tray.position = Vector2(box.position.x + box.size.x * 0.5 - w * 0.5, box.position.y - TRAY_CELL - 62.0)
+	variant_tray.size = Vector2(w, TRAY_CELL + 10.0)
+	variant_tray.queue_redraw()
+
+
+func _draw_variant_tray(c: Control) -> void:
+	var ch := world.local_champion
+	if ch == null or _tray_slot == "":
+		return
+	var slot := _tray_slot
+	var order := ch.select_order(slot)
+	var variants: Dictionary = ch.def.abilities[slot].variants
+	var picked := str(ch.selected.get(slot, ""))
+	for i in order.size():
+		var v: String = order[i]
+		var vab: Dictionary = variants[v]
+		var r := Rect2(i * (TRAY_CELL + 4.0), 0.0, TRAY_CELL, TRAY_CELL)
+		c.draw_rect(r, Color(0.06, 0.07, 0.1, 0.92))
+		if vab.icon != null:
+			c.draw_texture_rect(vab.icon, r.grow(-2.0), false)
+		else:
+			c.draw_string(font, r.position + Vector2(0, 22), str(vab.name).substr(0, 2), HORIZONTAL_ALIGNMENT_CENTER, TRAY_CELL, 14, Color(0.9, 0.92, 0.96))
+		var left := float(ch.banks[slot].get(v, 0.0))
+		if left > 0.0:
+			var frac := clampf(left / maxf(float(ch.bank_total[slot].get(v, 1.0)), 0.01), 0.0, 1.0)
+			c.draw_rect(Rect2(r.position + Vector2(0, r.size.y * (1.0 - frac)), Vector2(r.size.x, r.size.y * frac)), Color(0, 0, 0, 0.62))
+			var txt := ("%.1f" % left) if left < 1.0 else str(ceili(left))
+			c.draw_string_outline(font, r.position + Vector2(0, 23), txt, HORIZONTAL_ALIGNMENT_CENTER, TRAY_CELL, 14, 4, Color.BLACK)
+			c.draw_string(font, r.position + Vector2(0, 23), txt, HORIZONTAL_ALIGNMENT_CENTER, TRAY_CELL, 14)
+		var on := v == picked
+		c.draw_rect(r, Color(1.0, 0.85, 0.35) if on else Color(0.3, 0.32, 0.38), false, 3.0 if on else 1.5)
+		c.draw_string_outline(font, r.position + Vector2(3, 11), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color.BLACK)
+		c.draw_string(font, r.position + Vector2(3, 11), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.8, 0.85, 0.92))
+	var lk := float(ch.lockout.get(slot, 0.0))
+	if lk > 0.0:
+		var lf := clampf(lk / maxf(float(ch.lockout_total.get(slot, 1.0)), 0.01), 0.0, 1.0)
+		c.draw_rect(Rect2(0, TRAY_CELL + 4.0, c.size.x * lf, 4.0), Color(1.0, 0.75, 0.3, 0.9))
+
+
+func _variant_tray_input(ev: InputEvent) -> void:
+	var ch := world.local_champion
+	if ch == null or _tray_slot == "" or not (ev is InputEventMouse):
+		return
+	var order := ch.select_order(_tray_slot)
+	var i := int(ev.position.x / (TRAY_CELL + 4.0))
+	if i < 0 or i >= order.size():
+		return
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		world.send_command("select_variant", [_tray_slot, order[i]])
+		variant_tray.accept_event()
+	elif ev is InputEventMouseMotion:
+		var vab: Dictionary = ch.def.abilities[_tray_slot].variants[order[i]]
+		var ctx := {"caster": ch, "rank": maxi(int(ch.ranks.get(_tray_slot, 1)), 1)}
+		variant_tray.tooltip_text = "%s  (%d, or hold %s)\nCooldown: %s s\n%s" % [vab.name, i + 1, Controls.label("ability_select"),
+			String.num(ch.ability_cooldown(vab), 1).trim_suffix(".0"), Effects.fill_text(vab.short_description, ctx)]
+
+
+## The open variant wheel (hold the select key): every variant around the cursor with its cooldown; the one
+## the cursor points at is highlighted and picked when the key is let go.
+func _draw_select_wheel(c: Control) -> void:
+	var sw: Dictionary = world.select_wheel
+	var ch := world.local_champion
+	if sw.is_empty() or ch == null:
+		return
+	var slot: String = sw.slot
+	var order := ch.select_order(slot)
+	if order.is_empty():
+		return
+	var rect := Rect2(Vector2.ZERO, c.size).grow(-112.0)
+	var center: Vector2 = Vector2(sw.origin).clamp(rect.position, rect.end) if rect.has_area() else c.size * 0.5
+	var hover := world.select_wheel_pick(get_viewport().get_mouse_position())
+	var picked := str(ch.selected.get(slot, ""))
+	var variants: Dictionary = ch.def.abilities[slot].variants
+	var n := order.size()
+	c.draw_circle(center, 110.0, Color(0.04, 0.06, 0.09, 0.88))
+	c.draw_arc(center, 110.0, 0.0, TAU, 64, Color(0.4, 0.75, 1.0, 0.55), 2.0, true)
+	for i in n:
+		var v: String = order[i]
+		var vab: Dictionary = variants[v]
+		var ang := -PI * 0.5 + TAU * i / n
+		var at := center + Vector2.from_angle(ang) * 72.0
+		var hot := v == hover
+		if hot:
+			var pts := PackedVector2Array([center])
+			for k in 9:
+				pts.append(center + Vector2.from_angle(ang - PI / n + TAU / n * k / 8.0) * 108.0)
+			c.draw_colored_polygon(pts, Color(0.35, 0.7, 1.0, 0.24))
+		var sz := 42.0 if hot else 34.0
+		var r := Rect2(at - Vector2(sz, sz) * 0.5, Vector2(sz, sz))
+		if vab.icon != null:
+			c.draw_texture_rect(vab.icon, r, false)
+		else:
+			c.draw_rect(r, Color(0.2, 0.3, 0.42))
+		var left := float(ch.banks[slot].get(v, 0.0))
+		if left > 0.0:
+			c.draw_rect(r, Color(0, 0, 0, 0.55))
+			c.draw_string_outline(font, at + Vector2(-30, 6), str(ceili(left)), HORIZONTAL_ALIGNMENT_CENTER, 60, 15, 4, Color.BLACK)
+			c.draw_string(font, at + Vector2(-30, 6), str(ceili(left)), HORIZONTAL_ALIGNMENT_CENTER, 60, 15)
+		c.draw_rect(r, Color(1.0, 0.85, 0.35) if v == picked else Color(0.6, 0.75, 0.9, 0.7), false, 2.5 if v == picked else 1.5)
+		_ping_text(c, at + Vector2(0, sz * 0.5 + 13.0), "%d %s" % [i + 1, vab.name], Color.WHITE if hot else Color(0.75, 0.8, 0.88))
+	var label := hover if hover != "" else picked
+	if variants.has(label):
+		_ping_text(c, center + Vector2(0, 5), variants[label].name, Color(1.0, 0.9, 0.6))
 
 
 func _draw_bar(c: Control) -> void:

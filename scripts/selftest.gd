@@ -69,6 +69,9 @@ func _ready() -> void:
 	if Game.cmdline.get("selftest") == "nad":
 		await _test_nad()
 		return
+	if Game.cmdline.get("selftest") == "link_engine":
+		await _test_link_engine()
+		return
 	for e in world.entities.values():
 		if e is Dummy:
 			world.despawn(e)
@@ -1943,3 +1946,252 @@ func _knocked(u: Unit) -> void:
 		if u.forced == null:
 			break
 		await get_tree().physics_frame
+
+
+func _wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds).timeout
+
+
+## Gives champion `c` (only this one) the ability `raw` in `slot`, built like a character.json ability.
+func _inject(c: Champion, slot: String, raw: Dictionary, label := "link_engine") -> void:
+	var errs := PackedStringArray()
+	var d: Dictionary = c.def.duplicate()
+	d.abilities = d.abilities.duplicate()
+	d.abilities[slot] = Content._ability(raw, slot, d, errs)
+	c.def = d
+	c.ranks[slot] = maxi(int(c.ranks.get(slot, 0)), 1)
+	c._init_select()
+	for e in errs:
+		push_error("[%s] content: %s" % [label, e])
+
+
+static func _true_area(amount) -> Array:
+	return [{"type": "area", "at": "self", "radius": 600, "effects": [{"type": "damage", "amount": amount, "damage_type": "true"}]}]
+
+
+## Engine features first used by Link (see characters/MODDING.md): recast chains, charged abilities, "select"
+## abilities with one cooldown per variant, the pin status, "while_cc" and "buffer", projectile interception
+## and reflection, defender hooks, named sprite clips, hit-stop / arcs, curated builds and "bot_pick". The
+## abilities are injected into stock characters, so the checks don't depend on Link's numbers:
+##   godot --headless --path . -- --auto=practice --map=arena --char=link --selftest=link_engine
+func _test_link_engine() -> void:
+	for e in world.entities.values():
+		if e is Dummy:
+			world.despawn(e)
+	var checks := {}
+	var a: Champion = world.spawn("champion", {"peer": 5001, "team": 0, "character": "gizmo", "name": "A", "pos": Vector2(1000, 1000)})
+	var b: Champion = world.spawn("champion", {"peer": 5002, "team": 1, "character": "sir_bonk", "name": "B", "pos": Vector2(1350, 1000)})
+	var dm: Dummy = world.spawn("dummy", {"pos": Vector2(1150, 1150), "hp": 1.0e7})
+	world.local_champion.teleport(Vector2(300, 1500))
+	for c in [a, b]:
+		for k in 10:
+			c.cheat("level")
+		c.max_ranks()
+	await _frames(3)
+
+	# Recast chains: three casts, each a different entry, then the full cooldown.
+	_inject(a, "q", {"name": "Chain 1", "cooldown": 8, "targeting": "self", "auto_rank": false, "effects": _true_area(10),
+		"recast": [{"name": "Chain 2", "cooldown": 0.1, "window": 3, "effects": _true_area(20)},
+			{"name": "Chain 3", "cooldown": 0.1, "effects": _true_area(30)}]})
+	var t0 := dm.total_taken
+	checks["chain: the first cast"] = a.cast("q", a.global_position, 0)
+	var d1 := dm.total_taken - t0
+	checks["chain: then the 2nd entry with 2 recasts left (%s)" % a.active_ability("q").name] = a.active_ability("q").name == "Chain 2" \
+		and a.recast_charges.q == 2
+	await _wait(0.15)
+	t0 = dm.total_taken
+	a.cast("q", a.global_position, 0)
+	var d2 := dm.total_taken - t0
+	checks["chain: then the 3rd entry"] = a.active_ability("q").name == "Chain 3" and a.recast_stage.q == 1
+	await _wait(0.15)
+	t0 = dm.total_taken
+	a.cast("q", a.global_position, 0)
+	var d3 := dm.total_taken - t0
+	checks["chain: 10 / 20 / 30 damage (%.0f / %.0f / %.0f)" % [d1, d2, d3]] = is_equal_approx(d1, 10.0) and is_equal_approx(d2, 20.0) \
+		and is_equal_approx(d3, 30.0)
+	checks["chain: after the last entry the full cooldown runs (%.2f)" % a.cooldowns.q] = a.active_ability("q").name == "Chain 1" \
+		and a.cooldowns.q > 7.0 and not a.recasts.has("q")
+
+	# Charged abilities.
+	_inject(a, "r", {"name": "Charged", "cooldown": 20, "targeting": "direction", "range": "500 + 500 * charge", "auto_rank": false,
+		"charge": {"min": 0.3, "max": 1.0, "auto": 2.0, "slow": 0.5, "anim_set": "test", "cancel_refund": 0.75, "interrupt_cooldown": 2},
+		"effects": _true_area("100 + 100 * charge")})
+	var ms0: float = a.stats.move_speed
+	t0 = dm.total_taken
+	checks["charge: casting starts a charge"] = a.cast("r", dm.global_position, 0) and a.charging != null and a.charge_slot == "r"
+	await _frames(2)
+	checks["charge: slowed (%.0f -> %.0f), no attacks, no other ability, its anim set" % [ms0, a.stats.move_speed]] = \
+		a.stats.move_speed < ms0 * 0.75 and not a.can_attack() and not a.cast("w", dm.global_position, 0) and a.anim_set == "test"
+	checks["charge: nothing fired yet"] = is_equal_approx(dm.total_taken, t0)
+	await _wait(0.5)
+	a.command("charge_release", ["r", dm.global_position])
+	var dmg := dm.total_taken - t0
+	await _frames(2)
+	checks["charge: a release at ~55%% fires with that charge (%.0f damage, cooldown %.1f)" % [dmg, a.cooldowns.r]] = dmg > 140.0 \
+		and dmg < 175.0 and a.charging == null and a.cooldowns.r > 15.0 and a.anim_set == ""
+	a.cooldowns.r = 0.0
+	t0 = dm.total_taken
+	a.cast("r", dm.global_position, 0)
+	a.command("charge_release", ["r", dm.global_position])
+	checks["charge: a tap waits for the minimum charge"] = a.charging != null
+	await _wait(0.45)
+	dmg = dm.total_taken - t0
+	checks["charge: ... and then fires at the minimum (%.0f)" % dmg] = a.charging == null and dmg >= 128.0 and dmg <= 137.0
+	a.cooldowns.r = 0.0
+	t0 = dm.total_taken
+	a.cast("r", dm.global_position, 0)
+	await _wait(2.2)
+	dmg = dm.total_taken - t0
+	checks["charge: fires by itself after \"auto\" at full charge (%.0f)" % dmg] = a.charging == null and is_equal_approx(dmg, 200.0)
+	a.cooldowns.r = 0.0
+	a.cast("r", dm.global_position, 0)
+	await _frames(2)
+	a.command("stop", [])
+	checks["charge: Stop cancels it and refunds 75%% of the cooldown (%.2f)" % a.cooldowns.r] = a.charging == null \
+		and absf(a.cooldowns.r - 5.0) < 0.1
+	a.cooldowns.r = 0.0
+	a.cast("r", dm.global_position, 0)
+	await _frames(2)
+	Effects.run([{"type": "stun", "duration": 0.3}], {"caster": b, "team": 1, "target": a})
+	checks["charge: a stun interrupts it (cooldown %.2f)" % a.cooldowns.r] = a.charging == null and absf(a.cooldowns.r - 2.0) < 0.1
+	await _wait(0.4)
+
+	# "select" abilities: one cooldown per variant plus a shared lockout.
+	_inject(a, "e", {"name": "Pouch", "targeting": "self", "auto_rank": false, "effects": [],
+		"select": {"order": ["x", "y", "z"], "default": "x", "lockout": 1.0},
+		"variants": {"x": {"name": "X", "cooldown": 10, "effects": _true_area(1)},
+			"y": {"name": "Y", "cooldown": 6, "effects": _true_area(2)},
+			"z": {"name": "Z", "cooldown": 4, "no_lockout": true, "effects": _true_area(3)}}})
+	checks["select: the default variant"] = a.selected.e == "x" and a.active_ability("e").name == "X"
+	checks["select: X casts"] = a.cast("e", a.global_position, 0)
+	checks["select: X has its own cooldown (%.2f)" % a.cooldowns.e] = absf(a.cooldowns.e - 10.0) < 0.05
+	a.command("select_variant", ["e", "y"])
+	checks["select: Y waits for the shared lockout (%.2f)" % a.cooldowns.e] = a.selected.e == "y" and a.cooldowns.e > 0.9 \
+		and a.cooldowns.e <= 1.0 and not a.cast("e", a.global_position, 0)
+	a.command("select_variant", ["e", "z"])
+	checks["select: Z ignores the lockout"] = a.cooldowns.e == 0.0 and a.cast("e", a.global_position, 0)
+	a.command("select_variant", ["e", "@prev"])
+	checks["select: @prev swaps back (%s)" % a.selected.e] = a.selected.e == "y"
+	var snap := a._ext_state()
+	a.selected.e = "z"
+	a._apply_ext_state(snap, 0)
+	checks["select: the selection survives a snapshot round trip"] = a.selected.e == "y"
+	await _wait(1.05)
+	checks["select: Y once the lockout is over"] = a.cast("e", a.global_position, 0)
+	a.command("select_variant", ["e", "x"])
+	var x_left: float = a.banks.e.x
+	a.change_cooldown("e", 2.0, false)
+	checks["select: cooldown cuts reach every variant (%.2f -> %.2f)" % [x_left, a.banks.e.x]] = absf(x_left - 2.0 - a.banks.e.x) < 0.05 \
+		and absf(a.cooldowns.e - a.banks.e.x) < 0.01
+	a.command("select_variant", ["e", "@next"])
+	checks["select: @next cycles (%s)" % a.selected.e] = a.selected.e == "y"
+	a.cheat("cd")
+	checks["select: a reset clears every variant"] = a.banks.e.x == 0.0 and a.banks.e.y == 0.0 and a.lockout.e == 0.0
+
+	# Pin: no walking, dashing, blinking or being pushed; attacks and spells still work.
+	var bpos := b.global_position
+	Effects.run([{"type": "pin", "duration": 1.0}], {"caster": a, "team": 0, "target": b, "src_slot": "e"})
+	b.move_goal = b.global_position + Vector2(300, 0)
+	await _wait(0.25)
+	checks["pin: can't move but can attack (moved %.1f)" % b.global_position.distance_to(bpos)] = b.has_status("pin") \
+		and not b.can_move() and b.can_attack() and b.global_position.distance_to(bpos) < 2.0 and b.flags & Unit.F_ROOT != 0
+	Effects.run([{"type": "dash", "to": "direction", "distance": 300}], {"caster": b, "team": 1, "dir": Vector2.RIGHT,
+		"pos": b.global_position + Vector2(300, 0)})
+	checks["pin: dashes fail"] = b.forced == null
+	b.summoners = ["flash", "ignite"]
+	b.sum_cd = [0.0, 0.0]
+	checks["pin: Flash fails and keeps its cooldown"] = not b.use_summoner(0, b.global_position + Vector2(300, 0), 0) and b.sum_cd[0] == 0.0
+	b.knockback(Vector2(200, 0), 0.2)
+	checks["pin: knockbacks don't move it"] = b.forced == null
+	b.cleanse(true)
+	checks["pin: cleanse removes it"] = not b.has_status("pin")
+	b.move_goal = null
+
+	# "while_cc" and "buffer".
+	_inject(a, "w", {"name": "Free", "cooldown": 1, "targeting": "self", "while_cc": true, "effects": [{"type": "cleanse", "target": "self", "cc_only": true}]})
+	Effects.run([{"type": "stun", "duration": 1.0}], {"caster": b, "team": 1, "target": a})
+	checks["while_cc: castable while stunned (and it cleanses)"] = a.has_status("stun") and a.cast("w", a.global_position, 0) and not a.has_status("stun")
+	_inject(a, "w", {"name": "Buffered", "cooldown": 1, "buffer": 0.3, "targeting": "self", "auto_rank": false, "effects": _true_area(5)})
+	a.cooldowns.w = 0.0
+	a.cast("w", a.global_position, 0)
+	await _wait(0.5)
+	checks["buffer: a press 0.5s early is not kept"] = not a.cast("w", a.global_position, 0) and a._buffered == null
+	await _wait(0.3)
+	t0 = dm.total_taken
+	checks["buffer: a press 0.2s early is kept"] = not a.cast("w", a.global_position, 0) and a._buffered != null
+	await _wait(0.35)
+	checks["buffer: ... and cast as soon as it's ready (%.0f)" % (dm.total_taken - t0)] = is_equal_approx(dm.total_taken - t0, 5.0) \
+		and a._buffered == null
+
+	# Projectile interception: a hook that sends everything back.
+	b.teleport(Vector2(1400, 1000))
+	a.teleport(Vector2(1000, 1000))
+	a.base_stats.ability_power = 0.0
+	b.base_stats.ability_power = 250.0
+	for c in [a, b]:
+		c.recompute_stats()
+		c.hp = c.stats.max_hp
+	await _frames(2)
+	a.hooks["intercept"] = func(u: Unit, p: Projectile) -> bool:
+		p.reflect(u, -p.dir)
+		return true
+	var ha := a.hp
+	var hb := b.hp
+	Effects.run([{"type": "projectile", "speed": 2500, "range": 900, "radius": 20, "on_hit": [{"type": "damage", "amount": "2 * ap", "damage_type": "true"}]}],
+		{"caster": b, "team": 1, "origin": b.global_position, "dir": Vector2.LEFT, "pos": a.global_position, "src_slot": "q", "char": "sir_bonk", "rank": 1, "range": 900})
+	await _wait(0.6)
+	checks["reflect: the projectile came back with its thrower's numbers (A -%.0f, B -%.0f)" % [ha - a.hp, hb - b.hp]] = \
+		ha - a.hp < 0.5 and absf(hb - b.hp - 500.0) < 5.0 and b.last_champion_hit == a
+	ha = a.hp
+	hb = b.hp
+	var shot: Projectile = world.spawn("projectile", {"pos": b.global_position, "dir": Vector2.LEFT, "team": 1, "radius": 6.0, "color": Color.WHITE})
+	shot.init_attack(b, a, 80.0, 2500.0)
+	await _wait(0.6)
+	checks["reflect: a basic attack goes back as damage from the reflector (B -%.0f)" % (hb - b.hp)] = ha - a.hp < 0.5 \
+		and hb - b.hp > 20.0 and b.last_champion_hit == a
+	a.hooks.erase("intercept")
+
+	# Defender hooks.
+	a.hooks["incoming_damage"] = func(_u: Unit, _src, amount: float, _dtype: String, _hit: Dictionary) -> float: return amount * 0.5
+	ha = a.hp
+	a.take_damage(100.0, b, "true", {})
+	checks["incoming_damage: a hook halves a hit (%.0f)" % (ha - a.hp)] = absf(ha - a.hp - 50.0) < 0.5
+	a.hooks.erase("incoming_damage")
+	a.hooks["incoming_status"] = func(_u: Unit, s: Dictionary, _src) -> bool: return not s.type in ["stun", "knockback"]
+	Effects.run([{"type": "stun", "duration": 1.0}, {"type": "knockback", "distance": 200}], {"caster": b, "team": 1, "target": a,
+		"origin": b.global_position})
+	checks["incoming_status: a hook refuses a stun and a knockback"] = not a.has_status("stun") and a.forced == null
+	a.hooks.erase("incoming_status")
+
+	# Named clips, hit-stop and arcs (visual only).
+	var k: Champion = world.spawn("champion", {"peer": 5003, "team": 0, "character": "clorinde", "name": "K", "pos": Vector2(700, 600)})
+	await _frames(2)
+	k.play_clip("cast_e_recast", 0.0, true)
+	var ks := k.net_state()
+	checks["named clip: plays and is sent as its index"] = k.anim_clip == "cast_e_recast" and k._action_clip() != null \
+		and int(ks[25]) == k.sprite_info.names.find("cast_e_recast") + 1 and int(ks[25]) > 0
+	var kpos := k.global_position
+	world.fx("arc", {"v": k.net_id, "d": 0.4, "h": 100.0})
+	world.fx("hitstop", {"v": [k.net_id], "d": 0.1, "p": k.global_position})
+	await _wait(0.2)
+	checks["arc: the body rises (lift %.0f) but the unit stays put" % k.lift] = k.lift > 80.0 and k.global_position.distance_to(kpos) < 1.0
+	await _wait(0.4)
+	checks["arc: and lands again (lift %.0f)" % k.lift] = k.lift < 1.0
+
+	# Curated builds and characters bots don't pick.
+	var bd := {"rules": {"builds": {"A": ["boots", "no_such_item", "plated_steelcaps"], "B": ["sorcerers_shoes"]}}}
+	checks["builds: the first curated build is recommended (unknown items skipped)"] = Champion.recommended_build(bd) == ["boots", "plated_steelcaps"]
+	checks["builds: pick the second one"] = Champion.recommended_build(bd, false, 1) == ["sorcerers_shoes"]
+	checks["bot_pick: random bots never get Link"] = Game.characters.has("link") and not Game.bot_character_ids().has("link") \
+		and Game.bot_character_ids().size() == Game.characters.size() - 1
+
+	var passed := true
+	for label in checks:
+		if checks[label]:
+			print("[link_engine] OK: ", label)
+		else:
+			push_error("[link_engine] " + label)
+			passed = false
+	await _frames(2)
+	print("[link_engine] ", "passed" if passed else "failed")
+	get_tree().quit(0 if passed else 1)

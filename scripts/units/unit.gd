@@ -30,9 +30,10 @@ const F_UNTARGETABLE := 262144
 const F_REVEAL0 := 524288     # revealed to team 0 ("reveal" effect); F_REVEAL0 << team
 const F_REVEAL1 := 1048576
 const F_DEBUFF := 2097152     # a stat buff applied by an enemy (shred, curses, slows of attack speed...)
-const NET_BASE := 25
-const HARD_CC := ["stun", "root", "slow", "silence", "dot", "grievous", "taunt"]
-const CC_TYPES := ["stun", "root", "slow", "silence", "taunt"]
+const NET_BASE := 26
+const HARD_CC := ["stun", "root", "slow", "silence", "dot", "grievous", "taunt", "pin"]
+const CC_TYPES := ["stun", "root", "slow", "silence", "taunt", "pin"]
+const TRANSITIONS := ["run_start", "run_stop", "turn"]   # optional one-shot clips around walking
 const COMBAT_TIME := 3.0
 const BOND_CAP := 2.0       # Bond of Life can't grow past this many times max HP (unless an effect sets "max")
 const BOND_COLOR := Color(0.9, 0.18, 0.38)
@@ -107,6 +108,18 @@ var anim_seq := 0
 var anim_act := ANIM_IDLE   # ANIM_ATTACK or ANIM_CAST
 var anim_variant := 0       # attacks: which swing (or ACT_FINISHER); casts: 1-4 = Q-R, 0 = other, ACT_RECAST + 0-3 = recasts
 var anim_set := ""          # sprite animation set from a buff's "anim_set": clips named "<name>@<set>" replace "<name>"
+var anim_clip := ""         # casts: a named clip that replaces the cast_<slot> clip (an ability's "anim", play_clip)
+var aim_facing := false     # host: walking doesn't turn the unit (it keeps facing where it aims, e.g. a charged shot)
+var lift := 0.0             # visual height of the body above its ground spot (jump arcs, standing on something)
+var base_lift := 0.0        # resting height (e.g. on top of an ice pillar); arcs add to it
+var _arc_t := 0.0
+var _arc_dur := 0.0
+var _arc_h := 0.0
+var _stop := 0.0            # cosmetic hit-stop: the sprite's clock is frozen while this runs
+var _walk_was := false
+var _walk_since := 0.0
+var _turn_ref := 0.0
+var _fidget_i := 0
 var anim_windup := 0.0      # seconds from its start to its hit frame
 var anim_span := 0.0        # attacks: the recovery after the hit; casts: the dash it started
 var _action_time := -100.0
@@ -318,7 +331,8 @@ func _move_toward(goal: Vector2, delta: float, chasing: bool) -> bool:
 	var to := path[0] - global_position
 	var spd: float = stats.move_speed
 	velocity = to / delta if to.length() < spd * delta else to.normalized() * spd
-	face(path[0])
+	if not aim_facing:
+		face(path[0])
 	return false
 
 
@@ -412,7 +426,7 @@ func taunted_by() -> Unit:
 
 func can_move() -> bool:
 	return not dead and not is_structure and forced == null and stats.move_speed > 0.0 and not has_status("stun") \
-		and not has_status("root") and not has_status("stasis") and not has_status("busy")
+		and not has_status("root") and not has_status("stasis") and not has_status("busy") and not has_status("pin")
 
 
 func can_attack() -> bool:
@@ -458,14 +472,39 @@ func clear_windup() -> void:
 
 ## Starts an attack or cast animation. Every peer plays it from the replicated anim_* values:
 ## the clip reaches its "hit" frame after `windup` seconds and stretches over `span` after that
-## (an attack's recovery; for casts, set by the dash the cast starts).
-func start_action(kind: int, variant: int, windup: float, span := 0.0) -> void:
+## (an attack's recovery; for casts, set by the dash the cast starts). `clip` names a sprite clip that
+## replaces the usual one (an ability's "anim").
+func start_action(kind: int, variant: int, windup: float, span := 0.0, clip := "") -> void:
 	anim_seq = (anim_seq + 1) % 32768
 	anim_act = kind
 	anim_variant = variant
 	anim_windup = windup
 	anim_span = span
+	anim_clip = clip
 	_action_time = world.time if world != null else 0.0
+
+
+## Plays a named sprite clip as an action (e.g. "parry"). `hold` keeps walking from cutting it off
+## before its committed part (up to "land", else the end) has played.
+func play_clip(clip: String, windup := 0.0, hold := false) -> void:
+	var span := 0.0
+	if hold and sprite_info != null and sprite_info.clips.has(clip):
+		var c: Dictionary = sprite_info.clips[clip][0]
+		var h := maxi(int(c.hit), 0)
+		span = float(int(c.land) - h if int(c.land) > int(c.hit) else int(c.frames) - h) / float(c.fps)
+	start_action(ANIM_CAST, 0, windup, span, clip)
+
+
+## Cosmetic hit-stop: the sprite freezes (and shivers) for `seconds`; the simulation keeps running.
+func hit_stop(seconds: float) -> void:
+	_stop = maxf(_stop, seconds)
+
+
+## Cosmetic jump arc: the body rises to `height` above the ground and lands after `seconds`.
+func start_arc(seconds: float, height: float) -> void:
+	_arc_t = 0.0
+	_arc_dur = maxf(seconds, 0.05)
+	_arc_h = height
 
 
 ## Replays an action animation from an effect: "attack", "cast", "cast_q" ... "cast_r" or "cast_r_recast".
@@ -649,6 +688,11 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 	var src = source if is_instance_valid(source) and source != self else null
 	# Friendly fire (Ava): the attacker gains nothing from hitting its own team.
 	var friendly: bool = src != null and _credit_of(src).team == team
+	# A character kit may change or negate a hit before anything else (Link's shield and parry).
+	if hooks.has("incoming_damage"):
+		amount = float(hooks.incoming_damage.call(self, src, amount, dtype, hit))
+		if amount <= 0.0 or dead:
+			return 0.0
 	var raw := bool(hit.get("raw", false))
 	if is_ward:
 		amount = 1.0 if hit.get("attack", false) else 0.0
@@ -919,6 +963,10 @@ func add_status(s: Dictionary, source = null, key := "") -> void:
 	# Unstoppable (e.g. G.'s R): enemy stuns, roots, silences and taunts don't land (slows still do).
 	if s.type in CC_TYPES and s.type != "slow" and has_status("unstoppable") and is_instance_valid(source) and source.team != team:
 		return
+	# A character kit may refuse enemy crowd control (Link's parry).
+	if s.type in CC_TYPES and hooks.has("incoming_status") and is_instance_valid(source) and source.team != team \
+			and not bool(hooks.incoming_status.call(self, s, source)):
+		return
 	s["source"] = source if is_instance_valid(source) else null
 	s["key"] = key
 	if source is Champion and source.rune_state != null and s.type in ["slow", "root", "stun"]:
@@ -1123,7 +1171,7 @@ func _compute_flags() -> int:
 	for s in statuses:
 		match s.type:
 			"stun": f |= F_STUN
-			"root": f |= F_ROOT
+			"root", "pin": f |= F_ROOT
 			"slow": f |= F_SLOW
 			"silence": f |= F_SILENCE
 			"invulnerable": f |= F_INVULN
@@ -1149,8 +1197,15 @@ func _compute_flags() -> int:
 
 # -------------------------------------------------------- forced movement ---
 
-func knockback(vec: Vector2, dur: float) -> void:
+## `force`: moves the unit even while it is pinned (the effect that pinned it moving it, e.g. Link's Hookshot).
+## `src`: who pushes it (a kit's "incoming_status" hook may refuse enemy knockbacks, e.g. Link's parry).
+func knockback(vec: Vector2, dur: float, force := false, src = null) -> void:
 	if dead or puppet or is_structure or has_status("unstoppable") or crowd_control_immune():
+		return
+	if has_status("pin") and not force:
+		return
+	if src is Unit and src.team != team and hooks.has("incoming_status") \
+			and not bool(hooks.incoming_status.call(self, {"type": "knockback", "vec": vec, "time": dur}, src)):
 		return
 	forced = {"vel": vec / dur, "time": dur, "dash": false}
 	path = PackedVector2Array()
@@ -1272,12 +1327,16 @@ func _update_anim() -> void:
 func net_state() -> PackedFloat32Array:
 	# anim (0-4) and the animation set (index into sprite_info.sets, 0 = none) share one value.
 	var set_idx := 0
-	if anim_set != "" and sprite_info != null:
-		set_idx = sprite_info.get("sets", []).find(anim_set) + 1
+	var clip_idx := 0
+	if sprite_info != null:
+		if anim_set != "":
+			set_idx = sprite_info.get("sets", []).find(anim_set) + 1
+		if anim_clip != "":
+			clip_idx = sprite_info.get("names", []).find(anim_clip) + 1
 	return PackedFloat32Array([global_position.x, global_position.y, hp, stats.max_hp, shield, flags, facing, anim + 8 * set_idx, stats.size, bond,
 		windup_left, windup_duration, windup_dir.x, windup_dir.y, windup_marker.x, windup_marker.y,
 		stats.attack_damage, stats.armor, stats.magic_resist, stats.move_speed, stats.attack_range,
-		face_angle, anim_act + 4 * anim_variant + 256 * anim_seq, anim_windup, anim_span])
+		face_angle, anim_act + 4 * anim_variant + 256 * anim_seq, anim_windup, anim_span, clip_idx])
 
 
 func apply_net_state(s: PackedFloat32Array) -> void:
@@ -1318,6 +1377,9 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 	anim_seq = code / 256
 	anim_windup = s[23]
 	anim_span = s[24]
+	var names: Array = sprite_info.get("names", []) if sprite_info != null else []
+	var ci := int(s[25]) if s.size() > 25 else 0
+	anim_clip = names[ci - 1] if ci > 0 and ci <= names.size() else ""
 	if not _synced:
 		_synced = true
 		_seen_seq = anim_seq
@@ -1336,6 +1398,15 @@ func _process(delta: float) -> void:
 	flash = maxf(flash - delta, 0.0)
 	squash = move_toward(squash, 0.0, delta * 5.0)
 	kick = kick.lerp(Vector2.ZERO, minf(14.0 * delta, 1.0))
+	if _arc_dur > 0.0:
+		_arc_t += delta
+		var k := clampf(_arc_t / _arc_dur, 0.0, 1.0)
+		lift = base_lift + 4.0 * _arc_h * k * (1.0 - k)
+		if k >= 1.0:
+			_arc_dur = 0.0
+	elif lift != base_lift:
+		lift = move_toward(lift, base_lift, delta * 700.0)
+	overlay.position.y = -lift
 	_update_ghost_hp(delta)
 	_afterimages(delta)
 	_update_status_fx()
@@ -1372,10 +1443,11 @@ func _procedural() -> bool:
 
 
 func _body_offset() -> Vector2:
+	var up := Vector2(0, -lift)
 	if not _procedural():
-		return kick
+		return kick + up
 	var lean := (1.0 - windup_left / windup_duration) * (24.0 if anim == ANIM_CAST else 9.0) if windup_left > 0.0 and not is_structure else 0.0
-	return kick + _bob() - windup_dir * lean
+	return kick + up + _bob() - windup_dir * lean
 
 
 func _squash_scale() -> Vector2:
@@ -1507,6 +1579,11 @@ func _update_sprite(delta: float) -> void:
 		_vis_speed = lerpf(_vis_speed, global_position.distance_to(_vis_pos) / delta, minf(delta * 15.0, 1.0))
 	var prev_pos := _vis_pos
 	_vis_pos = global_position
+	# Hit-stop: the pose holds still (the clip clock doesn't advance) while it runs.
+	var ad := delta
+	if _stop > 0.0:
+		_stop = maxf(_stop - delta, 0.0)
+		ad = 0.0
 	if anim_seq != _seen_seq:
 		_seen_seq = anim_seq
 		var ac = _action_clip()
@@ -1529,6 +1606,7 @@ func _update_sprite(delta: float) -> void:
 				_oneshot = "exit@" + was
 			elif anim_set != "" and _clips("enter@" + anim_set) != null:
 				_oneshot = "enter@" + anim_set
+	_transitions(ad)
 	var pick := _sprite_state()
 	if pick[0] != _clip_state:
 		_clip_state = pick[0]
@@ -1536,8 +1614,8 @@ func _update_sprite(delta: float) -> void:
 		if _clip_state == "move":
 			_move_phase = 0.0
 	else:
-		_clip_t += delta
-	var frame := _state_frame(pick[0], pick[1], delta)
+		_clip_t += ad
+	var frame := _state_frame(pick[0], pick[1], ad)
 	if frame < 0:
 		if str(pick[0]).begins_with("act"):
 			_act_on = false
@@ -1548,13 +1626,48 @@ func _update_sprite(delta: float) -> void:
 		_clip_t = 0.0
 		frame = maxi(_state_frame(pick[0], pick[1], 0.0), 0)
 	if pick[0] == "idle":
-		_idle_t += delta
+		_idle_t += ad
 		if _idle_t >= _fidget_at and _clips("fidget") != null:
 			_oneshot = "fidget"
+			_fidget_i = randi()
 			_fidget_at = randf_range(7.0, 12.0)
 	else:
 		_idle_t = 0.0
 	_present(pick[1], frame, delta)
+
+
+## Optional one-shots around walking: "run_start" when a walk begins, "run_stop" when it ends after a
+## while, "turn" on a sharp change of direction. They play over the real movement (nothing waits for
+## them), only outside animation sets that lack their own "<clip>@<set>" version.
+func _transitions(delta: float) -> void:
+	if not (sprite_info.clips.has("run_start") or sprite_info.clips.has("run_stop") or sprite_info.clips.has("turn")):
+		return
+	var walking := anim == ANIM_WALK and not dead
+	if walking:
+		_walk_since += delta
+	if walking != _walk_was:
+		_walk_was = walking
+		if not _act_on and not dead and flags & F_STUN == 0:
+			if walking and _set_clip("run_start") != null and _oneshot in ["", "run_stop", "fidget"]:
+				_oneshot = "run_start"
+				_clip_state = ""
+			elif not walking and anim == ANIM_IDLE and _walk_since > 0.3 and _set_clip("run_stop") != null and _oneshot in ["", "run_start", "turn"]:
+				_oneshot = "run_stop"
+				_clip_state = ""
+		_walk_since = 0.0
+		_turn_ref = face_angle
+	elif walking:
+		if not _act_on and absf(angle_difference(_turn_ref, face_angle)) > deg_to_rad(100.0) and _set_clip("turn") != null:
+			_oneshot = "turn"
+			_clip_state = ""
+		_turn_ref = face_angle
+
+
+## A clip that belongs to the current animation set ("<name>@<set>"), or the plain one outside sets.
+func _set_clip(k: String):
+	if anim_set != "":
+		return sprite_info.clips.get(k + "@" + anim_set)
+	return sprite_info.clips.get(k)
 
 
 ## Switches to one of the sprite's "forms" ("" = the normal animations). The pose cross-fades.
@@ -1596,12 +1709,15 @@ func _sprite_state() -> Array:
 			_oneshot = ""
 			return [k, _clips(k)[0]]
 	if anim == ANIM_WALK:
+		if _oneshot in ["run_start", "turn"] and _clips(_oneshot) != null:
+			return [_oneshot, _clips(_oneshot)[0]]
 		var m = _move_clip()
 		if m != null:
 			_oneshot = ""
 			return ["move", m]
 	if _oneshot != "" and _clips(_oneshot) != null:
-		return [_oneshot, _clips(_oneshot)[0]]
+		var list: Array = _clips(_oneshot)
+		return [_oneshot, list[_fidget_i % list.size()] if _oneshot == "fidget" else list[0]]
 	_oneshot = ""
 	if shield > 0.0 and _clips("guard") != null:
 		return ["guard", _clips("guard")[0]]
@@ -1624,7 +1740,7 @@ func _state_frame(state: String, c: Dictionary, delta: float) -> int:
 			return int(_move_phase * n) % n
 		"death":
 			return mini(int(_clip_t * c.fps), n - 1)
-		"spawn", "hurt", "fidget":
+		"spawn", "hurt", "fidget", "run_start", "run_stop", "turn":
 			var f := int(_clip_t * c.fps)
 			return f if f < n else -1
 	return _loop_frame(c, _clip_t)
@@ -1649,6 +1765,8 @@ func _loop_frame(c: Dictionary, t: float) -> int:
 
 ## The clip of the latest attack/cast (null if the sprite has none for it).
 func _action_clip():
+	if anim_act == ANIM_CAST and anim_clip != "" and _clips(anim_clip) != null:
+		return _turn(_clips(anim_clip))
 	if anim_act == ANIM_ATTACK:
 		if anim_variant == ACT_FINISHER and _clips("attack_finisher") != null:
 			return _clips("attack_finisher")[0]
@@ -1755,6 +1873,8 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 	if flip:
 		shift.x = -shift.x
 	sprite.position = (info.offset + shift * info.scale) * stats.size + _body_offset()
+	if _stop > 0.0:
+		sprite.position += Vector2(randf_range(-2.0, 2.0), randf_range(-1.0, 1.0))
 	sprite.scale = Vector2.ONE * info.scale * stats.size * _squash_scale()
 	sprite.modulate = Color(2.2, 2.2, 2.2) if flash > 0.0 else _tint()
 	sprite.visible = not dead or info.clips.has("death")
@@ -1855,8 +1975,10 @@ func _draw_windup() -> void:
 ## Shadow, team ring and hover highlight (stays on the ground).
 func _draw_ground() -> void:
 	draw_set_transform(Vector2(0, radius * 0.75), 0.0, Vector2(1.0, 0.45))
-	if sprite_info == null or sprite_info.shadow:
-		draw_circle(Vector2.ZERO, radius * 1.05, Color(0, 0, 0, 0.32))
+	if sprite_info == null or sprite_info.shadow or lift > 2.0:
+		# A unit high in the air casts a smaller, fainter shadow on the ground.
+		var high := clampf(lift / 400.0, 0.0, 0.45)
+		draw_circle(Vector2.ZERO, radius * 1.05 * (1.0 - high), Color(0, 0, 0, 0.32 - 0.3 * high))
 	if world != null and not dead:
 		if not is_structure:
 			draw_arc(Vector2.ZERO, radius * 1.22, 0, TAU, 40, Color(ring_color(), 0.85 if is_champion else 0.5), 5.0 if is_champion else 3.0, true)

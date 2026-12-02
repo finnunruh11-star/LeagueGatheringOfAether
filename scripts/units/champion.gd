@@ -104,6 +104,20 @@ var slot_offers: Dictionary = {}      # slot -> button text: the HUD shows a but
 var slot_marks: Dictionary = {}       # slot -> Color: the HUD draws a glowing border (e.g. an empowered ability)
 var slot_badges: Dictionary = {}      # slot ("p", "q"...) -> short text drawn in the slot's corner (e.g. passive stacks)
 var choice_buttons: Array = []        # [{text, color, cmd, args, enabled, tip}]: buttons the HUD shows above the ability bar (a kit's choice, e.g. Sniff's Red / Black)
+var recast_stage := {"q": 0, "w": 0, "e": 0, "r": 0}   # recast chains: which entry the open recast casts (replicated)
+var charging = null            # host: a charged ability being held {slot, ab, ctx, t, amount, min, max, auto, release, aim}
+var charge_slot := ""          # the slot charging right now (replicated)
+var charge_amount := 0.0       # how full the charge is, 0-1 (replicated)
+var aim_point := Vector2.INF   # host: the cursor the player streams while charging or while track_aim is on
+var track_aim := false         # a kit wants this player's cursor streamed (Link's raised shield follows it) (replicated)
+var selected := {}             # "select" abilities: slot -> the variant the player picked (replicated)
+var banks := {}                # "select" abilities: slot -> {variant: cooldown left}, one cooldown per variant (replicated)
+var bank_total := {}           # slot -> {variant: full cooldown of its last use}
+var lockout := {}              # slot -> shared lockout left after any variant was used (replicated)
+var lockout_total := {}
+var _prev_selected := {}       # slot -> the variant picked before the current one (a tap of the select key swaps back)
+var _buffered = null           # host: a cast pressed slightly too early {slot, aim, tid, until} (an ability's "buffer")
+var _retrying := false
 var _cast_serial := 0                 # host: numbers each cast (ctx.cast_id, passed on to its hits as hit.cast)
 var cs := 0                    # minions and summons killed (host)
 var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
@@ -167,7 +181,31 @@ func setup(d: Dictionary) -> void:
 	if rr is Dictionary:
 		gold_gain = float(rr.get("gold_gain", 0.0))
 		item_stat_mult = float(rr.get("item_stats", 1.0))
+	_init_select()
 	Kits.install(self)
+
+
+## "select" abilities: the picked variant and one cooldown per variant (plus the shared lockout).
+func _init_select() -> void:
+	selected.clear()
+	banks.clear()
+	bank_total.clear()
+	lockout.clear()
+	lockout_total.clear()
+	for slot in SLOTS:
+		var order := select_order(slot)
+		if order.is_empty():
+			continue
+		var sel = def.abilities[slot].select.get("default", order[0])
+		selected[slot] = str(sel) if str(sel) in order else str(order[0])
+		_prev_selected[slot] = selected[slot]
+		banks[slot] = {}
+		bank_total[slot] = {}
+		for v in def.abilities[slot].variants:
+			banks[slot][v] = 0.0
+			bank_total[slot][v] = 1.0
+		lockout[slot] = 0.0
+		lockout_total[slot] = 1.0
 
 
 func get_level() -> int:
@@ -208,6 +246,21 @@ func command(cmd: String, args: Array) -> void:
 		"empower":
 			if args.size() > 0 and args[0] is String:
 				empower(args[0])
+			return
+		"select_variant":
+			# ["e", "boomerang"] picks a variant of a "select" ability; "@prev" swaps back to the previous one,
+			# "@next" / "@back" cycle through them. Works any time (also while crowd-controlled or dead).
+			if args.size() > 1 and args[0] is String and args[1] is String:
+				select_variant(args[0], args[1])
+			return
+		"charge_release":
+			if args.size() > 1 and args[0] is String and args[1] is Vector2 and charging != null and str(charging.slot) == args[0]:
+				release_charge(args[1])
+			return
+		"aim":
+			# The player's cursor while charging or while a kit tracks it (track_aim).
+			if args.size() > 0 and args[0] is Vector2 and args[0].is_finite():
+				aim_point = world.map.clamp_inside(args[0])
 			return
 		"buy":
 			if args.size() > 0 and args[0] is String:
@@ -369,6 +422,12 @@ func command(cmd: String, args: Array) -> void:
 			attack_target = null
 			amove = null
 			path = PackedVector2Array()
+			_buffered = null
+			if charging != null:
+				# Stop cancels a charge; "cancel_refund" gives back that share of the cooldown.
+				var spec: Dictionary = charging.ab.charge
+				var slot: String = charging.slot
+				cancel_charge(cd_total[slot] * (1.0 - clampf(Effects.num(spec.get("cancel_refund"), charging.ctx, 0.0), 0.0, 1.0)))
 		"cast":
 			if args.size() >= 3 and args[0] is String and args[1] is Vector2 and (args[2] is int or args[2] is float):
 				var queued = pending_cast
@@ -408,19 +467,37 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 				_close_recast(slot)
 				return false
 	var ab = active_ability(slot)
+	# Holding a charged ability: its key (cast again) releases it, and nothing else can be cast meanwhile.
+	if charging != null:
+		if slot == str(charging.slot) and not dead:
+			release_charge(aim)
+			return true
+		return false
 	var is_recast := ab != null and recasts.has(slot) and not is_same(ab, base_ability(slot))
 	# A recast with "ignore_cooldown" (Ava's "WEAPON") works while the slot is on cooldown and leaves it running.
 	var free: bool = is_recast and bool(ab.get("ignore_cooldown", false))
-	if ab == null or int(ranks.get(slot, 0)) <= 0 or dead or (cooldowns.get(slot, 0.0) > 0.0 and not free) or casting != null:
+	if ab == null or int(ranks.get(slot, 0)) <= 0 or dead:
+		return false
+	if (cooldowns.get(slot, 0.0) > 0.0 and not free) or casting != null:
+		_buffer_cast(ab, slot, aim, tid, free)
 		return false
 	if char_id == "zeri" and slot == "e" and has_status("root"):
 		return false
 	var over_attacks := bool(ab.get("cancels_attacks", false))
-	var during_dash: bool = char_id == "zeri" and slot in ["w", "r"] and forced != null \
-		and forced.dash and forced.ctx.get("src_slot") == "e"
-	if not can_cast(over_attacks, during_dash):
+	# "during_dash": castable while the champion is in one of its own dashes (Link's strike in mid-air).
+	var during_dash: bool = (char_id == "zeri" and slot in ["w", "r"] and forced != null \
+		and forced.dash and forced.ctx.get("src_slot") == "e") or bool(ab.get("during_dash", false))
+	# "while_cc": castable while stunned, rooted, pinned, silenced or taunted (not airborne or in stasis).
+	if bool(ab.get("while_cc", false)) and _can_act_through_cc():
+		pass
+	elif not can_cast(over_attacks, during_dash):
+		if can_cast(true, during_dash):
+			_buffer_cast(ab, slot, aim, tid, free)   # only a basic attack was in the way
 		return false
 	if disabled_slots.has(slot):
+		return false
+	# Pinned (Stasis): abilities that would move the caster (dashes, blinks) can't be used.
+	if has_status("pin") and Content._moves_caster(ab.get("effects", [])):
 		return false
 	if approach and _needs_approach(ab, aim, tid):
 		return can_pay(ab) and _queue_cast("cast", slot, aim, tid, ab)
@@ -449,6 +526,8 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 	if not free:
 		cooldowns[slot] = cd
 		cd_total[slot] = maxf(cd, 0.01)
+		if banks.has(slot):
+			_spend_bank(slot, ab, cd, ctx)
 	if is_recast:
 		_spend_recast(slot)
 	_cancel_recall()
@@ -457,8 +536,14 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 		recovery_lock = 0.0
 	if sion == null or sion.action == SionKit.IDLE:
 		face(ctx.pos)
+	if ab.get("charge") is Dictionary:
+		if ab.get("start_effects") is Array:
+			Effects.run(ab.start_effects, ctx)
+		_start_charge(slot, ab, ctx, aim)
+		return true
 	var ct := Effects.num(ab.cast_time, ctx, 0.0)
 	var variant := (ACT_RECAST if is_recast else 1) + SLOTS.find(slot)
+	var clip := _cast_clip(ab, ctx)
 	world.note_cast(self, slot, is_recast, "", ctx, ct)
 	if ab.targeting == "unit" or ab.targeting == "champion":
 		world.brush_reveal(self, ctx.target)
@@ -468,10 +553,10 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 		casting = {"ab": ab, "ctx": ctx, "time": ct}
 		var marker: Vector2 = ctx.dir * ctx.range if ab.targeting == "direction" else ctx.pos - global_position
 		begin_windup(ANIM_CAST, ct, Vector2.ZERO if ab.targeting == "self" else ctx.dir, marker)
-		start_action(ANIM_CAST, variant, ct)
+		start_action(ANIM_CAST, variant, ct, 0.0, clip)
 	else:
 		set_anim_lock(ANIM_CAST, 0.25)
-		start_action(ANIM_CAST, variant, 0.0)
+		start_action(ANIM_CAST, variant, 0.0, 0.0, clip)
 		_execute(ab, ctx)
 	return true
 
@@ -570,6 +655,9 @@ func active_ability(slot: String):
 		if slot == "r" and sion.action == SionKit.CHARGE:
 			return ab.recast
 	if ab != null and ab.get("recast") is Dictionary and float(recast_left.get(slot, 0.0)) > 0.0:
+		var chain = ab.get("recast_chain")
+		if chain is Array and not chain.is_empty():
+			return chain[clampi(int(recast_stage.get(slot, 0)), 0, chain.size() - 1)]
 		return ab.recast
 	return ab
 
@@ -579,23 +667,126 @@ func base_ability(slot: String):
 	var ab = def.abilities.get(slot)
 	if ab != null and empowered.get(slot, false) and ab.get("empowered") is Dictionary:
 		return ab.empowered
-	# A character kit can switch the slot to one of its "variants" (Sniff's Red / Black abilities).
-	if ab != null and hooks.has("ability_variant") and ab.get("variants") is Dictionary:
-		var v := str(hooks.ability_variant.call(self, slot))
+	# A character kit can switch the slot to one of its "variants" (Sniff's Red / Black abilities); a
+	# "select" ability uses the variant the player picked unless the kit says otherwise (Link's Detonate).
+	if ab != null and ab.get("variants") is Dictionary:
+		var v := active_variant(slot)
 		if v != "" and ab.variants.has(v):
 			return ab.variants[v]
 	return ab
+
+
+## The variant a slot casts right now: the kit's "ability_variant" hook, else the player's selection
+## ("select" abilities), else "" (the plain ability).
+func active_variant(slot: String) -> String:
+	if hooks.has("ability_variant"):
+		var v := str(hooks.ability_variant.call(self, slot))
+		if v != "":
+			return v
+	return str(selected.get(slot, ""))
+
+
+# ------------------------------------------------------- selectable variants ---
+
+## A "select" ability's variants in the order the player cycles through them ([] if the slot has none).
+func select_order(slot: String) -> Array:
+	var ab = def.abilities.get(slot)
+	if not (ab is Dictionary and ab.get("select") is Dictionary and ab.get("variants") is Dictionary):
+		return []
+	var out := []
+	var order = ab.select.get("order", [])
+	if order is Array:
+		for v in order:
+			if ab.variants.has(str(v)) and not out.has(str(v)):
+				out.append(str(v))
+	if out.is_empty():
+		out = ab.variants.keys()
+		out.sort()
+	return out
+
+
+## Picks a variant of a "select" slot: a name from its order, or "@prev" (the previously picked one),
+## "@next" / "@back" (cycle). Instant; the slot's cooldown shows that variant's own cooldown.
+func select_variant(slot: String, v: String) -> void:
+	var order := select_order(slot)
+	if order.is_empty() or not selected.has(slot):
+		return
+	var cur := str(selected[slot])
+	var pick := v
+	match v:
+		"@prev":
+			pick = str(_prev_selected.get(slot, cur))
+		"@next", "@back":
+			pick = order[posmod(order.find(cur) + (1 if v == "@next" else -1), order.size())]
+	if not pick in order or pick == cur:
+		return
+	_prev_selected[slot] = cur
+	selected[slot] = pick
+	_sync_select_cd(slot)
+	if hooks.has("selected"):
+		hooks.selected.call(self, slot, pick)
+
+
+## A "select" slot's cooldown = its active variant's own cooldown, or the shared lockout if that is longer
+## (variants with "no_lockout" ignore the lockout, e.g. Link's Detonate).
+func _sync_select_cd(slot: String) -> void:
+	var v := active_variant(slot)
+	var bk: Dictionary = banks[slot]
+	var left := float(bk.get(v, 0.0))
+	var total := float(bank_total[slot].get(v, 1.0))
+	var vab = def.abilities[slot].variants.get(v)
+	if not (vab is Dictionary and bool(vab.get("no_lockout", false))) and float(lockout[slot]) > left:
+		left = float(lockout[slot])
+		total = float(lockout_total[slot])
+	cooldowns[slot] = left
+	cd_total[slot] = maxf(total, 0.01)
+
+
+## A variant of a "select" slot was used: its own cooldown starts, and (unless "no_lockout") so does the
+## slot's shared "lockout" from the "select" block.
+func _spend_bank(slot: String, ab: Dictionary, cd: float, ctx: Dictionary) -> void:
+	var v := active_variant(slot)
+	banks[slot][v] = cd
+	bank_total[slot][v] = maxf(cd, 0.01)
+	if not bool(ab.get("no_lockout", false)):
+		var l := maxf(Effects.num(def.abilities[slot].select.get("lockout", 0.0), ctx, 0.0), 0.0)
+		if l > 0.0:
+			lockout[slot] = l
+			lockout_total[slot] = l
+	_sync_select_cd(slot)
+
+
+## Sets one variant's cooldown (a kit restarting it, e.g. Link's bomb once it has exploded).
+func set_variant_cooldown(slot: String, v: String, seconds: float) -> void:
+	if not banks.has(slot) or not banks[slot].has(v):
+		return
+	banks[slot][v] = maxf(seconds, 0.0)
+	bank_total[slot][v] = maxf(seconds, 0.01)
+	_sync_select_cd(slot)
+
+
+func _tick_banks(delta: float) -> void:
+	for slot in banks:
+		var bk: Dictionary = banks[slot]
+		for v in bk:
+			if bk[v] > 0.0:
+				bk[v] = maxf(bk[v] - delta, 0.0)
+		lockout[slot] = maxf(float(lockout[slot]) - delta, 0.0)
+		_sync_select_cd(slot)
 
 
 ## After casting an ability with a "recast", the slot casts the recast for `window` seconds
 ## (or while you have its `status`) up to `charges` times. Its full cooldown waits until then.
 func _open_recast(ab: Dictionary, ctx: Dictionary) -> void:
 	var rc: Dictionary = ab.recast
+	var chain = ab.get("recast_chain")
 	var status := str(rc.get("status", ""))
 	var window := Effects.num(rc.get("window"), ctx, 1.0e9 if status != "" else 3.0)
-	var charges := int(Effects.num(rc.get("charges"), ctx, 1.0))
+	# A recast chain allows one recast per entry unless "charges" says otherwise.
+	var charges := int(Effects.num(rc.get("charges"), ctx, float(chain.size()) if chain is Array else 1.0))
 	recasts[ab.slot] = {"until": world.time + window, "charges": charges if charges > 0 else -1, "status": status}
 	recast_charges[ab.slot] = recasts[ab.slot].charges
+	recast_stage[ab.slot] = 0
 	var gap := ability_cooldown(rc, ctx)
 	cooldowns[ab.slot] = gap
 	cd_total[ab.slot] = maxf(gap, 0.01)
@@ -604,6 +795,15 @@ func _open_recast(ab: Dictionary, ctx: Dictionary) -> void:
 
 func _spend_recast(slot: String) -> void:
 	var r: Dictionary = recasts[slot]
+	var base = base_ability(slot)
+	var chain = base.get("recast_chain") if base is Dictionary else null
+	if chain is Array and int(recast_stage[slot]) + 1 < chain.size():
+		# The next entry of the chain gets a fresh window ("window" on that entry, else the first one's).
+		recast_stage[slot] = int(recast_stage[slot]) + 1
+		var nxt: Dictionary = chain[recast_stage[slot]]
+		if str(r.status) == "":
+			var wctx := {"caster": self, "rank": maxi(int(ranks.get(slot, 1)), 1)}
+			r.until = world.time + Effects.num(nxt.get("window", chain[0].get("window", 3.0)), wctx, 3.0)
 	if int(r.charges) > 0:
 		r.charges = int(r.charges) - 1
 		recast_charges[slot] = r.charges
@@ -624,11 +824,163 @@ func _update_recasts() -> void:
 			recast_left[slot] = left
 
 
+# ------------------------------------------------------- charged abilities ---
+
+## An ability with a "charge" block: pressing its key starts charging (slowed, no attacks or other
+## abilities, an optional "anim_set"), releasing it fires with `charge` (0-1) set for its formulas.
+## It fires on its own after "auto" seconds; a release before "min" fires as soon as "min" is reached.
+func _start_charge(slot: String, ab: Dictionary, ctx: Dictionary, aim: Vector2) -> void:
+	var spec: Dictionary = ab.charge
+	charging = {"slot": slot, "ab": ab, "ctx": ctx, "t": 0.0, "amount": 0.0, "release": false, "aim": aim,
+		"min": maxf(Effects.num(spec.get("min"), ctx, 0.0), 0.0),
+		"max": maxf(Effects.num(spec.get("max"), ctx, 1.0), 0.05),
+		"auto": maxf(Effects.num(spec.get("auto"), ctx, 3.0), 0.1)}
+	charge_slot = slot
+	charge_amount = 0.0
+	aim_point = aim
+	var slow := clampf(Effects.num(spec.get("slow"), ctx, 0.0), 0.0, 0.95)
+	var buff := {"type": "buff", "id": "_charging", "time": float(charging.auto) + 1.0, "add": {},
+		"mult": {"move_speed": 1.0 - slow} if slow > 0.0 else {}, "hidden": true}
+	if spec.has("anim_set"):
+		buff.anim_set = str(spec.anim_set)
+	add_status(buff, self, "_charging")
+	if hooks.has("charge_start"):
+		hooks.charge_start.call(self, slot, ctx)
+
+
+func _tick_charge(delta: float) -> void:
+	var c: Dictionary = charging
+	# Stunned, silenced, knocked up...: the charge is lost (a "charge" block's "interrupt_cooldown").
+	if not can_cast(true, true):
+		var spec: Dictionary = c.ab.charge
+		cancel_charge(Effects.num(spec.get("interrupt_cooldown"), c.ctx, cd_total[c.slot]) if spec.has("interrupt_cooldown") else -1.0)
+		return
+	var rate := 1.0
+	if hooks.has("charge_rate"):
+		rate = maxf(float(hooks.charge_rate.call(self, str(c.slot))), 0.0)
+	c.t = float(c.t) + delta
+	c.amount = minf(float(c.amount) + delta * rate / float(c.max), 1.0)
+	charge_amount = c.amount
+	if aim_point.is_finite():
+		face(aim_point)
+	if float(c.t) >= float(c.auto) or (bool(c.release) and float(c.t) >= float(c.min)):
+		release_charge(aim_point)
+
+
+## Fires the charged ability toward `aim` (or as soon as its minimum charge is reached).
+func release_charge(aim = null) -> void:
+	var c = charging
+	if c == null:
+		return
+	if aim is Vector2 and aim.is_finite():
+		aim_point = world.map.clamp_inside(aim)
+	if float(c.t) < float(c.min):
+		c.release = true
+		return
+	charging = null
+	charge_slot = ""
+	remove_status_id("_charging", self)
+	var ab: Dictionary = c.ab
+	var ctx: Dictionary = c.ctx
+	ctx.charge = float(c.amount)
+	ctx.charge_time = float(c.t)
+	ctx.origin = global_position
+	ctx.range = Effects.num(ab.range, ctx, float(ctx.get("range", 700.0)))
+	if ab.targeting in ["direction", "point"] and aim_point.is_finite():
+		var to := aim_point - global_position
+		if to.length() > 1.0:
+			ctx.dir = to.normalized()
+			ctx.pos = global_position + ctx.dir * minf(to.length(), float(ctx.range))
+	elif ab.targeting == "self":
+		ctx.pos = global_position
+	face(global_position + Vector2(ctx.dir) * 10.0)
+	var slot: String = c.slot
+	var ct := Effects.num(ab.cast_time, ctx, 0.0)
+	var variant := 1 + SLOTS.find(slot)
+	var clip := _cast_clip(ab, ctx)
+	world.note_cast(self, slot, false, "", ctx, ct)
+	if ct > 0.0:
+		casting = {"ab": ab, "ctx": ctx, "time": ct}
+		begin_windup(ANIM_CAST, ct, Vector2.ZERO if ab.targeting == "self" else ctx.dir, ctx.dir * float(ctx.range))
+		start_action(ANIM_CAST, variant, ct, 0.0, clip)
+	else:
+		set_anim_lock(ANIM_CAST, 0.25)
+		start_action(ANIM_CAST, variant, 0.0, 0.0, clip)
+		_execute(ab, ctx)
+	charge_amount = 0.0
+
+
+## The ability being charged, also on clients (found from charge_slot: the slot's ability, or the entry
+## of its recast chain that has a "charge" block). Null while nothing charges.
+func charging_ability():
+	if charging != null:
+		return charging.ab
+	if charge_slot == "":
+		return null
+	var ab = base_ability(charge_slot)
+	if ab is Dictionary and ab.get("charge") is Dictionary:
+		return ab
+	if ab is Dictionary and ab.get("recast_chain") is Array:
+		for rc in ab.recast_chain:
+			if rc.get("charge") is Dictionary:
+				return rc
+	return null
+
+
+## Drops a charge without firing; `cooldown` >= 0 sets the slot's cooldown (a refund or a penalty).
+func cancel_charge(cooldown := -1.0) -> void:
+	var c = charging
+	if c == null:
+		return
+	charging = null
+	charge_slot = ""
+	charge_amount = 0.0
+	remove_status_id("_charging", self)
+	if cooldown >= 0.0:
+		cooldowns[c.slot] = cooldown
+		cd_total[c.slot] = maxf(cooldown, 0.01)
+	if hooks.has("charge_cancel"):
+		hooks.charge_cancel.call(self, str(c.slot))
+
+
+## The sprite clip an ability's cast plays ("anim": a name, or a list that takes turns); a fully charged
+## release plays "<anim>_full" if the sprite has it.
+func _cast_clip(ab: Dictionary, ctx: Dictionary) -> String:
+	var a = ab.get("anim")
+	if a is Array and not a.is_empty():
+		a = a[_cast_serial % a.size()]
+	if not (a is String) or a == "":
+		return ""
+	if float(ctx.get("charge", 0.0)) >= 0.999 and sprite_info != null and sprite_info.clips.has(a + "_full"):
+		return a + "_full"
+	return a
+
+
+## "buffer": a press up to that many seconds before the ability is ready (its cooldown, a cast or an
+## attack in the way) is kept and cast as soon as possible.
+func _buffer_cast(ab: Dictionary, slot: String, aim: Vector2, tid: int, free: bool) -> void:
+	if _retrying or not ab.has("buffer"):
+		return
+	var b := Effects.num(ab.buffer, {"caster": self, "rank": maxi(int(ranks.get(slot, 1)), 1)}, 0.0)
+	var wait: float = 0.0 if free else float(cooldowns.get(slot, 0.0))
+	if casting != null and not casting.has("summoner"):
+		wait = maxf(wait, float(casting.time))
+	if b > 0.0 and wait <= b:
+		_buffered = {"slot": slot, "aim": aim, "tid": tid, "until": world.time + b}
+
+
+## "while_cc" abilities can be used through stuns, roots, pins, silences and taunts, but not while
+## airborne, in stasis or busy.
+func _can_act_through_cc() -> bool:
+	return not dead and forced == null and not has_status("stasis") and not has_status("busy")
+
+
 ## The recast is over: the ability's full cooldown starts now.
 func _close_recast(slot: String) -> void:
 	recasts.erase(slot)
 	recast_left[slot] = 0.0
 	recast_charges[slot] = 0
+	recast_stage[slot] = 0
 	var ab = base_ability(slot)
 	if ab != null and not (ab.get("recast") is Dictionary and bool(ab.recast.get("ignore_cooldown", false))):
 		var cd := ability_cooldown(ab)
@@ -822,6 +1174,25 @@ func change_cooldown(slot: String, amount: float, reset: bool, percent := false)
 				cooldowns[s] = maxf(cooldowns[s], minf(float(cd_floor_end[s]) - world.time, before))
 			if cooldowns[s] > cd_total[s]:
 				cd_total[s] = cooldowns[s]   # lengthened: the HUD's sweep starts over from full
+			if banks.has(s):
+				# "select" abilities: every variant's own cooldown and the shared lockout change the same way.
+				var bk: Dictionary = banks[s]
+				for v in bk:
+					if reset:
+						bk[v] = 0.0
+					elif percent:
+						bk[v] = maxf(bk[v] * (1.0 - amount), 0.0)
+					else:
+						bk[v] = maxf(bk[v] - amount, 0.0)
+					if bk[v] > float(bank_total[s][v]):
+						bank_total[s][v] = bk[v]
+				if reset:
+					lockout[s] = 0.0
+				elif percent:
+					lockout[s] = maxf(float(lockout[s]) * (1.0 - amount), 0.0)
+				else:
+					lockout[s] = maxf(float(lockout[s]) - amount, 0.0)
+				_sync_select_cd(s)
 
 
 func change_item_cooldown(item_id: String, amount: float, reset: bool) -> void:
@@ -1494,6 +1865,9 @@ func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
 	var is_recast: bool = ab != sp.active
 	if not can_use_summoner(ab) or (not is_recast and sum_cd[i] > 0.0):
 		return false
+	# Pinned (Stasis): Flash and other spells that move you don't work (and keep their cooldown).
+	if has_status("pin") and Content._moves_caster(ab.get("effects", [])):
+		return false
 	if approach and not dead and casting == null and _needs_approach(ab, aim, tid):
 		return _queue_cast("summoner", i, aim, tid, ab)
 	var ctx := _make_ctx(ab, aim, tid)
@@ -1829,9 +2203,27 @@ static func _count_word(text: String, word: String) -> int:
 	return re.search_all(text).size()
 
 
+## A character's curated builds ("rules": {"builds": {"AD": [item ids], "AP": [...]}}), in JSON order.
+static func curated_builds(d: Dictionary) -> Dictionary:
+	var rr = d.get("rules")
+	return rr.builds if rr is Dictionary and rr.get("builds") is Dictionary else {}
+
+
 ## A simple build for the character's role: boots, a mythic, tier-2 boots, then legendaries.
 ## Bots `shuffle` it for variety; otherwise it's always the same (the shop's recommended build).
-static func recommended_build(d: Dictionary, shuffle := false) -> Array:
+## Characters with curated "builds" use those instead (`pick`: which one, in JSON order).
+static func recommended_build(d: Dictionary, shuffle := false, pick := 0) -> Array:
+	var curated := curated_builds(d)
+	if not curated.is_empty():
+		var names := curated.keys()
+		var list = curated[names[clampi(pick, 0, names.size() - 1)]]
+		var out := []
+		if list is Array:
+			for id in list:
+				if Game.items.has(str(id)) and not out.has(str(id)):
+					out.append(str(id))
+		if not out.is_empty():
+			return out
 	var role := role_of(d)
 	var want: String = {"mage": "SpellDamage", "marksman": "CriticalStrike", "bruiser": "Health"}[role]
 	var also: String = {"mage": "SpellDamage", "marksman": "AttackSpeed", "bruiser": "Damage"}[role]
@@ -1920,6 +2312,8 @@ func _think(delta: float) -> void:
 	for s in SLOTS:
 		if cooldowns[s] > 0.0:
 			cooldowns[s] = maxf(cooldowns[s] - delta, 0.0)
+	if not banks.is_empty():
+		_tick_banks(delta)
 	if hooks.has("tick"):
 		hooks.tick.call(self, delta)
 	_tick_summoners(delta)
@@ -1958,6 +2352,19 @@ func _think(delta: float) -> void:
 				clear_windup()
 				set_anim_lock(ANIM_CAST, 0.16)
 				_execute(c.ab, c.ctx)
+	if charging != null:
+		_tick_charge(delta)
+	aim_facing = (charging != null or track_aim) and aim_point.is_finite()
+	if track_aim and charging == null and aim_point.is_finite() and casting == null and not attack_starting:
+		face(aim_point)
+	if _buffered != null:
+		var bc: Dictionary = _buffered
+		_buffered = null
+		if world.time <= float(bc.until):
+			_retrying = true
+			if not cast(str(bc.slot), bc.aim, int(bc.tid)) and _buffered == null:
+				_buffered = bc
+			_retrying = false
 	if recall_timer > 0.0:
 		recall_timer -= delta
 		if recall_timer <= 0.0:
@@ -2027,7 +2434,8 @@ func _act(delta: float) -> void:
 		velocity = Vector2.ZERO
 		if can_move():
 			velocity = move_dir * stats.move_speed
-			face(global_position + move_dir * 10.0)
+			if not aim_facing:
+				face(global_position + move_dir * 10.0)
 		return
 	super._act(delta)
 
@@ -2064,7 +2472,7 @@ func _zeri_nova_casting() -> bool:
 
 
 func can_attack() -> bool:
-	return (sion == null or sion.action == SionKit.IDLE) and not _zeri_nova_casting() and super.can_attack()
+	return (sion == null or sion.action == SionKit.IDLE) and not _zeri_nova_casting() and charging == null and super.can_attack()
 
 
 func crowd_control_immune() -> bool:
@@ -2147,7 +2555,7 @@ func amove_pick(p: Vector2, pad: float) -> Unit:
 func start_recall() -> void:
 	if sion != null and (sion.form != SionKit.ALIVE or sion.action != SionKit.IDLE):
 		return
-	if world.aram or dead or recall_timer > 0.0 or casting != null or attack_action_locked():
+	if world.aram or dead or recall_timer > 0.0 or casting != null or charging != null or attack_action_locked():
 		return
 	cancel_attack_windup()
 	recall_timer = 4.0 if not find_status("hand_of_baron").is_empty() else 8.0
@@ -2184,6 +2592,9 @@ func _interrupted() -> void:
 	if sion != null:
 		sion.interrupt_smash()
 	recall_timer = 0.0
+	if charging != null:
+		var spec: Dictionary = charging.ab.charge
+		cancel_charge(Effects.num(spec.get("interrupt_cooldown"), charging.ctx, 0.0) if spec.has("interrupt_cooldown") else -1.0)
 	if casting != null:
 		if casting.has("summoner"):
 			_refund_channel(int(casting.summoner))
@@ -2263,6 +2674,8 @@ func _update_statuses(delta: float) -> void:
 func _on_death() -> void:
 	deaths += 1
 	casting = null
+	cancel_charge()
+	_buffered = null
 	pending_cast = null
 	recall_timer = 0.0
 	amove = null
@@ -2280,6 +2693,8 @@ func _on_death() -> void:
 func _dead_process(delta: float) -> void:
 	for s in SLOTS:
 		cooldowns[s] = maxf(cooldowns[s] - delta, 0.0)
+	if not banks.is_empty():
+		_tick_banks(delta)
 	_tick_summoners(delta)
 	_tick_trinket(delta)
 	if autobuy and not is_bot:
@@ -2381,7 +2796,59 @@ func net_state() -> PackedFloat32Array:
 	for k in SLOTS:
 		s.append(1.0 if empowered[k] else 0.0)
 	s.append(passive_display)
+	s.append_array(_ext_state())
 	return s
+
+
+## Names of a "select" slot's variants in a fixed order (how their cooldowns are sent to clients).
+func _bank_names(slot: String) -> Array:
+	var names: Array = def.abilities[slot].variants.keys()
+	names.sort()
+	return names
+
+
+## Replicated state of recast chains, charges, aim tracking and "select" abilities (appended last).
+func _ext_state() -> PackedFloat32Array:
+	var s := PackedFloat32Array()
+	for k in SLOTS:
+		s.append(recast_stage[k])
+	s.append_array([SLOTS.find(charge_slot) + 1, charge_amount, 1.0 if track_aim else 0.0])
+	for slot in SLOTS:
+		if not banks.has(slot):
+			continue
+		var names := _bank_names(slot)
+		s.append_array([names.find(selected[slot]), lockout[slot], lockout_total[slot]])
+		for v in names:
+			s.append_array([banks[slot][v], bank_total[slot][v]])
+	return s
+
+
+func _apply_ext_state(s: PackedFloat32Array, o: int) -> void:
+	if o + 7 > s.size():
+		return
+	for i in 4:
+		recast_stage[SLOTS[i]] = int(s[o + i])
+	var ci := int(s[o + 4])
+	charge_slot = SLOTS[ci - 1] if ci >= 1 and ci <= 4 else ""
+	charge_amount = s[o + 5]
+	track_aim = s[o + 6] > 0.5
+	o += 7
+	for slot in SLOTS:
+		if not banks.has(slot):
+			continue
+		var names := _bank_names(slot)
+		if o + 3 + names.size() * 2 > s.size():
+			return
+		var si := int(s[o])
+		if si >= 0 and si < names.size():
+			selected[slot] = names[si]
+		lockout[slot] = s[o + 1]
+		lockout_total[slot] = s[o + 2]
+		o += 3
+		for v in names:
+			banks[slot][v] = s[o]
+			bank_total[slot][v] = s[o + 1]
+			o += 2
 
 
 ## Seconds left on Crest of Insight, Crest of Cinders, Hand of Baron and Aspect of the Elder.
@@ -2516,6 +2983,7 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 		for i in 4:
 			empowered[SLOTS[i]] = s[o + 1 + i] > 0.5
 		passive_display = s[o + 5]
+	_apply_ext_state(s, o + 6)
 	if changed:
 		_rebuild_triggers()
 
@@ -2599,6 +3067,14 @@ func _draw_overlay(n: Node2D) -> void:
 		n.draw_rect(battery.grow(1.0), Color(0.04, 0.06, 0.04, 0.9))
 		battery.size.x *= zeri_charge / 100.0
 		n.draw_rect(battery, Color.GREEN_YELLOW if zeri_charge >= 100.0 else Color.DARK_SEA_GREEN)
+	if charge_slot != "":
+		# A charged ability being held: everyone sees how full it is (gold, flashing white when full).
+		var cr := Rect2(-w * 0.5, top + bar_height() + (6.0 if stats.max_mana > 0.0 else 2.0), w, 4.0)
+		n.draw_rect(cr.grow(1.0), Color(0.04, 0.04, 0.07, 0.9))
+		var col := Color(1.0, 0.78, 0.3)
+		if charge_amount >= 0.999:
+			col = Color(1.0, 0.95, 0.6).lerp(Color.WHITE, 0.5 + 0.5 * sin(life * 20.0))
+		n.draw_rect(Rect2(cr.position, Vector2(w * clampf(charge_amount, 0.0, 1.0), cr.size.y)), col)
 	var lx := -w * 0.5 - 20.0
 	n.draw_rect(Rect2(lx, top - 3, 17, 15), Color(0.06, 0.06, 0.09, 0.95))
 	n.draw_rect(Rect2(lx, top - 3, 17, 15), ring_color(), false, 1.0)

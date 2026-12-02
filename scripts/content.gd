@@ -70,7 +70,7 @@ const EFFECT_TYPES := [
 	"shield_break", "fire_event", "passive_cooldown", "reveal", "level_up", "xp", "bond_of_life",
 	"empower_point",
 	"tether", "taunt", "guard", "disarm",
-	"busy", "camera", "animation", "no_summoners",
+	"busy", "camera", "animation", "no_summoners", "pin",
 ]
 const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break", "on_wall"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).
@@ -449,7 +449,11 @@ static func build_character(pack: Dictionary, errors: PackedStringArray):
 	# Engine rules for characters with a kit (see Kits, e.g. AvaKit): read by the kit, ignored otherwise.
 	def.rules = raw.get("rules", {}) if raw.get("rules") is Dictionary else {}
 	def.portrait = texture(def, raw.get("portrait", "portrait.png"), true)
-	def.sprite = _sprite(raw.get("sprite"), def, errors)
+	var sprite_spec = raw.get("sprite")
+	# "sprite": "sprite.json" keeps the sprite block in its own file (written by a render pipeline).
+	if sprite_spec is String and sprite_spec.get_extension().to_lower() == "json":
+		sprite_spec = parse_json(files.get(sprite_spec), id + "/" + sprite_spec, errors)
+	def.sprite = _sprite(sprite_spec, def, errors)
 	# Sprites for a character's summons (looked up by Content.summon_sprite).
 	def.summon_sprites = {}
 	var ss = raw.get("summon_sprites", {})
@@ -518,13 +522,15 @@ static func _ability(a: Dictionary, slot: String, def: Dictionary, errors: Packe
 		var se = a.start_effects
 		ab.start_effects = se if se is Array else [se]
 		_validate(ab.start_effects, "%s %s (%s) start_effects" % [def.id, slot.to_upper(), ab.name], errors)
-	# Indicator hint: radius of the first area/zone effect, if any.
+	# Indicator hint: radius of the first area/zone effect, if any. An "indicator" object overrides the
+	# guess (abilities made of kit effects): {"shape": "line" / "cone" / "circle" / "self" / "dash", "radius", ...}.
 	ab.indicator_radius = _find_radius(effects)
-	ab.indicator = _indicator(effects)
+	ab.indicator = a.indicator.duplicate(true) if a.get("indicator") is Dictionary else _indicator(effects)
 	# Cast out of range: targeted spells and ground-targeted areas walk into range first; skillshots
 	# and spells that move the caster (dashes, blinks) go off right away, clamped to their range.
 	ab.approach = bool(a.get("approach", ab.targeting in ["unit", "ally", "champion"] or (ab.targeting == "point" and not _moves_caster(effects))))
 	# A recast is a second ability on the same slot, usable for a while after casting this one.
+	# A list of recasts is a chain: each recast casts the next entry (Link's three-strike Q).
 	ab.erase("recast")
 	if a.get("recast") is Dictionary and slot in SLOTS:
 		var rc := _ability(a.recast, slot, def, errors)
@@ -533,8 +539,23 @@ static func _ability(a: Dictionary, slot: String, def: Dictionary, errors: Packe
 		if not a.recast.has("auto_rank"):
 			rc.auto_rank = ab.auto_rank
 		ab.recast = rc
+	elif a.get("recast") is Array and not a.recast.is_empty() and slot in SLOTS:
+		var chain := []
+		for entry in a.recast:
+			if not (entry is Dictionary):
+				errors.append("%s %s: every entry of a \"recast\" list must be an ability { ... }" % [def.id, slot])
+				continue
+			var rc := _ability(entry, slot, def, errors)
+			rc.erase("recast")
+			rc.cooldown = entry.get("cooldown", 0.5)
+			if not entry.has("auto_rank"):
+				rc.auto_rank = ab.auto_rank
+			chain.append(rc)
+		if not chain.is_empty():
+			ab.recast = chain[0]
+			ab.recast_chain = chain
 	elif a.has("recast"):
-		errors.append("%s %s: \"recast\" must be an ability { ... } on q, w, e or r" % [def.id, slot])
+		errors.append("%s %s: \"recast\" must be an ability { ... } (or a list of them) on q, w, e or r" % [def.id, slot])
 	# An empowered version: the same ability with the keys listed under "empowered" replaced.
 	ab.erase("empowered")
 	if a.get("empowered") is Dictionary and slot in SLOTS:
@@ -736,6 +757,10 @@ static func _sprite(spec, def: Dictionary, errors: PackedStringArray):
 	if not info.clips.has("idle"):
 		errors.append(def.id + ": sprite needs at least an 'idle' animation")
 		return null
+	# Every clip name in a fixed order: a cast's named clip ("anim") is sent to clients as its index here.
+	var names: Array = info.clips.keys()
+	names.sort()
+	info.names = names
 	var idle: Dictionary = info.clips.idle[0]
 	info.scale = float(spec.get("scale", CHAMPION_ART_HEIGHT / idle.h))
 	var off = spec.get("offset", [0, 0])

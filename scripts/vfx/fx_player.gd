@@ -22,8 +22,35 @@ static func play(w: World, kind: String, d: Dictionary) -> bool:
 		"blast": blast(w, d)
 		"kill": kill(w, d)
 		"particles": particles(w, d)
+		"hitstop": hitstop(w, d)
+		"arc":
+			var u = _unit(w, d)
+			if u is Unit:
+				u.start_arc(float(d.get("d", 0.4)), float(d.get("h", 80.0)))
+		"lift":
+			var u = _unit(w, d)
+			if u is Unit:
+				u.base_lift = float(d.get("h", 0.0))
+		"screen_flash":
+			if w.local_champion != null and int(d.get("v", -1)) == w.local_champion.net_id:
+				w.hud.screen_flash(d.get("color", Color.WHITE), float(d.get("d", 0.15)))
 		_: return Kits.play_fx(w, kind, d)   # fx kinds a character kit added
 	return true
+
+
+## Cosmetic hit-stop: the units in "v" (net ids) hold their pose for "d" seconds; the camera kicks a little
+## (more for the local player's own hits).
+static func hitstop(w: World, d: Dictionary) -> void:
+	var dur := float(d.get("d", 0.05))
+	var ids = d.get("v", [])
+	var mine := false
+	for id in (ids if ids is Array else [ids]):
+		var u = w.entities.get(int(id))
+		if u is Unit:
+			u.hit_stop(dur)
+			mine = mine or u == w.local_champion
+	if d.get("p") is Vector2:
+		w.shake_at(d.p, clampf(dur * 70.0, 1.5, 9.0) * (1.3 if mine else 0.8))
 
 
 static func kill(w: World, d: Dictionary) -> void:
