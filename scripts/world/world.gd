@@ -93,6 +93,8 @@ var _amove_ring := 0.0             # attack-range ring flash after an instant at
 var _steer_sent := Vector2.ZERO    # last WASD direction sent to the host
 var _sion_q_held := false
 var _sion_steer_timer := 0.0
+var _cursor_t := 0.0              # "track_cursor" characters: time until the cursor is sent again
+var _cursor_sent := Vector2.INF
 var _champs_toggle := false        # target-champions-only switched on (its key, a tap of it, or the HUD button)
 var _champs_press_ms := 0
 var pings := PINGS.new()
@@ -1583,6 +1585,16 @@ func _process(delta: float) -> void:
 			send_command("sion_steer", [test_aim if test_aim != null else get_global_mouse_position()])
 	else:
 		_sion_steer_timer = 0.0
+	# Characters with "rules": {"track_cursor": true} (Wynn's R drag) keep the host told where the cursor is.
+	if local_champion != null and not ended and local_champion.def.get("rules") is Dictionary \
+			and bool(local_champion.def.rules.get("track_cursor", false)):
+		_cursor_t -= delta
+		if _cursor_t <= 0.0:
+			var cm: Vector2 = test_aim if test_aim != null else get_global_mouse_position()
+			if cm.distance_to(_cursor_sent) > 8.0:
+				_cursor_t = 0.1
+				_cursor_sent = cm
+				send_command("cursor", [cm])
 	_amove_ring = maxf(_amove_ring - delta, 0.0)
 	var focus = entities.get(_cam_focus) if _cam_focus_t > 0.0 else null
 	hud.minimap_dragging = hud.minimap_dragging and not ended and keys_free() and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)

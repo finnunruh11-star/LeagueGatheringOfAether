@@ -45,6 +45,13 @@ extends Node
 ##   tips           print A's tooltips as the HUD fills them in (short and Shift versions, recasts too)
 ##   bar_mark       print the HP mark A's kit draws on B's health bar (Sniff's Assassinate kill line)
 
+## Steps added for Darkrai (any character can use them):
+##   cursor:X/Y     A's cursor (Champion.cursor_pos, "track_cursor") is at A's position + (X, Y); cursor:off clears it
+##   ecursor:X/Y    A's cursor at the enemy's position + (X, Y)
+##   astat          A's statuses, speed, position, targetable / seen by the enemy team, distance to the enemy
+##   eact:S         the enemy walks back and forth for S seconds (to check that sleep stops it)
+##   ehit:X         the enemy takes X magic damage from A (an ability hit: it wakes a sleeping enemy)
+
 var world: World
 var a: Champion
 var b: Champion
@@ -329,6 +336,35 @@ func _ready() -> void:
 			"kit":
 				print("[itemtest] kit counters=%s offers=%s marks=%s badges=%s ranks=%s skill_points=%d" % [str(a.counters), str(a.slot_offers),
 					str(a.slot_marks.keys()), str(a.slot_badges), str(a.ranks), a.skill_points])
+			"cursor", "ecursor":
+				# test_aim stands in for the mouse, so the client's "cursor" updates send the same point.
+				if arg == "off":
+					a.cursor_pos = Vector2.INF
+					world.test_aim = null
+				else:
+					var cxy := arg.split("/")
+					var base_p: Vector2 = a.global_position if what == "cursor" else b.global_position
+					a.cursor_pos = base_p + Vector2(float(cxy[0]), float(cxy[1]) if cxy.size() > 1 else 0.0)
+					world.test_aim = a.cursor_pos
+				print("[itemtest] A's cursor at %s" % str(a.cursor_pos.round()))
+			"astat":
+				print("[itemtest] A statuses %s pos %s speed %.0f ms %.0f targetable %s seen_by_enemy %s dist %.0f cds %s mana %.1f" % [
+					str(a.statuses.map(func(x): return "%s%s(%.1fs)" % [x.type, (":" + str(x.id)) if x.has("id") else "", x.time])),
+					str(a.global_position.round()), a.velocity.length(), a.stats.move_speed, str(a.targetable()), str(world.can_see(a, b.team)),
+					a.global_position.distance_to(b.global_position), str(a.cooldowns.values().map(func(x): return snappedf(x, 0.1))), a.mana])
+			"ehit":
+				b.take_damage(v, a, "magic", {"ability": "q", "vfx": "ability"})
+				await _wait(0.05)
+			"eact":
+				var from_p := b.global_position
+				var t_end := world.time + v
+				var dirn := 1.0
+				while world.time < t_end:
+					b.move_goal = from_p + Vector2(0, 200.0 * dirn)
+					dirn = -dirn
+					await _wait(0.5)
+				b.move_goal = null
+				print("[itemtest] enemy moved %.0f units from where it stood" % b.global_position.distance_to(from_p))
 			"eface":
 				b.face(b.global_position + Vector2.from_angle(deg_to_rad(v)) * 100.0)
 				print("[itemtest] enemy faces %d degrees" % int(v))

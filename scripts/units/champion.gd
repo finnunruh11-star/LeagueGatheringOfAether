@@ -97,6 +97,7 @@ var slot_offers: Dictionary = {}      # slot -> button text: the HUD shows a but
 var slot_marks: Dictionary = {}       # slot -> Color: the HUD draws a glowing border (e.g. an empowered ability)
 var slot_badges: Dictionary = {}      # slot ("p", "q"...) -> short text drawn in the slot's corner (e.g. passive stacks)
 var choice_buttons: Array = []        # [{text, color, cmd, args, enabled, tip}]: buttons the HUD shows above the ability bar (a kit's choice, e.g. Sniff's Red / Black)
+var cursor_pos := Vector2.INF        # host: the player's cursor, sent by clients with "cursor" while def.rules.track_cursor is on (Wynn's R drag)
 var _cast_serial := 0                 # host: numbers each cast (ctx.cast_id, passed on to its hits as hit.cast)
 var cs := 0                    # minions and summons killed (host)
 var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
@@ -273,6 +274,11 @@ func command(cmd: String, args: Array) -> void:
 					var err := check_buy(args[0])
 					world.fx("notice", {"peer": peer, "text": err if err != "" else "Nothing to buy toward that item"})
 			return
+		"cursor":
+			# Clients of characters with "rules": {"track_cursor": true} send their cursor a few times a second.
+			if args.size() > 0 and args[0] is Vector2 and args[0].is_finite():
+				cursor_pos = args[0]
+			return
 		"steer":
 			if args.size() > 0 and args[0] is Vector2:
 				var d: Vector2 = args[0]
@@ -390,6 +396,12 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 			if furnace.is_empty() or furnace.amount <= 0.0:
 				_close_recast(slot)
 				return false
+	# A character kit can run a slot itself ("cast_slot" hook: 1 = cast, 0 = refused, -1 = normal cast), e.g.
+	# Lilly's W (pick a card, then load it).
+	if hooks.has("cast_slot"):
+		var hr := int(hooks.cast_slot.call(self, slot, aim, tid))
+		if hr >= 0:
+			return hr == 1
 	var ab = active_ability(slot)
 	var is_recast := ab != null and recasts.has(slot) and not is_same(ab, base_ability(slot))
 	# A recast with "ignore_cooldown" (Ava's "WEAPON") works while the slot is on cooldown and leaves it running.
@@ -641,6 +653,8 @@ func _make_ctx(ab: Dictionary, aim: Vector2, tid: int) -> Dictionary:
 			var t := _cast_target(ab, aim, tid)
 			if t == null or global_position.distance_to(t.global_position) > rng:
 				return {}
+			if (ab.has("target_if") or bool(ab.get("allies_too", false))) and not _valid_cast_target(ab, t):
+				return {}
 			ctx.target = t
 			ctx.pos = t.global_position
 			ctx.targeted = ab.targeting == "unit"
@@ -657,12 +671,36 @@ func _cast_target(ab: Dictionary, aim: Vector2, tid: int) -> Unit:
 	var t = world.entities.get(tid)
 	if t is Unit and _valid_cast_target(ab, t):
 		return t
+	if ab.has("target_if") or bool(ab.get("allies_too", false)):
+		return pick_cast_target(ab, aim, 100.0)
 	return world.pick_unit(aim, team, ab.targeting == "unit", 100.0, bool(ab.get("structures", false)))
+
+
+## The unit nearest to `aim` (within `tolerance` of its selection circle) that `ab` may target. Used for
+## abilities with "allies_too" (a "unit" spell that may also target allies, never yourself) or "target_if"
+## (an expression the target must pass, e.g. "t_champion or t_epic").
+func pick_cast_target(ab: Dictionary, aim: Vector2, tolerance: float) -> Unit:
+	var best: Unit = null
+	var bd := INF
+	for u in world.units:
+		if not _valid_cast_target(ab, u):
+			continue
+		var d: float = u.global_position.distance_to(aim) - u.selection_radius()
+		if d <= tolerance and d < bd:
+			bd = d
+			best = u
+	return best
 
 
 func _valid_cast_target(ab: Dictionary, t: Unit) -> bool:
 	var enemy: bool = ab.targeting == "unit"
-	return _unit_ok(t, enemy) or (bool(ab.get("structures", false)) and t.is_structure and not t.dead and (t.team != team) == enemy)
+	var ok: bool = _unit_ok(t, enemy) or (bool(ab.get("structures", false)) and t.is_structure and not t.dead and (t.team != team) == enemy)
+	# "allies_too": a "unit" ability that can also target allied units (never yourself), e.g. Lilly's R.
+	if not ok and enemy and bool(ab.get("allies_too", false)) and t != self:
+		ok = _unit_ok(t, false)
+	if ok and ab.has("target_if"):
+		ok = Effects.num(ab.target_if, {"caster": self, "team": team, "target": t, "rank": maxi(int(ranks.get(str(ab.get("slot", "")), 1)), 1)}, 1.0) != 0.0
+	return ok
 
 
 # -------------------------------------------------------- walk into range ---
@@ -1301,6 +1339,8 @@ func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
 		return false
 	var it = item_def(slot)
 	if it == null or it.active == null or has_status("stasis") or (dead and not it.active.get("while_dead", false)):
+		return false
+	if has_status("no_items") and not dead:   # e.g. Darkrai's W shadow form
 		return false
 	var inst: Dictionary = items[slot]
 	if inst.cd > 0.0 or (it.charges > 0 and int(inst.n) <= 0):
@@ -1998,6 +2038,10 @@ func _tick_items(delta: float) -> void:
 
 
 func _act(delta: float) -> void:
+	# A character kit can drive the movement itself: its "move" hook sets velocity and returns true
+	# (Darkrai's W: a glide with momentum toward the cursor). Move orders are then ignored.
+	if hooks.has("move") and bool(hooks.move.call(self, delta)):
+		return
 	if sion != null and sion.action != SionKit.IDLE:
 		velocity = Vector2.ZERO
 		if sion.action == SionKit.CHARGE:

@@ -30,9 +30,12 @@ const F_UNTARGETABLE := 262144
 const F_REVEAL0 := 524288     # revealed to team 0 ("reveal" effect); F_REVEAL0 << team
 const F_REVEAL1 := 1048576
 const F_DEBUFF := 2097152     # a stat buff applied by an enemy (shred, curses, slows of attack speed...)
+const F_SLEEP := 4194304      # asleep ("sleep" status): can't move, attack or cast; most damage wakes it
+const F_DROWSY := 8388608     # drowsy ("drowsy" status): slowed more and more, then falls asleep
 const NET_BASE := 25
-const HARD_CC := ["stun", "root", "slow", "silence", "dot", "grievous", "taunt"]
-const CC_TYPES := ["stun", "root", "slow", "silence", "taunt"]
+const HARD_CC := ["stun", "root", "slow", "silence", "dot", "grievous", "taunt", "drowsy", "sleep"]
+const CC_TYPES := ["stun", "root", "slow", "silence", "taunt", "drowsy", "sleep"]
+const WAKE_GRACE := 0.33     # a unit woken from "sleep" carries a "woke" mark this long (e.g. Darkrai's R may still target it)
 const COMBAT_TIME := 3.0
 const BOND_CAP := 2.0       # Bond of Life can't grow past this many times max HP (unless an effect sets "max")
 const BOND_COLOR := Color(0.9, 0.18, 0.38)
@@ -451,18 +454,19 @@ func taunted_by() -> Unit:
 
 func can_move() -> bool:
 	return not dead and not is_structure and forced == null and stats.move_speed > 0.0 and not has_status("stun") \
-		and not has_status("root") and not has_status("stasis") and not has_status("busy")
+		and not has_status("root") and not has_status("stasis") and not has_status("busy") and not has_status("sleep")
 
 
 func can_attack() -> bool:
 	return not dead and forced == null and stats.attack_damage > 0.0 and not has_status("stun") and not has_status("stasis") \
-		and not has_status("guard") and not has_status("busy") and not has_status("disarm")
+		and not has_status("guard") and not has_status("busy") and not has_status("disarm") and not has_status("sleep")
 
 
 ## `over_attacks`: the ability may interrupt a basic attack that is about to land or recovering.
 func can_cast(over_attacks := false, during_dash := false, ignore_guard := false) -> bool:
 	return (over_attacks or not attack_action_locked()) and not dead and (forced == null or (during_dash and forced.dash)) and not has_status("stun") and not has_status("silence") \
-		and not has_status("stasis") and (ignore_guard or not has_status("guard")) and not has_status("taunt") and not has_status("busy")
+		and not has_status("stasis") and (ignore_guard or not has_status("guard")) and not has_status("taunt") and not has_status("busy") \
+		and not has_status("sleep") and not has_status("no_cast")
 
 
 func trigger(_event: String, _target = null, _pos = null, _extra := {}, _only := "") -> bool:
@@ -753,6 +757,9 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 	hp -= amount
 	flash = 0.12
 	hurt_t = world.time
+	# Sleep: a hit wakes the unit, except damage over time and hits marked "no_wake" (Darkrai's passive).
+	if not statuses.is_empty() and not hit.get("dot", false) and not hit.get("no_wake", false) and dealt > 0.0:
+		wake(src)
 	var credit = src
 	if src != null and friendly:
 		credit = _credit_of(src)
@@ -1011,6 +1018,28 @@ func _interrupted() -> void:
 	recovery_lock = 0.0
 
 
+## Ends every "sleep" status at once (a hit landed). Each one's `on_wake` effects run as whoever put the unit
+## to sleep, aimed at this unit (e.g. Darkrai's E: bonus damage), and the unit carries a "woke" mark for
+## WAKE_GRACE seconds (expressions: t_has_any('woke')).
+func wake(by = null) -> void:
+	var slept: Array = statuses.filter(func(s): return s.type == "sleep")
+	if slept.is_empty():
+		return
+	statuses = statuses.filter(func(s): return s.type != "sleep")
+	stats_dirty = true
+	add_status({"type": "mark", "id": "woke", "time": WAKE_GRACE}, by if is_instance_valid(by) else null, "woke")
+	if Game.debug_log:
+		print("[status] t=%.2f %s wakes up" % [world.time, display_name])
+	for s in slept:
+		var fx = s.get("on_wake")
+		if fx is Array and not fx.is_empty() and s.get("wake_ctx") is Dictionary and is_instance_valid(s.source):
+			# Runs after the waking hit has been counted (bonus damage is a hit of its own).
+			var c: Dictionary = Effects.sub(s.wake_ctx, {"target": self, "pos": global_position, "origin": global_position})
+			world.schedule(0.0, func():
+				if not dead:
+					Effects.run(fx, c))
+
+
 func cleanse(cc_only := false) -> void:
 	var types: Array = CC_TYPES if cc_only else HARD_CC
 	statuses = statuses.filter(func(s): return not s.type in types)
@@ -1028,6 +1057,15 @@ func _update_statuses(delta: float) -> void:
 		elif s.type == "slow" and s.has("decay_from"):
 			s.amount = s.decay_from * clampf(s.time / s.total, 0.0, 1.0)
 			stats_dirty = true
+		elif s.type == "drowsy":
+			stats_dirty = true   # its slow grows every frame
+			if s.time <= 0.0 and float(s.get("sleep", 0.0)) > 0.0:
+				# Drowsy ran out (not removed): the unit falls asleep.
+				var sl := {"type": "sleep", "time": float(s.sleep)}
+				for k in ["id", "on_wake", "wake_ctx"]:
+					if s.has(k):
+						sl[k] = s[k]
+				add_status(sl, s.source, str(s.key))
 		if s.type == "dot" or s.type == "hot":
 			s.tick -= delta
 			if s.tick <= 0.0:
@@ -1082,6 +1120,9 @@ func recompute_stats() -> void:
 				slow = maxf(slow, s.amount)
 		elif s.type == "guard":
 			slow = maxf(slow, float(s.get("slow", 0.0)))
+		elif s.type == "drowsy":
+			# Drowsy: the slow grows from 0 to its full `slow` over the drowsy time.
+			slow = maxf(slow, float(s.get("slow", 0.0)) * clampf(1.0 - float(s.time) / maxf(float(s.get("total", 1.0)), 0.01), 0.0, 1.0))
 	if not mult.is_empty():
 		pre_mult = st.duplicate()
 	elif not pre_mult.is_empty():
@@ -1180,6 +1221,8 @@ func _compute_flags() -> int:
 			"grievous": f |= F_GRIEVOUS
 			"untargetable": f |= F_UNTARGETABLE
 			"reveal": f |= F_REVEAL0 << clampi(int(s.get("team", 0)), 0, 1)
+			"sleep": f |= F_SLEEP
+			"drowsy": f |= F_DROWSY
 	if forced != null and not forced.dash:
 		f |= F_AIR
 	if dead:
@@ -1855,6 +1898,8 @@ func _update_stealth_look() -> void:
 
 
 func _tint() -> Color:
+	if flags & F_SLEEP:
+		return Color(0.72, 0.72, 1.05)
 	if flags & F_STUN:
 		return Color(1, 1, 0.6)
 	if flags & F_SLOW:
@@ -2083,7 +2128,7 @@ func _draw_bond(n: CanvasItem, r: Rect2) -> void:
 
 func _draw_status_icons(n: Node2D, y: float) -> void:
 	var icons := []
-	for pair in [[F_STUN, "stun"], [F_ROOT, "root"], [F_SILENCE, "silence"], [F_SLOW, "slow"], [F_DOT, "dot"],
+	for pair in [[F_SLEEP, "sleep"], [F_DROWSY, "drowsy"], [F_STUN, "stun"], [F_ROOT, "root"], [F_SILENCE, "silence"], [F_SLOW, "slow"], [F_DOT, "dot"],
 			[F_HOT, "hot"], [F_BUFF, "buff"], [F_DEBUFF, "debuff"], [F_INVULN, "invuln"]]:
 		if flags & pair[0]:
 			icons.append(pair[1])
