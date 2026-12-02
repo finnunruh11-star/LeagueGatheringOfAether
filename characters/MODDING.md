@@ -841,3 +841,42 @@ mana) and `vis:DX/DY` (does A's team see that point).
 character can use them): `eface:DEG` (the enemy looks toward DEG degrees), `eshield:X` (the enemy shields
 itself), `estat` (the enemy's statuses), `tp:X/Y` / `etp:X/Y` (teleport A / the enemy, e.g. next to a wall),
 `wall` (is A inside a wall) and `tips` (A's tooltips as the HUD fills them in).
+
+## Darkrai's kit (parts any character can use)
+
+Darkrai (DarkraiKit, `scripts/combat/darkrai_kit.gd`; drawn effects `scripts/vfx/darkrai_fx.gd`; sprite sheet and
+portrait made by `tools/darkrai_sprites/make_sprites.py`). Generic engine parts he added (any character can use them):
+- **Sleep.** Status types `drowsy` and `sleep` (crowd control: tenacity shortens sleep, cleanse and crowd-control
+  immunity work). A `drowsy` unit is slowed more and more (0 up to its `slow`) and falls asleep when it runs out (not
+  when it is removed). A sleeping unit can't move, attack or cast. Any hit wakes it except damage over time and hits
+  with `"no_wake": true` (a `damage` key). Waking runs the sleep's `on_wake` effects as whoever put it to sleep, aimed at
+  the woken unit, and gives it a `woke` mark for 0.33s (`t_has_any('woke')`). Expressions: `t_has('sleep')`,
+  `t_has('drowsy')` (from anyone). Effects (added by DarkraiKit): `{"type": "drowsy", "duration": 1.4, "slow": 0.3,
+  "sleep": 2.25, "on_wake": [...]}` and `{"type": "sleep", "duration": 1.5, "on_wake": [...]}`. Flags `Unit.F_SLEEP` /
+  `F_DROWSY` give clients the status icons and the drawn Z's.
+- Status types `no_items` (no item actives) and `no_cast` (no abilities; not crowd control), as effects of the same name.
+- `rise` {duration, add {stat: value}, on_end}: the caster channels while it may move (gets the stats, can't attack or
+  cast); stuns, silences, taunts, sleep, stasis, knockups and knockbacks cancel it (no `on_end`). `on_end` runs where the
+  caster is when the time is up, aimed like the cast.
+- `grow_area` {offset, radius, grow_time, center_radius, effects, center_effects, affects}: a circle `offset` ahead of the
+  caster grows to `radius` in `grow_time` and hits each unit once as its edge passes; units within `center_radius` of
+  the middle get `center_effects` instead.
+- `dream_eater` {appear_delay, hit_delay, wait_max, hit, heal_ratio, speed, speed_time} on a `unit` ability: the caster
+  vanishes (untargetable, unseen), appears next to the target `appear_delay` after the cast (or the moment a `drowsy`
+  target falls asleep, or where it died), runs `hit` on it `hit_delay` later (always lands), heals for `heal_ratio` of
+  the HP it took and gets `speed` move speed fading over `speed_time`.
+- Ability key `target_if` (an expression the target must pass) and the `cast_slot` kit hook (1 = the kit cast it,
+  0 = refused, -1 = normal cast) are the same as in Lilly's package; `rules.track_cursor` (the client keeps the host
+  told where the cursor is, `Champion.cursor_pos`) is the same as in Wynn's.
+- Kit hook `move`(ch, delta) -> bool: the kit sets `ch.velocity` itself and move orders are ignored while it returns true.
+- `"rules": {"shadow_travel": {...}}` (his W, read by DarkraiKit): `slot`, `tick` / `tick_cost` (mana per tick),
+  `combat_time`, `near_range` / `near_time`, `accel` (speed per second toward the cursor), `top_bonus` (top speed =
+  normal speed x (1 + this)), `queue_time`, `resurface_time`, `coast_time`, `ooc_action` / `ooc_hurt` / `ooc_reset`
+  (out of combat) and the counters `act_counter` / `hurt_counter` his passive sets (`"set": "time"`). Expressions use
+  W's `rank`.
+- `darkrai_vfx` {fx, at, r, ang, dur, len}: one of his drawn effects (`q`, `void`, `w_in`, `w_out`, `vanish`, `appear`,
+  `strike`, `queue`). The look (smoke, pale mask, red eyes) lives only in `darkrai_fx.gd` and the sprite sheet, so it
+  can be swapped without touching the gameplay.
+- Scripted tests: `characters/darkrai/TEST.md`. Itemtest steps added for him: `cursor:X/Y` / `ecursor:X/Y` (A's cursor
+  relative to A / the enemy), `astat` (A's statuses, speed, targetable, seen by the enemy), `eact:S` (the enemy walks
+  back and forth) and `ehit:X` (the enemy takes X magic damage from A).

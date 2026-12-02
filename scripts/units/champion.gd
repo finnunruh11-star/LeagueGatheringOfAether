@@ -1379,6 +1379,8 @@ func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
 	var it = item_def(slot)
 	if it == null or it.active == null or has_status("stasis") or (dead and not it.active.get("while_dead", false)):
 		return false
+	if has_status("no_items") and not dead:   # e.g. Darkrai's W shadow form
+		return false
 	var inst: Dictionary = items[slot]
 	if inst.cd > 0.0 or (it.charges > 0 and int(inst.n) <= 0):
 		return false
@@ -2195,6 +2197,10 @@ func _tick_items(delta: float) -> void:
 
 
 func _act(delta: float) -> void:
+	# A character kit can drive the movement itself: its "move" hook sets velocity and returns true
+	# (Darkrai's W: a glide with momentum toward the cursor). Move orders are then ignored.
+	if hooks.has("move") and bool(hooks.move.call(self, delta)):
+		return
 	if sion != null and sion.action != SionKit.IDLE:
 		velocity = Vector2.ZERO
 		if sion.action == SionKit.CHARGE:

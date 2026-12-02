@@ -721,6 +721,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 					hit.vamp = num(e.vamp, ctx, 0.0)
 				if bool(e.get("dot", false)):
 					hit.dot = true
+				if bool(e.get("no_wake", false)):   # doesn't wake a sleeping target (Darkrai's passive)
+					hit.no_wake = true
 				u.take_damage(amt, c, damage_type(e.get("damage_type"), ctx), hit)
 		"heal":
 			var u := _unit(e, ctx)
