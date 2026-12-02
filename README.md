@@ -44,6 +44,26 @@ Each bot in the lobby has a difficulty (the host picks it next to the bot; new b
 Bots understand abilities by reading their effects (`scripts/ai/bot_kit.gd`), so custom characters
 work too; the bundled ones also have curated builds and skill orders.
 
+### Bot positions and personalities
+Next to its difficulty, every bot has a **position** and a **personality** (host picks them in the lobby).
+
+| Position | |
+|---|---|
+| Any position | fills the map's free roles in order (default) |
+| Toplane / Midlane / ADC | goes to that lane (on maps that have it) |
+| Jungle | jungles (maps with a jungle) |
+| Support | sticks to its ADC, leaves the farm, helps allies fighting nearby |
+
+| Personality | |
+|---|---|
+| Standard | baseline |
+| Teamplayer | supportive: joins allies' fights, peels for them, bolder with them around |
+| E-Kitten | takes no resources (no farm, no kills), follows the richest ally and pushes them up; enchanter items |
+| Draven | only cares about itself: steals kills, holds its damage until it can kill alone, ignores allies and their calls, and ? pings them while dead |
+| Loner | keeps a bit of distance from teammates and stays in its own lane |
+| Mastermind | macro first: towers, objectives, invades the enemy jungle when it's safe; avoids even skirmishes; pings On My Way, Assist Me and jungle timers |
+| Goofball | plays for clips: off-meta builds (AP on AD champions...), level 1 invades, flashy Flash plays, wanders lanes - but reacts and dodges a bit better to make up for it |
+
 Normal and Scripting bots also play by their champion's **class** (`BotKit.CLASSES`, or
 `"rules": {"class": ...}` in character.json): assassins pick off low-health squishies and wait until
 their target is alone, tanks lead fights and peel, supports stay with their lane partner and leave
@@ -80,6 +100,7 @@ units are gray. The HUD health bar and ground rings use the same palette.
 | Y or Z | lock/unlock camera (edge-pan or arrow keys when unlocked; speed in Settings), hold Space = center on your champion. A locked camera stays exactly on your champion. |
 | Mouse wheel | zoom |
 | Tab | hold to show the scoreboard (with creep score); hover an item to inspect it |
+| Tab (jungle timers) | the scoreboard lists every jungle camp's respawn time on maps with a jungle; click one to ping its timer to your team ("Dragon spawns at 12:30"), which also shows in the kill feed |
 | G / V / H | hold G for the tactical ping wheel, V for an immediate retreat ping, hold H for the vision wheel. Flick toward an option and release, or tap for Attention / Enemy Vision. Aim at the battlefield or minimap; only teammates see the markers. Artwork is temporary. |
 | Esc | menu (Resume / **Settings** / leave) |
 | F11 or Alt+Enter | fullscreen on/off anywhere (also Settings > Display; saved) |

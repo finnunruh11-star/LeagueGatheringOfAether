@@ -110,7 +110,7 @@ static func suggest(ch: Champion, count := 3) -> Array:
 	if Game.items.is_empty() or ch == null or ch.world == null:
 		return []
 	_scan()
-	var prof := profile(ch.def)
+	var prof := str(ch.get_meta("item_profile", profile(ch.def)))   # bots can play off-meta (Goofball, E-Kitten)
 	var wants: Dictionary = WANTS.get(prof, WANTS.bruiser)
 	var core: Array = BotKit.preset_build(ch.def)
 	var view := enemy_view(ch)

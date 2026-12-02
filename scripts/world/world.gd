@@ -205,18 +205,20 @@ func begin() -> void:
 		spawn("tower", s)
 	var per_team := [0, 0]
 	var start_gold := float(map.data.get("start_gold", 500.0))
+	var roles := _assign_roles(config.players)
 	for pid in config.players:
 		var p: Dictionary = config.players[pid]
 		var t := clampi(int(p.team), 0, 1)
 		var off := Vector2(0, 70).rotated(per_team[t] * 2.1) if per_team[t] > 0 else Vector2.ZERO
 		var gone: bool = online and pid != 1 and not bool(p.get("bot", false)) and not Game.players.has(pid)
-		var role := map.role_lane(per_team[t])
+		var role: int = roles[pid].lane
 		var sums: Array = p.get("summoners", Game.default_summoners(p.character)).duplicate()
 		if role < 0 and bool(p.get("bot", false)) and jungle != null and Game.summoners.has("smite") and not "smite" in sums and sums.size() == 2:
 			sums[1 if sums[0] == "flash" else 0] = "smite"  # bot junglers take Smite
 		var c: Champion = spawn("champion", {"peer": pid, "team": t, "character": p.character, "name": p.name, "gold": start_gold,
 			"bot": bool(p.get("bot", false)) or gone, "difficulty": str(p.get("difficulty", "normal")),
-			"pos": map.spawn_point(t) + off, "lane": role, "summoners": sums, "runes": p.get("runes", {})})
+			"pos": map.spawn_point(t) + off, "lane": role, "summoners": sums, "runes": p.get("runes", {}),
+			"position": roles[pid].position, "personality": str(p.get("personality", "standard"))})
 		for k in int(map.data.get("start_level", 1)) - 1:
 			c.cheat("level")
 		if mayhem:
@@ -227,6 +229,54 @@ func begin() -> void:
 	wave_timer = map.first_wave
 	if jungle != null:
 		sync_jungle()
+
+
+## Lanes for everyone: bots with a lobby position take that role first, everyone else fills the
+## map's free roles in "lane_order" (a lane listed twice is the support's). -> pid -> {lane, position}
+func _assign_roles(players: Dictionary) -> Dictionary:
+	var out := {}
+	var order: Array = map.lane_order.duplicate() if not map.lane_order.is_empty() else range(maxi(map.lane_count(), 1))
+	var slot_pos := []
+	var seen := {}
+	for l in order:
+		var lane := int(l)
+		var name := "jungle" if lane < 0 else map.lane_name(lane).to_lower()
+		var p := "jungle" if lane < 0 else ("support" if seen.has(lane) else ("adc" if name.begins_with("bot") else
+			("top" if name.begins_with("top") else ("mid" if name.begins_with("mid") else "auto"))))
+		seen[lane] = true
+		slot_pos.append(p)
+	for t in 2:
+		var free := range(order.size())
+		var team_ids := []
+		for pid in players:
+			if clampi(int(players[pid].team), 0, 1) == t:
+				team_ids.append(pid)
+		for pid in team_ids:
+			var want := BotBrain.position_name(players[pid].get("position", "auto")) if bool(players[pid].get("bot", false)) else "auto"
+			if want == "auto":
+				continue
+			var k := -1
+			for i in free:
+				if slot_pos[i] == want:
+					k = i
+					break
+			if k < 0 and want != "jungle":
+				for i in order.size():
+					if slot_pos[i] == want:
+						k = i   # taken twice (two bots asked for it): share the lane
+						break
+			if k < 0:
+				continue
+			free.erase(k)
+			out[pid] = {"lane": int(order[k]), "position": want}
+		var n := 0
+		for pid in team_ids:
+			if out.has(pid):
+				continue
+			var k: int = free.pop_front() if not free.is_empty() else posmod(n, order.size())
+			n += 1
+			out[pid] = {"lane": int(order[k]), "position": slot_pos[k]}
+	return out
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -581,19 +631,30 @@ func _send_team_ping(pid: int, team: int, args: Array) -> void:
 		return
 	var kind: String = args[0]
 	var at: Vector2 = args[1]
+	var text: String = str(args[2]) if args.size() > 2 else ""
+	var who: String = champions[pid].player_name if champions.has(pid) else ""
 	if team == local_team:
-		_receive_team_ping(kind, at)
+		_receive_team_ping(kind, at, text, who)
 	if online:
 		for peer in multiplayer.get_peers():
 			var recipient: Champion = champions.get(peer)
 			if recipient != null and recipient.team == team:
-				_receive_team_ping.rpc_id(peer, kind, at)
+				_receive_team_ping.rpc_id(peer, kind, at, text, who)
+
+
+## A bot (host side) pings its team like a player would (rate limited the same way).
+func bot_ping(c: Champion, kind: String, at: Vector2, text := "") -> void:
+	if c == null or ended or not started:
+		return
+	_send_team_ping(c.peer, c.team, [kind, at, text] if text != "" else [kind, at])
 
 
 @rpc("authority", "call_remote", "reliable")
-func _receive_team_ping(kind: String, at: Vector2) -> void:
+func _receive_team_ping(kind: String, at: Vector2, text := "", who := "") -> void:
 	if not ended and not closing:
-		pings.show_ping(kind, at)
+		pings.show_ping(kind, at, text)
+		if text != "" and hud != null:
+			hud.announce("%s: %s" % [who, text] if who != "" else text, World.PINGS.color(kind))
 
 
 func _input(event: InputEvent) -> void:

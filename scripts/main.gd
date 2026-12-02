@@ -129,6 +129,18 @@ func _setup_lobby(a: Dictionary) -> void:
 					Game.players[pid].character = cid
 					Game.players[pid].summoners = Game.default_summoners(cid)
 					k += 1
+	for key in ["blue_pos", "red_pos", "blue_persona", "red_persona"]:
+		if a.has(key):
+			# Bot positions / personalities, a comma list assigned in order (like blue_char).
+			var vals := str(a[key]).split(",", false)
+			var k := 0
+			var pids := Game.players.keys()
+			pids.sort()
+			pids.reverse()
+			for pid in pids:
+				if Game.players[pid].bot and int(Game.players[pid].team) == (0 if key.begins_with("blue") else 1) and not vals.is_empty():
+					Game.players[pid]["position" if key.ends_with("pos") else "personality"] = vals[mini(k, vals.size() - 1)]
+					k += 1
 
 
 func _process(delta: float) -> void:
@@ -157,6 +169,7 @@ func _process(delta: float) -> void:
 		_screenshot("%s_%s.png" % [str(a.get("shot", "user://shot")), String.num(t, 1)])
 	_at("end_at", func(): if Game.world != null: Game.world.end_match(0))
 	_at("relobby_at", Game.return_to_lobby)
+	_at("scores_at", func(): if Game.world != null: Game.world.hud.show_scores(true))
 	_at("restart_at", Game.start_match)
 	_at("leave_at", func(): Game.leave(); Game.left_game.emit("left (test)"))
 	_at("settings_at", func():

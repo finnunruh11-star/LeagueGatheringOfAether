@@ -600,6 +600,8 @@ func flash_slot(slot: String) -> void:
 
 
 func show_scores(on: bool) -> void:
+	if on and world.jungle != null:
+		_place(scores, 0.5, 0.5, -515, -260, 1030, 520)   # room for the jungle timers
 	scores.visible = on
 	var ch := world.local_champion
 	var picks: Array = ch.rune_page.major + ch.rune_page.minor if ch != null and not ch.rune_page.is_empty() else []
@@ -1038,7 +1040,7 @@ func _draw_pings(c: Control) -> void:
 			continue
 		var tint := Color(World.PINGS.color(ping.kind), minf(1.0, ping.left * 2.0))
 		c.draw_arc(at, 14.0 + fmod((World.PINGS.LIFETIME - ping.left) * 25.0, 12.0), 0.0, TAU, 32, tint, 2.0, true)
-		_ping_text(c, at - Vector2(0, 24), World.PINGS.LABELS[ping.kind], tint)
+		_ping_text(c, at - Vector2(0, 24), ping.text if str(ping.get("text", "")) != "" else World.PINGS.LABELS[ping.kind], tint)
 	if pings.open_action == "":
 		return
 	var origin := pings.origin
@@ -1887,6 +1889,48 @@ func _draw_scores(c: Scoreboard) -> void:
 			y += 40.0 + long_name
 			y = _draw_kit_rows(c, ch, y)
 		y += 20.0
+	_draw_jungle_timers(c)
+
+
+## Jungle timers on the scoreboard (hold Tab): every camp's respawn; click one to ping its timer to your team.
+func _draw_jungle_timers(c: Scoreboard) -> void:
+	var jg := world.jungle
+	if jg == null:
+		return
+	var x := c.size.x - 250.0
+	var y := 44.0
+	c.draw_string(font, Vector2(x, y), "JUNGLE TIMERS (click to ping)", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.6, 1.0, 0.7))
+	y += 26.0
+	for i in jg.camps.size():
+		var cp: Dictionary = jg.camps[i]
+		var name := camp_name(i)
+		var wait := jg.respawn_in(i)
+		var up := wait <= 0.0
+		var txt := "up" if up else "spawns %s" % clock_text(world.time + wait)
+		var col: Color = CAMP_COLORS.get(cp.kind, Color(0.95, 0.82, 0.35))
+		var r := Rect2(x - 4, y - 16, 246, 22)
+		c.draw_rect(r, Color(1, 1, 1, 0.04))
+		c.draw_string(font, Vector2(x, y), name, HORIZONTAL_ALIGNMENT_LEFT, 150, 14, col.lightened(0.2))
+		c.draw_string(font, Vector2(x + 150, y), txt, HORIZONTAL_ALIGNMENT_LEFT, 92, 14, Color(0.9, 0.9, 0.9) if not up else Color(0.6, 1.0, 0.6))
+		if wait > 0.0:
+			_score_boxes.append([r, "ping", ["timer", cp.pos, "%s spawns at %s" % [name, clock_text(world.time + wait)]]])
+		elif up:
+			_score_boxes.append([r, "ping", ["timer", cp.pos, "%s is up" % name]])
+		y += 24.0
+		if y > c.size.y - 20.0:
+			break
+
+
+func camp_name(i: int) -> String:
+	var cp: Dictionary = world.jungle.camps[i]
+	var n := str(cp.def.get("name", str(cp.kind).capitalize()))
+	if cp.def.get("epic", false) or cp.kind == "scuttle":
+		return n
+	return "%s (%s)" % [n, "ours" if int(cp.side) == world.local_team else "theirs"]
+
+
+static func clock_text(t: float) -> String:
+	return "%d:%02d" % [int(t) / 60, int(t) % 60]
 func _update_inspection() -> void:
 	var u := inspected_unit
 	var panel := inspect_label.get_parent() as Control
