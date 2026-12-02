@@ -954,6 +954,9 @@ static func _add(u: Unit, s: Dictionary, e: Dictionary, ctx: Dictionary) -> void
 		s.persist = true
 	if s.has("triggers"):
 		s.trig_sig = str(s.triggers).hash()
+	# Which ability slot it came from (kits' "incoming_status" hook: Link's parry lets ultimates through).
+	if not s.has("src_slot") and ctx.has("src_slot"):
+		s.src_slot = str(ctx.src_slot)
 	u.add_status(s, _caster(ctx), _key(e, ctx))
 	if Game.debug_log and s.type != "dot" and s.type != "hot":
 		print("[status] t=%.2f %s gets %s%s %.2fs %s" % [Game.world.time, u.display_name, s.type, (":" + s.id) if s.has("id") else "",
@@ -1160,7 +1163,7 @@ static func _knockback(type: String, e: Dictionary, ctx: Dictionary) -> void:
 			dir = ctx.get("dir", Vector2.RIGHT)
 	if dist > 0.0:
 		var prev = u.forced
-		u.knockback(dir * dist, dur, false, c)
+		u.knockback(dir * dist, dur, false, c, str(ctx.get("src_slot", "")))
 		if e.has("arc") and u.forced != null and not is_same(u.forced, prev):
 			Game.world.fx("arc", {"v": u.net_id, "d": dur, "h": num(e.arc, ctx, 80.0)})
 		if bool(e.get("over_walls", false)) and u.forced != null:

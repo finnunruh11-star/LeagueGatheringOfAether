@@ -136,6 +136,17 @@ More ability keys:
 - `"cooldown_min": 10` - ability haste (and cooldown cuts like Shojin's) can't take the cooldown below this.
 - `"cooldown_delay": 6` - the cooldown only starts this many seconds after the cast (a buff that has to end
   first, Null's W); the tooltip shows the cooldown without it.
+- `"buffer": 0.3` - a press up to this many seconds before the ability is ready (its cooldown, another cast or
+  an attack in the way) is kept and cast as soon as possible.
+- `"while_cc": true` - castable while stunned, rooted, pinned, silenced or taunted (not airborne, in stasis
+  or busy), e.g. a cleanse (Link's Fairy Bottle).
+- `"during_dash": true` - castable during your own dashes (Link's strikes and Light Arrow in mid-leap).
+- `"anim": "q1"` - the sprite clip the cast plays instead of `cast_q` (a list takes turns). Lets recast chains
+  and variants each have their own animation.
+- `"indicator": {"shape": "cone", "radius": 310, "angle": 130}` - the aiming indicator, for abilities made of
+  kit effects the game can't guess it from: `shape` "line" (`width`), "cone" (`radius`, `angle`), "circle"
+  (`radius`, at the target point), "self" (`radius` around you) or "dash" (`length`, `radius`). The radius
+  can be an expression (`"340 + 90 * charge"`).
 
 #### Recasts
 Give an ability a `"recast": { ... }` (any ability keys) to make it castable again for a while:
@@ -146,6 +157,27 @@ before the first one. The ability's full cooldown starts when the recast ends (t
 no charges left or death). The HUD shows the recast's name with a draining bar. See `clorinde/`.
 A recast with `"ignore_cooldown": true` can be cast while the slot is on cooldown and leaves that
 cooldown running (Ava's "WEAPON", see `ava/`).
+
+**Recast chains:** `"recast": [ {...}, {...} ]` (a list) makes a combo: each recast casts the next entry
+(Link's Quick Slash -> Reverse Slash -> Spin Attack). One recast per entry (unless `charges` says otherwise);
+each entry starts its own `window` (default: the first entry's) and its own `cooldown` gap; after the last
+entry the full cooldown starts. Animations: give each entry its own `anim` (see below), or use
+`cast_q_recast` for all of them. Tooltips list every stage.
+
+#### Charged abilities
+`"charge": {"min": 0.4, "max": 1.5, "auto": 3, "slow": 0.4, "anim_set": "bow", "cancel_refund": 0.75,
+"interrupt_cooldown": 25}` on an ability (or on one entry of a recast chain) makes it a hold-and-release
+ability: pressing the key starts charging (`slow` = move-speed loss, no basic attacks or other abilities,
+the optional animation set while it lasts), releasing fires it. The expression variable `charge` (0 to 1,
+reached after `max` seconds) is set for its formulas, so `"range": "1500 + 1500 * charge"` or
+`"amount": "100 + 100 * charge"` grow with it (the aiming indicator and a charge bar follow). A release
+before `min` seconds fires as soon as `min` is reached; it fires on its own after `auto` seconds. The cooldown
+starts when charging starts; the **Stop** key cancels and gives back `cancel_refund` of it; stuns,
+silences, knock-ups and the like interrupt it and set the cooldown to `interrupt_cooldown` (if given). At
+full charge an `anim` clip named `<anim>_full` plays instead (Link's Great Spin). Charging works with
+every cast mode (press, hold, release) and in Action mode (aimed where you point); the player's cursor is
+streamed to the host while charging, so the champion turns with it. A press made a moment early (see
+`buffer`) keeps its release too, so a tap stays a tap.
 
 #### Ranks (leveling abilities)
 Everything starts at rank 0 (not castable). You get one skill point per level up to 18 and spend it
@@ -170,6 +202,16 @@ An ability can have named `"variants": {"red": { ... }, "black": { ... }}`: each
 the listed keys replaced (any keys: `name`, texts, `targeting`, `range`, `cooldown`, `effects`...). A
 character kit's `ability_variant` hook picks which one the slot uses right now (`""` = the plain ability);
 tooltips, casting and bots all follow it. See `sniff/` (his Red and Black abilities).
+
+**Player-selected variants:** add `"select": {"order": ["bomb", "boomerang", ...], "default": "bomb",
+"lockout": [1.0, 0.9, 0.8, 0.7, 0.6]}` next to `variants` and the player picks the variant: hold the
+**Ability select** key (default **C**, rebindable in Settings) for a wheel at the cursor and flick toward one
+(or turn the mouse wheel / press 1-9 while holding), tap it to swap back to the previously used one, or
+click one in the tray above the slot. Selecting is instant and works while crowd-controlled. Every variant
+has its own cooldown (its `cooldown`); after any of them, all variants wait `lockout` seconds (a short
+shared delay), except variants with `"no_lockout": true`. Cooldown reductions and resets apply to every
+variant. The kit's `ability_variant` hook still wins over the selection (Link's Bomb turns into Detonate
+while a bomb is out). Link's Adventurer's Pouch is the example (`link/`).
 
 A passive can show a number on its icon with `"display": "counter('stacks')"`.
 
@@ -228,6 +270,7 @@ and math functions, but cannot access object properties or call arbitrary engine
 | `bond_of_life` | adds Bond of Life: `amount` (HP), or `set` it (e.g. 0 to clear); capped at `max` (default 200% of the target's max HP) |
 | `shield` | `amount` 100, `duration` 3, `damage_type` "all" / "magic" / "physical" (only blocks that type), `decay` (shrinks to 0 over the duration) |
 | `stun`, `root`, `silence` | `duration` 1 (shortened by tenacity) |
+| `pin` | `duration` 1 (tenacity): can't move, dash, blink, teleport or be knocked around, but can still attack and cast (Link's Stasis). Crowd control: cleansable, blocked by spell shields |
 | `taunt` | `duration` 0.5 (tenacity): the target must attack you, can't move otherwise or cast |
 | `disarm` | `duration` 1: no basic attacks (moving and casting still work). Give it an `id` to `remove` it early (G.'s R spin) |
 | `guard` | `duration` 1: damage taken (not true damage) loses `flat` before armor/MR, then only `cut` (e.g. 0.33) of the rest gets through; can't attack or cast; slowed by `slow` (0-1) |
@@ -259,9 +302,13 @@ longer of the old and new duration when refreshing, and `"persist": true` keeps 
 ability effects (not basic attacks or item effects).
 
 More effect keys: `damage` takes `force_crit` (an expression; while true the hit always crits for your crit
-damage, e.g. `"t_facing_away()"`). `dot` takes `live` (true: `amount` is worked out again on every tick, so it
-can use the target's health right then; `damage_type` can be an expression). A `dash` with `phase_terrain`
-(true) crosses walls; if it ends inside a wall you land on the nearest open ground.
+damage, e.g. `"t_facing_away()"`) and `hitstop` (seconds: a landed hit freezes the attacker's and the victim's
+poses for a moment and kicks the camera - purely visual, the game keeps running). `dot` takes `live` (true:
+`amount` is worked out again on every tick, so it can use the target's health right then; `damage_type` can be
+an expression). A `dash` with `phase_terrain` (true) crosses walls; if it ends inside a wall you land on the
+nearest open ground. `dash` and `knockback` take `arc` (a height: the body visibly jumps along a curve while
+its shadow stays on the ground). `projectile` takes `"reflectable": false` (a parry - Link's shield - can block
+it but never sends it back) and `"parry": false` (the same, for kits that check it).
 
 **Bond of Life** (from Genshin Impact) is healing debt, shown as a crimson strip on the health bar
 (outlined once it reaches 100% of max HP). Healing - after `heal_power`, `heal_received` and grievous
@@ -323,8 +370,8 @@ lime, c2 red, c3 violet, c4 orange, c5 cyan), and `none`. They come from `assets
 | `random` | `options`: [effect or [effects], ...] - one is picked |
 | `text` | floating text: `text`, `color`, `size` 28, `at` "target" |
 | `vfx` | a visual only: `kind` "ring" (`at`, `radius`) / "blast" (`at`, `radius`, `vfx`) / "line" or "beam" (`from`, `to`, `width`) / "telegraph" (a warning both teams see for `dur` seconds: circle, or a cone with `angle` toward the aim and its edge beyond `inner` marked; `"follow": true` keeps it on the caster while he moves; good in `start_effects`) / "particles" (`at`, `radius`, `style`: "sparks", "embers", "debris" or several joined with "+"). Any `vfx` / `hit_vfx` style can also get those bursts on top, e.g. `"slash2_c2+sparks+embers"` |
-| `sound` | `file` (.wav/.ogg in your folder), `volume` (dB), `at` "self" |
-| `animation` | replays one of the caster's sprite animations: `action` "attack" / "cast" / "cast_q" ... "cast_r" / "cast_r_recast", `windup` 0 |
+| `sound` | `file` (.wav/.ogg in your folder), `volume` (dB), `at` "self", `pitch` 1 (playback speed), `pitch_var` (random +- share, so repeated sounds vary) |
+| `animation` | replays one of the caster's sprite animations: `action` "attack" / "cast" / "cast_q" ... "cast_r" / "cast_r_recast", `windup` 0; or `clip`: any clip by name (e.g. "parry"), with `hold` true so walking doesn't cut it off before its committed part |
 | `camera` | points the caster's camera at the target (`focus` "target", or "self") for `duration` 1 second |
 
 ## Passive triggers
@@ -476,6 +523,44 @@ More hooks any kit can install (all optional, champions without them pay nothing
 - Scoreboard rows (`scoreboard_rows`) can be `{"parts": [{"text", "color"}, ...]}` to draw one row in several colors.
 - fx data keys: `"only_team": T` (only that team sees it, e.g. a stealthed champion's blink) and `"always": true`
   (everyone sees it, even in fog of war).
+- `incoming_damage`(unit, src, amount, dtype, hit) -> float: changes or negates a hit on the champion before
+  anything else (Link's shield). `hit` has `attack`, `ability` (slot), `dot`, `dir` and `from` (where an ability
+  hit came from: the blast center, the projectile...).
+- `incoming_status`(unit, status, src) -> bool: return false to refuse enemy crowd control (stun, root, slow,
+  silence, taunt, pin, and knockbacks/pulls as `{"type": "knockback", "vec", "time"}`). Statuses carry
+  `src_slot` ("r" for ultimates).
+- `intercept`(unit, projectile) -> bool: a projectile is about to hit the champion; return true to take it over
+  (`projectile.reflect(by, direction)` sends it back for `by`: it joins that team, keeps its thrower's numbers
+  through `stats_from`, and `by` gets the credit; basic attacks fly back at their attacker as plain damage),
+  or destroy it. `projectile.thrower()` is who sent it; `projectile.reflectable` is false for `"reflectable":
+  false` ones; kit-scripted ones (`swept_hit`) can only be blocked.
+- `charge_rate`(ch, slot) -> float (1 = normal charging speed), `charge_start`(ch, slot, ctx),
+  `charge_cancel`(ch, slot): charged abilities.
+- `selected`(ch, slot, variant): the player picked a variant of a `select` ability.
+- `unit.damage_watchers[key] = Callable(unit, src, dealt, dtype, hit)`: told about every hit a unit takes,
+  whoever deals it (Link's Stasis stores them as momentum). Remove the key when done.
+- Visual-only tools: `unit.play_clip("name", windup, hold)` plays any sprite clip; fx events `hitstop` {"v": [net
+  ids], "d": seconds}, `arc` {"v", "d", "h", "from_current"} (a jump arc), `lift` {"v", "h"} (rest at a height,
+  e.g. standing on something; `"hold": true` keeps the current height), `screen_flash` {"v", "color", "d"} (only
+  that champion's player sees it).
+- Champion fields: `track_aim` (the player's cursor is streamed to `aim_point` and the champion faces it, e.g.
+  Link's raised shield), `aim_facing` (walking doesn't turn the champion).
+
+Link's `"rules"` block is `"link"` (read by LinkKit, `scripts/combat/link_kit.gd`): `beam` {threshold, amount,
+range, speed, ring_radius, ring_full_bonus, ring_mult}, `shield` {melee_range, stagger, stagger_push, counter,
+counter_bonus}, `bomb` {jump, jump_cost, shield_jump, vault, bat}, `plunge` {radius, mult, slow, slow_time},
+`vantage` {vision, reveal, leap, charge_rate}, `aerial` {hover, charge_rate}, `arrow` {prism_mult, prism_angle}
+and `sounds` {cue: "sfx/file.ogg"} (cue names in `characters/link/sfx/README.md`; missing ones use built-in
+stand-in sounds). The ability numbers are on the effects themselves: `link_step`, `link_strike`, `link_spin`,
+`link_shield`, `link_bash`, `link_bomb`, `link_detonate`, `link_boomerang`, `link_hookshot`, `link_cryonis`,
+`link_stasis`, `link_fairy`, `link_arrow` (see `characters/link/character.json`). Entities: `link_bomb`,
+`link_boomerang`, `link_hookshot`, `link_pillar` (an ice pillar: a ward-like summon that stands like terrain),
+`link_shot` (beams, the Light Arrow, ice shards). Props come from `characters/link/props/props.json`
+(`LinkVisuals.draw_prop`), with drawn stand-ins when they are missing.
+
+Roster rules (engine, any character): `"builds": {"AD Skirmisher": [item ids], "AP Hero of Magic": [...]}` are
+curated builds: the shop's recommended build uses the first and offers a choice between them (unknown items
+are skipped); `"bot_pick": false` keeps random bots (and ARAM bot cards) from ever getting the character.
 
 Generic engine fields used by these (any kit can set them): `champion.slot_offers[slot] = "UP"` (button above
 the slot, sends the `slot_offer` command), `champion.slot_marks[slot] = Color` (glowing border),
@@ -666,7 +751,16 @@ Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Charac
 - **Animation sets:** a `buff` effect with `"anim_set": "vigil"` switches the sprite to its `@vigil`
   animations while the buff lasts: `idle@vigil`, `run@vigil`, `attack@vigil`, `cast_q@vigil`... replace
   the plain ones (anything without an `@vigil` version stays as is). When the set ends, `exit@vigil`
-  plays once if you have it (e.g. holstering a weapon); `enter@vigil` plays when it starts.
+  plays once if you have it (e.g. holstering a weapon); `enter@vigil` plays when it starts (also when it
+  replaces another set directly; the newest buff's set wins). Charged abilities take an `anim_set` too.
+- **Named clips:** any extra clip (e.g. `q1`, `parry`, `bomb_throw`) can be played by an ability's `"anim"`,
+  the `animation` effect's `clip` or a kit's `play_clip`; it follows the same `hit` / `land` timing rules.
+  `fidget` can be a list (they take turns).
+- **Walking transitions (optional):** `run_start` (pushing off into a run), `run_stop` (settling after a
+  run) and `turn` (a sharp change of direction) play once over the real movement - nothing waits for them -
+  and only outside animation sets.
+- **Sprite in its own file:** `"sprite": "sprite.json"` reads the whole sprite block from that file in your
+  folder (handy when a script writes it, like Link's Blender pipeline).
 
 Clorinde (`clorinde/`) is pre-rendered from a 3D model that is built, rigged and animated entirely by
 Python scripts for Blender 4.5 (`clorinde/art/`, see the header of `clorinde_render.py`), then packed
@@ -738,3 +832,10 @@ automatically. Itemtest steps added for her (any character can
 use them): `cast_self:r` / `cast_ally:r` (cast on yourself / on the `ally`, for `ally` and `champion` targeting),
 `cast_beyond:w=D` (cast at the spot D units past the enemy, seen from A; negative = in front of it) and `walls`
 (the `wall` effect's walls standing right now). `--aitest=watch` reports also count every champion's casts per slot.
+
+### Scripted tests for Link
+`--char=link --selftest=link_engine` checks the generic engine features first used by Link (recast chains,
+charged abilities, selectable variants, pin, `while_cc` / `buffer`, interception and reflection, defender hooks,
+named clips, arcs, curated builds, `bot_pick`) on stock characters; `--char=link --selftest=link` checks his kit
+(passive, combo, shield and parry, every gadget and their interactions, the Light Arrow, river ice). See
+`characters/link/TEST.md` for those and a hands-on checklist.

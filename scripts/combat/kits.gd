@@ -24,7 +24,7 @@ static var _registered := false
 
 
 static func _kits() -> Array:
-	return [AvaKit, GKit, SniffKit, ShadowKit, NadKit]
+	return [AvaKit, GKit, SniffKit, ShadowKit, NadKit, LinkKit]
 
 
 static func _ensure() -> void:

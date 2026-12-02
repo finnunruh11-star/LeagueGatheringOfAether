@@ -72,6 +72,9 @@ func _ready() -> void:
 	if Game.cmdline.get("selftest") == "link_engine":
 		await _test_link_engine()
 		return
+	if Game.cmdline.get("selftest") == "link":
+		await _test_link()
+		return
 	for e in world.entities.values():
 		if e is Dummy:
 			world.despawn(e)
@@ -2194,4 +2197,642 @@ func _test_link_engine() -> void:
 			passed = false
 	await _frames(2)
 	print("[link_engine] ", "passed" if passed else "failed")
+	get_tree().quit(0 if passed else 1)
+
+
+# ------------------------------------------------------------------- Link ---
+
+## Link back to a clean start: full health, nothing on cooldown, no shield, leap, perch or statuses; his
+## objects gone. `beams`: false puts him at 85% health so sword beams stay off.
+func _lk_ready(c: Champion, beams := true) -> void:
+	for e in world.entities.values():
+		if (e is LinkBomb or e is LinkBoomerang or e is LinkHookshot or e is LinkShot or e is LinkPillar) and int(e.owner_id) == c.net_id:
+			world.despawn(e)
+	var st := LinkKit.state(c)
+	if int(st.perch) != 0:
+		LinkKit._unperch(c, st, false)
+	LinkKit.lower_shield(c)
+	c.cancel_charge()
+	for s in ["q", "w", "e", "r"]:
+		if c.recasts.has(s):
+			c._close_recast(s)
+	c.casting = null
+	c.forced = null
+	c.statuses = []
+	c.stats_dirty = true
+	c.recompute_stats()
+	c.cheat("cd")
+	c.hp = c.stats.max_hp * (1.0 if beams else 0.85)
+	c.track_aim = false
+	c.attack_target = null
+	c.move_goal = null
+	st.plunge = {}
+	st.zip = {}
+	st.hover = {}
+	st.step = {}
+	st.rings = []
+	st.flights = []
+	c.command("select_variant", ["e", "bomb"])
+
+
+## An enemy test champion: placed at `p`, healthy, free of statuses and movement.
+func _lk_enemy(u: Champion, p: Vector2) -> void:
+	u.forced = null
+	u.statuses = []
+	u.stats_dirty = true
+	u.recompute_stats()
+	u.teleport(p)
+	u.hp = u.stats.max_hp
+	u.attack_target = null
+	u.move_goal = null
+	u.damage_watchers.clear()
+
+
+func _lk_count(kind: String, owner_id: int) -> int:
+	var n := 0
+	for e in world.entities.values():
+		if e is LinkShot and e.shot == kind and e.owner_id == owner_id and not e.done:
+			n += 1
+	return n
+
+
+func _lk_use(c: Champion, gadget: String, at: Vector2) -> bool:
+	c.command("select_variant", ["e", gadget])
+	c.lockout.e = 0.0
+	c._sync_select_cd("e")
+	return c.cast("e", at, 0)
+
+
+## Link (characters/link, LinkKit): the Master Sword passive, Hero's Blade, the Hylian Shield and its parry,
+## every gadget, the Light Arrow and the interactions between them:
+##   godot --headless --path . -- --auto=practice --map=arena --char=link --selftest=link
+func _test_link() -> void:
+	for e in world.entities.values():
+		if e is Dummy:
+			world.despawn(e)
+	var checks := {}
+	world.local_champion.teleport(Vector2(300, 1650))
+	var L: Champion = world.spawn("champion", {"peer": 6001, "team": 0, "character": "link", "name": "Link", "pos": Vector2(1000, 1000)})
+	var b: Champion = world.spawn("champion", {"peer": 6002, "team": 1, "character": "gizmo", "name": "B", "pos": Vector2(1500, 1000)})
+	var m: Champion = world.spawn("champion", {"peer": 6003, "team": 1, "character": "sir_bonk", "name": "M", "pos": Vector2(2400, 1000)})
+	for c in [L, b, m]:
+		for k in 17:
+			c.cheat("level")
+		c.max_ranks()
+	for c in [b, m]:
+		c.base_stats.max_hp = 200000.0
+		c.recompute_stats()
+		c.hp = c.stats.max_hp
+	await _frames(3)
+	var st := LinkKit.state(L)
+	var home := Vector2(1000, 1000)
+
+	# --- The Master Sword: beams at 90% health or more.
+	_lk_ready(L)
+	L.teleport(home)
+	await _frames(3)
+	checks["passive: beams ready at full health (everyone sees it)"] = bool(st.beam) and bool(LinkKit.vis.get(L.net_id, {}).get("b", false))
+	L.cast("q", home + Vector2(0, 400), 0)
+	await _wait(0.2)
+	checks["passive: a strike fires a beam"] = _lk_count("beam", L.net_id) == 1
+	_lk_ready(L, false)
+	await _frames(3)
+	L.cast("q", home + Vector2(0, 400), 0)
+	await _wait(0.2)
+	checks["passive: no beam below 90% health"] = not bool(st.beam) and _lk_count("beam", L.net_id) == 0
+	L.hp = L.stats.max_hp
+	await _frames(2)
+	checks["passive: beams come back at 90%"] = bool(st.beam)
+
+	# --- Hero's Blade: three strikes, stronger each time; the third spins (tap) or charges (hold).
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(240, 0))
+	await _frames(2)
+	var hb := b.hp
+	var p0 := L.global_position
+	checks["q1: cast"] = L.cast("q", b.global_position, 0)
+	await _wait(0.3)
+	var q1 := hb - b.hp
+	checks["q1: hits in front (%.0f) after a step forward (%.0f)" % [q1, L.global_position.distance_to(p0)]] = q1 > 50.0 \
+		and absf(L.global_position.distance_to(p0) - 60.0) < 15.0
+	checks["q1: the next strike is the Reverse Slash"] = L.active_ability("q").name == "Reverse Slash"
+	await _wait(0.1)
+	hb = b.hp
+	L.cast("q", b.global_position, 0)
+	await _wait(0.45)
+	var q2 := hb - b.hp
+	checks["q2: stronger (%.0f vs %.0f) and slows" % [q2, q1]] = q2 > q1 * 1.05 and b.has_status("slow")
+	hb = b.hp
+	L.cast("q", b.global_position, 0)
+	L.command("charge_release", ["q", b.global_position])
+	await _wait(0.3)
+	var q3 := hb - b.hp
+	checks["q3: a tap spins at once (%.0f) and the full cooldown starts (%.1f)" % [q3, L.cooldowns.q]] = q3 > q1 * 1.25 \
+		and L.cooldowns.q > 4.0 and not L.recasts.has("q") and L.charging == null
+	# A tap pressed a little early (still buffered) is still a tap, not a full charge.
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(260, 0))
+	await _frames(2)
+	L.cast("q", b.global_position, 0)
+	await _wait(0.4)
+	L.cast("q", b.global_position, 0)
+	await _wait(0.05)
+	hb = b.hp
+	L.cast("q", b.global_position, 0)
+	L.command("charge_release", ["q", b.global_position])
+	await _wait(0.6)
+	checks["q3: an early tap is kept and spins as a tap (%.0f)" % (hb - b.hp)] = L.charging == null and not L.recasts.has("q") \
+		and hb - b.hp > q2 and hb - b.hp < q3 * 2.2
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(260, 0))
+	await _frames(2)
+	L.cast("q", b.global_position, 0)
+	await _wait(0.4)
+	L.cast("q", b.global_position, 0)
+	await _wait(0.45)
+	hb = b.hp
+	L.cast("q", b.global_position, 0)
+	checks["great spin: holding Q charges it"] = L.charging != null and L.charge_slot == "q"
+	await _wait(0.9)
+	checks["great spin: full after 0.8s (%.2f)" % L.charge_amount] = L.charge_amount >= 0.999
+	L.command("charge_release", ["q", b.global_position])
+	await _frames(2)
+	var gs := hb - b.hp
+	checks["great spin: much stronger than the tap (%.0f vs %.0f) and knocks back" % [gs, q3]] = gs > q3 * 1.3 and b.forced != null
+
+	# --- Hylian Shield: guard, Perfect Parry, Counter, Shield Bash.
+	_lk_ready(L)
+	L.teleport(home)
+	_lk_enemy(m, home + Vector2(150, 0))
+	_lk_enemy(b, home + Vector2(500, 40))
+	await _frames(2)
+	L.cast("w", m.global_position, 0)
+	await _frames(1)
+	checks["shield: raised toward the cursor, Bash ready"] = LinkKit.shielding(L) and LinkKit.has(L, "link_shield") and L.track_aim \
+		and L.active_ability("w").name == "Shield Bash"
+	var hl := L.hp
+	L.take_damage(200.0, m, "physical", {"attack": true, "raw": true})
+	checks["parry: a melee hit in the window does nothing (%.0f)" % (hl - L.hp)] = absf(L.hp - hl) < 0.5
+	checks["parry: the attacker is staggered"] = m.has_status("stun")
+	checks["parry: Counter is ready"] = not L.find_status("link_counter").is_empty()
+	Effects.run([{"type": "stun", "duration": 1.0}], {"caster": b, "team": 1, "target": L, "src_slot": "q", "origin": b.global_position})
+	checks["parry: enemy crowd control from the front doesn't land"] = not L.has_status("stun")
+	hl = L.hp
+	L.take_damage(100.0, b, "physical", {"raw": true, "ability": "r", "from": b.global_position})
+	checks["parry: an ultimate only meets the guard (%.0f taken)" % (hl - L.hp)] = absf(hl - L.hp - 40.0) < 1.0
+	checks["shield: no basic attacks behind it"] = L.attack_cd > 0.0
+	await _wait(0.35)
+	hl = L.hp
+	L.take_damage(100.0, m, "physical", {"attack": true, "raw": true})
+	checks["guard: after the window, front hits lose 60%% (%.0f taken)" % (hl - L.hp)] = absf(hl - L.hp - 40.0) < 1.0
+	b.teleport(home - Vector2(300, 0))
+	hl = L.hp
+	L.take_damage(100.0, b, "physical", {"attack": true, "raw": true})
+	checks["guard: hits from behind don't (%.0f taken)" % (hl - L.hp)] = absf(hl - L.hp - 100.0) < 1.0
+	hl = L.hp
+	L.take_damage(100.0, m, "true", {"attack": true})
+	checks["guard: true damage goes through (%.0f taken)" % (hl - L.hp)] = absf(hl - L.hp - 100.0) < 1.0
+	_lk_enemy(m, L.global_position + Vector2(150, 0))
+	var hm := m.hp
+	var mp := m.global_position
+	L.cast("w", m.global_position, 0)
+	await _wait(0.3)
+	checks["bash: hits and pushes (%.0f, %.0f)" % [hm - m.hp, m.global_position.distance_to(mp)]] = hm - m.hp > 20.0 \
+		and m.global_position.distance_to(mp) > 40.0 and not LinkKit.shielding(L)
+	await _frames(3)
+	checks["parry: 60%% of the cooldown came back (%.1f of %.1f)" % [L.cooldowns.w, L.cd_total.w]] = L.cooldowns.w < L.cd_total.w * 0.5
+	# Counter: the next strike is instant.
+	_lk_enemy(m, L.global_position + Vector2(150, 0))
+	L.cooldowns.q = 0.0
+	L.cast("q", m.global_position, 0)
+	checks["counter: the strike after a parry has no windup"] = L.casting == null and L.find_status("link_counter").is_empty()
+	# Projectiles come back.
+	_lk_ready(L)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(500, 0))
+	_lk_enemy(m, Vector2(2400, 1500))
+	await _frames(2)
+	L.cast("w", b.global_position, 0)
+	await _frames(1)
+	hl = L.hp
+	hb = b.hp
+	Effects.run([{"type": "projectile", "speed": 3000, "range": 900, "radius": 20, "on_hit": [{"type": "damage", "amount": 300, "damage_type": "magic"}]}],
+		{"caster": b, "team": 1, "origin": b.global_position, "dir": Vector2.LEFT, "pos": L.global_position, "src_slot": "q", "char": "gizmo",
+		"rank": 1, "range": 900})
+	await _wait(0.5)
+	checks["reflect: a spell projectile flies back at its thrower (Link -%.0f, B -%.0f)" % [hl - L.hp, hb - b.hp]] = hl - L.hp < 0.5 \
+		and hb - b.hp > 50.0 and b.last_champion_hit == L
+	_lk_ready(L)
+	await _frames(1)
+	L.cast("w", b.global_position, 0)
+	await _frames(1)
+	hb = b.hp
+	var shot: Projectile = world.spawn("projectile", {"pos": b.global_position, "dir": Vector2.LEFT, "team": 1, "radius": 6.0, "color": Color.WHITE})
+	shot.init_attack(b, L, 120.0, 3000.0)
+	await _wait(0.5)
+	checks["reflect: a basic attack goes back too (B -%.0f)" % (hb - b.hp)] = hb - b.hp > 20.0
+
+	# --- The pouch.
+	_lk_ready(L)
+	checks["pouch: Bomb first"] = L.selected.e == "bomb"
+	L.command("select_variant", ["e", "boomerang"])
+	checks["pouch: picking the Boomerang"] = L.selected.e == "boomerang" and L.base_ability("e").name == "Boomerang"
+	L.command("select_variant", ["e", "@prev"])
+	checks["pouch: a tap goes back to the previous gadget"] = L.selected.e == "bomb"
+
+	# Remote Bomb.
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(420, 0))
+	await _frames(2)
+	_lk_use(L, "bomb", home + Vector2(340, 0))
+	await _wait(0.75)
+	var bombs := LinkKit.bombs_of(L)
+	checks["bomb: lobbed and resting"] = bombs.size() == 1 and bombs[0].phase == LinkBomb.REST
+	checks["bomb: E becomes Detonate"] = L.active_variant("e") == "detonate" and L.base_ability("e").name == "Detonate"
+	checks["bomb: other gadgets wait for the lockout, Detonate doesn't"] = L.lockout.e >= 0.0 and L.cooldowns.e == 0.0
+	hb = b.hp
+	var bp := b.global_position
+	L.cast("e", L.global_position, 0)
+	await _wait(0.35)
+	checks["bomb: the blast hurts and throws enemies away (%.0f, moved %.0f)" % [hb - b.hp, b.global_position.distance_to(bp)]] = \
+		hb - b.hp > 50.0 and b.global_position.distance_to(bp) > 80.0
+	checks["bomb: its cooldown starts after the blast (%.1f)" % float(L.banks.e.bomb)] = float(L.banks.e.bomb) > 5.0 and LinkKit.bombs_of(L).is_empty()
+	# Slammed into terrain.
+	_lk_ready(L, false)
+	L.teleport(Vector2(400, 384))
+	_lk_enemy(b, Vector2(728, 384))
+	await _frames(2)
+	_lk_use(L, "bomb", Vector2(610, 384))
+	await _wait(0.75)
+	L.cast("e", L.global_position, 0)
+	await _wait(0.35)
+	checks["bomb: an enemy blasted into a wall is stunned"] = b.has_status("stun")
+	# Bomb Jump and Shield Jump.
+	_lk_ready(L)
+	L.teleport(home)
+	_lk_enemy(b, Vector2(2200, 1500))
+	await _frames(2)
+	_lk_use(L, "bomb", home + Vector2(12, 0))
+	await _wait(0.75)
+	hl = L.hp
+	L.cast("e", L.global_position, 0)
+	await _frames(2)
+	checks["bomb jump: Link is launched"] = L.forced != null and LinkKit.has(L, "link_air")
+	checks["bomb jump: it costs 4%% of his health (%.0f)" % (hl - L.hp)] = absf(hl - L.hp - hl * 0.04) < 2.0
+	await _wait(0.8)
+	var jump := L.global_position.distance_to(home)
+	checks["bomb jump: about 450 away (%.0f)" % jump] = absf(jump - 450.0) < 70.0
+	_lk_ready(L)
+	L.teleport(home)
+	await _frames(2)
+	_lk_use(L, "bomb", home + Vector2(40, 0))
+	await _wait(0.75)
+	L.cast("w", home + Vector2(300, 0), 0)
+	await _frames(1)
+	hl = L.hp
+	L.cast("e", L.global_position, 0)
+	await _wait(0.8)
+	checks["shield jump: guarding toward the bomb: free and farther (%.0f, -%.0f hp)" % [L.global_position.distance_to(home), hl - L.hp]] = \
+		hl - L.hp < 0.5 and L.global_position.distance_to(home) > jump + 60.0
+
+	# Jump Strike: a strike in mid-leap crashes down where he lands.
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home - Vector2(450, 0))
+	await _frames(2)
+	_lk_use(L, "bomb", home + Vector2(12, 0))
+	await _wait(0.75)
+	L.cast("e", L.global_position, 0)
+	await _wait(0.1)
+	hb = b.hp
+	checks["jump strike: Q works in mid-leap"] = L.cast("q", b.global_position, 0) and not (st.plunge as Dictionary).is_empty()
+	await _wait(0.7)
+	checks["jump strike: it lands on the enemy below (%.0f)" % (hb - b.hp)] = hb - b.hp > 50.0 and (st.plunge as Dictionary).is_empty()
+
+	# Aerial Focus: drawing the bow in mid-leap holds him in the air and charges faster.
+	_lk_ready(L)
+	L.teleport(home)
+	_lk_enemy(b, Vector2(2200, 1500))
+	await _frames(2)
+	_lk_use(L, "bomb", home + Vector2(12, 0))
+	await _wait(0.75)
+	L.cast("e", L.global_position, 0)
+	await _wait(0.1)
+	L.cast("r", home + Vector2(800, 0), 0)
+	var hover_at := L.global_position
+	await _wait(0.4)
+	checks["aerial focus: he hangs in the air (moved %.0f) and charges 2.5x (%.2f)" % [L.global_position.distance_to(hover_at), L.charge_amount]] = \
+		not (st.hover as Dictionary).is_empty() and L.global_position.distance_to(hover_at) < 5.0 and L.charge_amount > 0.55
+	L.command("charge_release", ["r", home + Vector2(800, 0)])
+	await _wait(0.8)
+	checks["aerial focus: after the shot he comes down"] = (st.hover as Dictionary).is_empty() and L.forced == null
+
+	# Boomerang: out and back, slows, reveals; caught for a refund.
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(450, 0))
+	await _frames(2)
+	hb = b.hp
+	_lk_use(L, "boomerang", b.global_position)
+	await _wait(0.6)
+	checks["boomerang: hits on the way out (%.0f) and slows" % (hb - b.hp)] = hb - b.hp > 30.0 and b.has_status("slow")
+	checks["boomerang: shows the enemy (also in brush)"] = b.flags & (Unit.F_REVEAL0 << L.team) != 0
+	await _wait(1.0)
+	checks["boomerang: caught again (cooldown %.1f)" % float(L.banks.e.boomerang)] = LinkKit._objects(L, "boomerang").is_empty() \
+		and float(L.banks.e.boomerang) < float(L.bank_total.e.boomerang) - 2.0
+
+	# Boomerang carries the bomb to where it turns.
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(800, 0))
+	await _frames(2)
+	_lk_use(L, "bomb", home + Vector2(260, 0))
+	await _wait(0.75)
+	hb = b.hp
+	_lk_use(L, "boomerang", home + Vector2(800, 0))
+	await _wait(0.45)
+	var carried: bool = not LinkKit.bombs_of(L).is_empty() and LinkKit.bombs_of(L)[0].phase == LinkBomb.CARRIED
+	await _wait(0.9)
+	checks["boomerang + bomb: picked up (%s) and delivered (%.0f)" % [str(carried), hb - b.hp]] = carried and LinkKit.bombs_of(L).is_empty() and hb - b.hp > 60.0
+
+	# Hookshot: to an enemy (he doesn't move), to terrain.
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(600, 0))
+	await _frames(2)
+	hb = b.hp
+	bp = b.global_position
+	_lk_use(L, "hookshot", b.global_position)
+	await _wait(0.85)
+	checks["hookshot: pulls Link to the enemy (%.0f left), who stays put (%.0f)" % [L.global_position.distance_to(b.global_position), b.global_position.distance_to(bp)]] = \
+		L.global_position.distance_to(b.global_position) < 200.0 and b.global_position.distance_to(bp) < 10.0 and hb - b.hp > 20.0
+	_lk_ready(L, false)
+	L.teleport(Vector2(1440, 1000))
+	await _frames(2)
+	_lk_use(L, "hookshot", Vector2(1440, 1400))
+	await _wait(0.7)
+	checks["hookshot: grapples terrain (y %.0f)" % L.global_position.y] = L.global_position.y > 1250.0 and L.global_position.y < 1368.0
+	_lk_ready(L, false)
+	L.teleport(home)
+	await _frames(2)
+	_lk_use(L, "hookshot", home + Vector2(0, -800))
+	await _wait(0.7)
+	checks["hookshot: a miss refunds 40%% (%.1f of %.1f)" % [float(L.banks.e.hookshot), float(L.bank_total.e.hookshot)]] = \
+		float(L.banks.e.hookshot) < float(L.bank_total.e.hookshot) * 0.6
+
+	# Stasis: pinned, stores hits, launched along them; the Hookshot pulls a frozen enemy in.
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(400, 0))
+	await _frames(2)
+	_lk_use(L, "stasis", b.global_position)
+	await _wait(0.25)
+	checks["stasis: the enemy is pinned but can still attack"] = b.has_status("pin") and not b.can_move() and b.can_attack()
+	for i in 3:
+		b.take_damage(200.0, L, "physical", {"attack": true, "raw": true})
+	await _wait(0.15)
+	checks["stasis: hits are stored (%.0f)" % float(LinkKit.stasis.get(b.net_id, {}).get("total", 0.0))] = \
+		float(LinkKit.stasis.get(b.net_id, {}).get("total", 0.0)) >= 590.0
+	bp = b.global_position
+	hb = b.hp
+	await _wait(1.9)
+	checks["stasis: on release it is launched along the hits (%.0f to the right) and hurt (%.0f)" % [b.global_position.x - bp.x, hb - b.hp]] = \
+		b.global_position.x - bp.x > 300.0 and hb - b.hp > 50.0
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(500, 0))
+	await _frames(2)
+	_lk_use(L, "stasis", b.global_position)
+	await _wait(0.25)
+	var lp := L.global_position
+	_lk_use(L, "hookshot", b.global_position)
+	await _wait(0.8)
+	checks["hookshot + stasis: the frozen enemy is pulled to Link (%.0f away), Link stays (%.0f)" % [b.global_position.distance_to(L.global_position), L.global_position.distance_to(lp)]] = \
+		b.global_position.distance_to(L.global_position) < 200.0 and L.global_position.distance_to(lp) < 20.0
+
+	# Cryonis: a pillar that blocks like terrain, throws enemies aside, breaks after 3 basic attacks.
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(450, 0))
+	await _frames(2)
+	hb = b.hp
+	var ice_at := b.global_position
+	_lk_use(L, "cryonis", ice_at)
+	await _wait(0.3)
+	var pls := LinkKit.pillars_of(L)
+	checks["cryonis: a pillar rises"] = pls.size() == 1 and world.map.in_temp_wall(ice_at) \
+		and world.map.astar.is_point_solid(world.map.cell_of(ice_at))
+	await _wait(0.7)
+	checks["cryonis: the enemy on the spot is thrown aside and hurt (%.0f)" % (hb - b.hp)] = hb - b.hp > 20.0 and not pls[0].contains(b.global_position)
+	pls[0].take_damage(500.0, b, "magic", {})
+	checks["cryonis: abilities don't hurt it"] = not pls[0].dead
+	for i in 3:
+		pls[0].take_damage(10.0, b, "physical", {"attack": true})
+	checks["cryonis: 3 basic attacks break it, and the way is free again"] = pls[0].dead and not world.map.in_temp_wall(ice_at)
+	await _wait(0.3)
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, Vector2(2200, 1500))
+	await _frames(2)
+	for at in [home + Vector2(300, -200), home + Vector2(300, 200), home + Vector2(500, 0)]:
+		L.cheat("cd")
+		_lk_use(L, "cryonis", at)
+		await _wait(0.3)
+	pls = LinkKit.pillars_of(L)
+	checks["cryonis: at most two (%d), the oldest goes" % pls.size()] = pls.size() == 2 and not pls[0].contains(home + Vector2(300, -200))
+	L.cheat("cd")
+	_lk_use(L, "cryonis", home + Vector2(500, 0))
+	await _wait(0.3)
+	checks["cryonis: cast on his own pillar it shatters into shards (%d)" % _lk_count("shard", L.net_id)] = _lk_count("shard", L.net_id) == 8 \
+		and float(L.banks.e.cryonis) < float(L.bank_total.e.cryonis) * 0.6
+	# Cryonis under himself: Vantage; Q leaps down from there.
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(350, 0))
+	await _frames(2)
+	_lk_use(L, "cryonis", home)
+	await _wait(0.3)
+	checks["vantage: a pillar under Link lifts him on top"] = int(st.perch) != 0 and LinkKit.has(L, "link_perch")
+	hb = b.hp
+	L.cast("q", b.global_position, 0)
+	await _wait(0.8)
+	checks["vantage: Q leaps down onto the enemy (%.0f moved, %.0f)" % [L.global_position.distance_to(home), hb - b.hp]] = int(st.perch) == 0 \
+		and L.global_position.distance_to(home) > 200.0 and hb - b.hp > 50.0
+	# Hookshot onto his pillar: Vantage. Boomerang ricochets off it.
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, Vector2(2200, 1500))
+	await _frames(2)
+	_lk_use(L, "cryonis", home + Vector2(450, 0))
+	await _wait(0.3)
+	_lk_use(L, "hookshot", home + Vector2(450, 0))
+	await _wait(0.7)
+	checks["hookshot + cryonis: zips up onto the pillar"] = int(st.perch) != 0 and L.global_position.distance_to(home + Vector2(450, 0)) < 5.0
+	_lk_ready(L, false)
+	L.teleport(home)
+	await _frames(2)
+	_lk_use(L, "cryonis", home + Vector2(350, 0))
+	await _wait(0.3)
+	_lk_use(L, "boomerang", home + Vector2(800, 0))
+	await _wait(0.45)
+	var rang = LinkKit._objects(L, "boomerang")
+	checks["boomerang + cryonis: it bounces off the ice"] = not rang.is_empty() and rang[0].vel.x < 0.0 and rang[0].global_position.x < home.x + 330.0
+	# Bomb + Cryonis: the blast shatters the pillar into a cone of shards.
+	_lk_ready(L, false)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(800, 0))
+	await _frames(2)
+	_lk_use(L, "cryonis", home + Vector2(450, 0))
+	await _wait(0.3)
+	_lk_use(L, "bomb", home + Vector2(330, 0))
+	await _wait(0.75)
+	hb = b.hp
+	L.cast("e", L.global_position, 0)
+	await _frames(2)
+	checks["bomb + cryonis: the pillar shatters into 5 shards (%d)" % _lk_count("shard", L.net_id)] = LinkKit.pillars_of(L).is_empty() \
+		and _lk_count("shard", L.net_id) == 5
+	await _wait(0.4)
+	checks["bomb + cryonis: the shards fly on and hit (%.0f)" % (hb - b.hp)] = hb - b.hp > 20.0 and b.has_status("slow")
+	# Hookshot + bomb: zip to it, it goes off under him and vaults him onward without hurting him.
+	_lk_ready(L)
+	L.teleport(home)
+	await _frames(2)
+	_lk_use(L, "bomb", home + Vector2(400, 0))
+	await _wait(0.75)
+	hl = L.hp
+	_lk_use(L, "hookshot", home + Vector2(400, 0))
+	await _wait(0.62)
+	checks["hookshot + bomb: the bomb goes off and he vaults on (%.0f)" % L.global_position.x] = LinkKit.bombs_of(L).is_empty() and L.forced != null \
+		and LinkKit.has(L, "link_air")
+	await _wait(0.6)
+	checks["hookshot + bomb: far past the bomb, no health lost (x %.0f, -%.0f)" % [L.global_position.x, hl - L.hp]] = \
+		L.global_position.x > home.x + 750.0 and hl - L.hp < 0.5
+	# Sword + bomb: a strike bats it; a beam sets it off from afar.
+	_lk_ready(L, false)
+	L.teleport(home)
+	await _frames(2)
+	_lk_use(L, "bomb", home + Vector2(150, 0))
+	await _wait(0.75)
+	L.cast("q", home + Vector2(400, 0), 0)
+	await _wait(0.2)
+	bombs = LinkKit.bombs_of(L)
+	checks["sword + bomb: a strike bats the bomb away"] = bombs.is_empty() or bombs[0].phase == LinkBomb.FLYING
+	_lk_ready(L)
+	L.teleport(home)
+	await _frames(2)
+	_lk_use(L, "bomb", home + Vector2(480, 0))
+	await _wait(0.75)
+	L.cast("q", home + Vector2(480, 0), 0)
+	await _wait(0.45)
+	checks["beam + bomb: a sword beam sets it off"] = LinkKit.bombs_of(L).is_empty()
+	# Stasis + bomb: frozen, it takes in the strike's push and flies off when Stasis ends.
+	_lk_ready(L, false)
+	L.teleport(home)
+	await _frames(2)
+	_lk_use(L, "bomb", home + Vector2(250, 0))
+	await _wait(0.75)
+	_lk_use(L, "stasis", home + Vector2(250, 0))
+	await _wait(0.25)
+	bombs = LinkKit.bombs_of(L)
+	checks["stasis + bomb: the bomb is frozen"] = bombs.size() == 1 and bombs[0].phase == LinkBomb.FROZEN
+	L.cast("q", home + Vector2(250, 0), 0)
+	await _wait(0.3)
+	checks["stasis + bomb: a strike stores momentum (%.0f)" % (bombs[0].momentum.length() if not bombs.is_empty() else -1.0)] = \
+		not bombs.is_empty() and bombs[0].momentum.x > 100.0
+	await _wait(3.0)
+	checks["stasis + bomb: it flies off when Stasis ends"] = LinkKit.bombs_of(L).is_empty() or LinkKit.bombs_of(L)[0].phase == LinkBomb.FLYING
+
+	# Fairy Bottle: usable while stunned; cleanses and heals.
+	_lk_ready(L)
+	L.hp = L.stats.max_hp * 0.4
+	Effects.run([{"type": "stun", "duration": 2.0}], {"caster": b, "team": 1, "target": L, "src_slot": "q"})
+	hl = L.hp
+	checks["fairy: usable while stunned"] = L.has_status("stun") and _lk_use(L, "fairy", L.global_position)
+	checks["fairy: cleanses and heals (+%.0f)" % (L.hp - hl)] = not L.has_status("stun") and L.hp - hl > 150.0 and L.has_status("hot")
+
+	# Light Arrow: charge, release, pierce, slow, reveal; cancel and interrupt.
+	_lk_ready(L)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(1200, 0))
+	_lk_enemy(m, home + Vector2(600, 0))
+	await _frames(2)
+	var ms0: float = L.stats.move_speed
+	L.cast("r", b.global_position, 0)
+	await _frames(2)
+	checks["light arrow: drawing slows Link (%.0f -> %.0f)" % [ms0, L.stats.move_speed]] = L.charging != null and L.stats.move_speed < ms0 * 0.75
+	await _wait(0.15)
+	L.command("charge_release", ["r", b.global_position])
+	await _frames(2)
+	checks["light arrow: an early release waits for the minimum draw"] = L.charging != null
+	hb = b.hp
+	hm = m.hp
+	await _wait(0.85)
+	checks["light arrow: pierces (M -%.0f) and strikes far (B -%.0f)" % [hm - m.hp, hb - b.hp]] = hm - m.hp > 100.0 and hb - b.hp > 100.0
+	checks["light arrow: slows and reveals"] = b.has_status("slow") and b.flags & (Unit.F_REVEAL0 << L.team) != 0
+	checks["light arrow: full cooldown (%.0f)" % L.cooldowns.r] = L.cooldowns.r > 50.0
+	_lk_ready(L)
+	L.cast("r", b.global_position, 0)
+	await _wait(0.2)
+	L.command("stop", [])
+	var r_full := L.ability_cooldown(L.def.abilities.r)
+	checks["light arrow: Stop cancels and refunds 75%% (%.1f of %.1f)" % [L.cooldowns.r, r_full]] = L.charging == null \
+		and absf(L.cooldowns.r - r_full * 0.25) < 1.0
+	_lk_ready(L)
+	L.cast("r", b.global_position, 0)
+	await _wait(0.2)
+	Effects.run([{"type": "stun", "duration": 0.5}], {"caster": b, "team": 1, "target": L, "src_slot": "q"})
+	await _frames(2)
+	checks["light arrow: a stun interrupts it (cooldown %.1f)" % L.cooldowns.r] = L.charging == null and absf(L.cooldowns.r - 25.0) < 0.5
+	# Prism: through his ice pillar the arrow splits in three. It also sets off his bomb.
+	_lk_ready(L)
+	L.teleport(home)
+	await _frames(2)
+	_lk_use(L, "cryonis", home + Vector2(400, 0))
+	await _wait(0.3)
+	L.cheat("cd")
+	_lk_use(L, "bomb", home + Vector2(200, 160))
+	await _wait(0.75)
+	L.cast("r", home + Vector2(1500, 0), 0)
+	await _wait(0.45)
+	L.command("charge_release", ["r", home + Vector2(1500, 0)])
+	await _wait(0.25)
+	checks["prism: the arrow splits in three at the ice (%d)" % _lk_count("arrow", L.net_id)] = _lk_count("arrow", L.net_id) == 3
+	L.cheat("cd")
+	L.cast("r", home + Vector2(200, 160), 0)
+	await _wait(0.45)
+	L.command("charge_release", ["r", home + Vector2(200, 160)])
+	await _wait(0.3)
+	checks["light arrow + bomb: the arrow sets it off"] = LinkKit.bombs_of(L).is_empty()
+
+	# River ice (a test river): a bigger floe Link can step onto.
+	_lk_ready(L, false)
+	L.teleport(home)
+	world.map.rivers.append(PackedVector2Array([home + Vector2(200, -300), home + Vector2(700, -300), home + Vector2(700, 300), home + Vector2(200, 300)]))
+	await _frames(2)
+	_lk_use(L, "cryonis", home + Vector2(400, 0))
+	await _wait(0.3)
+	pls = LinkKit.pillars_of(L)
+	checks["river: Cryonis makes a bigger floe"] = pls.size() == 1 and pls[0].river and pls[0].half > 70.0
+	L.move_goal = home + Vector2(400, 0)
+	await _wait(1.0)
+	checks["river: Link steps onto it"] = int(st.perch) != 0
+	world.map.rivers.pop_back()
+	# Death stops everything in progress (no corpse floating on the ice).
+	L.take_damage(1.0e7, b, "true", {})
+	await _frames(3)
+	checks["death: no longer perched or shielded"] = L.dead and int(st.perch) == 0 and not LinkKit.shielding(L) and not LinkKit.has(L, "link_perch")
+
+	var passed := true
+	for label in checks:
+		if checks[label]:
+			print("[link] OK: ", label)
+		else:
+			push_error("[link] " + label)
+			passed = false
+	await _frames(2)
+	print("[link] ", "passed" if passed else "failed")
 	get_tree().quit(0 if passed else 1)

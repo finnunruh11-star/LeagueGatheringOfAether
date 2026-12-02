@@ -26,11 +26,17 @@ static func play(w: World, kind: String, d: Dictionary) -> bool:
 		"arc":
 			var u = _unit(w, d)
 			if u is Unit:
-				u.start_arc(float(d.get("d", 0.4)), float(d.get("h", 80.0)))
+				# "from_current": the arc starts at the body's present height (falling from a hover).
+				u.start_arc(float(d.get("d", 0.4)), float(d.get("h", 80.0)), u.lift if d.get("from_current", false) else -1.0)
 		"lift":
 			var u = _unit(w, d)
 			if u is Unit:
-				u.base_lift = float(d.get("h", 0.0))
+				if d.get("hold", false):
+					# Stay at the present height (hovering mid-jump) until the next "lift" / "arc".
+					u._arc_dur = 0.0
+					u.base_lift = u.lift
+				else:
+					u.base_lift = float(d.get("h", 0.0))
 		"screen_flash":
 			if w.local_champion != null and int(d.get("v", -1)) == w.local_champion.net_id:
 				w.hud.screen_flash(d.get("color", Color.WHITE), float(d.get("d", 0.15)))

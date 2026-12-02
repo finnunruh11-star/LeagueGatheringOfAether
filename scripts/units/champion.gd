@@ -256,6 +256,9 @@ func command(cmd: String, args: Array) -> void:
 		"charge_release":
 			if args.size() > 1 and args[0] is String and args[1] is Vector2 and charging != null and str(charging.slot) == args[0]:
 				release_charge(args[1])
+			elif args.size() > 1 and args[0] is String and args[1] is Vector2 and _buffered != null and str(_buffered.slot) == args[0]:
+				# Released while the press still waits in the buffer: the charge is let go as soon as it starts.
+				_buffered.release = args[1]
 			return
 		"aim":
 			# The player's cursor while charging or while a kit tracks it (track_aim).
@@ -2364,6 +2367,8 @@ func _think(delta: float) -> void:
 			_retrying = true
 			if not cast(str(bc.slot), bc.aim, int(bc.tid)) and _buffered == null:
 				_buffered = bc
+			elif bc.has("release") and charging != null and str(charging.slot) == str(bc.slot):
+				release_charge(bc.release)
 			_retrying = false
 	if recall_timer > 0.0:
 		recall_timer -= delta

@@ -66,6 +66,9 @@ var area_damage_taken := 1.0   # multiplier on damage from area effects ("aoe" h
 ##   "ally_kill"(unit, victim)  this unit's damage killed a teammate (an execution)
 ##   "tick"(champion, delta), "item_stats"(champion, st, mult, item_totals), "draw"(champion, node)
 var hooks: Dictionary = {}
+## Host: callbacks told about every hit this unit takes, whoever deals it: key -> Callable(unit, src, dealt,
+## dtype, hit). Another unit's kit adds and removes them (Link's Stasis stores the damage as momentum).
+var damage_watchers: Dictionary = {}
 
 var base_stats := Content.DEFAULT_STATS.duplicate()
 var stats := Content.DEFAULT_STATS.duplicate()
@@ -115,6 +118,7 @@ var base_lift := 0.0        # resting height (e.g. on top of an ice pillar); arc
 var _arc_t := 0.0
 var _arc_dur := 0.0
 var _arc_h := 0.0
+var _arc_from := -1.0
 var _stop := 0.0            # cosmetic hit-stop: the sprite's clock is frozen while this runs
 var _walk_was := false
 var _walk_since := 0.0
@@ -500,11 +504,13 @@ func hit_stop(seconds: float) -> void:
 	_stop = maxf(_stop, seconds)
 
 
-## Cosmetic jump arc: the body rises to `height` above the ground and lands after `seconds`.
-func start_arc(seconds: float, height: float) -> void:
+## Cosmetic jump arc: the body rises to `height` above the ground and lands after `seconds`. `from` >= 0
+## starts it that high instead (a fall from a hover or a perch), easing down to the resting height.
+func start_arc(seconds: float, height: float, from := -1.0) -> void:
 	_arc_t = 0.0
 	_arc_dur = maxf(seconds, 0.05)
 	_arc_h = height
+	_arc_from = from
 
 
 ## Replays an action animation from an effect: "attack", "cast", "cast_q" ... "cast_r" or "cast_r_recast".
@@ -781,6 +787,13 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 				credit.enter_combat()
 				enter_combat()
 	world.on_damage(self, dealt, src, dtype, hit)
+	if not damage_watchers.is_empty():
+		for k in damage_watchers.keys():
+			var f = damage_watchers.get(k)
+			if f is Callable and f.is_valid():
+				f.call(self, src, dealt, dtype, hit)
+			else:
+				damage_watchers.erase(k)
 	var raw_dealt := before_mit
 	if src is Champion and src.rune_state != null:
 		src.rune_state.dealt(self, dealt, hit)
@@ -1198,14 +1211,15 @@ func _compute_flags() -> int:
 # -------------------------------------------------------- forced movement ---
 
 ## `force`: moves the unit even while it is pinned (the effect that pinned it moving it, e.g. Link's Hookshot).
-## `src`: who pushes it (a kit's "incoming_status" hook may refuse enemy knockbacks, e.g. Link's parry).
-func knockback(vec: Vector2, dur: float, force := false, src = null) -> void:
+## `src`: who pushes it (a kit's "incoming_status" hook may refuse enemy knockbacks, e.g. Link's parry);
+## `slot`: the ability slot it comes from ("r" for an ultimate), passed on to that hook.
+func knockback(vec: Vector2, dur: float, force := false, src = null, slot := "") -> void:
 	if dead or puppet or is_structure or has_status("unstoppable") or crowd_control_immune():
 		return
 	if has_status("pin") and not force:
 		return
 	if src is Unit and src.team != team and hooks.has("incoming_status") \
-			and not bool(hooks.incoming_status.call(self, {"type": "knockback", "vec": vec, "time": dur}, src)):
+			and not bool(hooks.incoming_status.call(self, {"type": "knockback", "vec": vec, "time": dur, "src_slot": slot}, src)):
 		return
 	forced = {"vel": vec / dur, "time": dur, "dash": false}
 	path = PackedVector2Array()
@@ -1401,7 +1415,8 @@ func _process(delta: float) -> void:
 	if _arc_dur > 0.0:
 		_arc_t += delta
 		var k := clampf(_arc_t / _arc_dur, 0.0, 1.0)
-		lift = base_lift + 4.0 * _arc_h * k * (1.0 - k)
+		var floor_h := base_lift if _arc_from < 0.0 else lerpf(_arc_from, base_lift, k * k)
+		lift = floor_h + 4.0 * _arc_h * k * (1.0 - k)
 		if k >= 1.0:
 			_arc_dur = 0.0
 	elif lift != base_lift:
@@ -1598,11 +1613,12 @@ func _update_sprite(delta: float) -> void:
 		_oneshot = "spawn" if not dead and _clips("spawn") != null else ""
 		_shown_set = anim_set       # sets change silently across death and respawn
 	if anim_set != _shown_set:
-		# switching animation sets plays "exit@<old set>" (or else "enter@<new set>") once, e.g. holstering a pistol
+		# Leaving an animation set plays "exit@<old set>" once (e.g. holstering a pistol); entering one (also
+		# straight from another set) plays "enter@<new set>".
 		var was := _shown_set
 		_shown_set = anim_set
 		if not dead and _oneshot != "spawn":
-			if was != "" and _clips("exit@" + was) != null:
+			if anim_set == "" and was != "" and _clips("exit@" + was) != null:
 				_oneshot = "exit@" + was
 			elif anim_set != "" and _clips("enter@" + anim_set) != null:
 				_oneshot = "enter@" + anim_set
