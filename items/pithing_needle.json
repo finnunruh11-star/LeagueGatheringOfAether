@@ -1,0 +1,62 @@
+{
+  "name": "Pithing Needle",
+  "cost": 250,
+  "rarity": "basic",
+  "limit": 1,
+  "tags": [
+    "Active"
+  ],
+  "short": "PN",
+  "stats": {},
+  "description": "",
+  "passives": [
+    {
+      "name": "Silver Bullet",
+      "description": "Your chosen enemy's damage against you can't scale with your stats except health: wherever it would read your armor, magic resist, lethality, tenacity, move speed, mana or the like, it reads whichever value deals you the least damage. Damage based on your health (or a % of it) works normally."
+    }
+  ],
+  "active": {
+    "name": "Pin",
+    "description": "Choose an enemy champion anywhere on the map, even while dead (replaces your previous choice). Can't be used within 15s of fighting champions.",
+    "cooldown": 60,
+    "targeting": "unit",
+    "range": 30000,
+    "while_dead": true,
+    "requires": "t_champion and since_combat >= 15",
+    "effects": [
+      {
+        "type": "area",
+        "at": "self",
+        "radius": 30000,
+        "show": false,
+        "filter": "champions",
+        "effects": [
+          {
+            "type": "remove",
+            "id": "pithing_needle_mark"
+          }
+        ]
+      },
+      {
+        "type": "mark",
+        "id": "pithing_needle_mark",
+        "duration": 99999,
+        "persist": true
+      },
+      {
+        "type": "vfx",
+        "kind": "line",
+        "from": "self",
+        "to": "target",
+        "color": "#c8c8d8"
+      },
+      {
+        "type": "vfx",
+        "kind": "ring",
+        "at": "target",
+        "radius": 60,
+        "color": "#c8c8d8"
+      }
+    ]
+  }
+}

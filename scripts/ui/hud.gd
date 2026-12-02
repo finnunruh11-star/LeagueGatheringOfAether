@@ -280,7 +280,7 @@ func _ready() -> void:
 	trinket_box.position = Vector2(TRINKET_X, 37)
 	trinket_box.size = Vector2(44, 44)
 	trinket_box.gui_input.connect(func(ev): _slot_click(ev, "t"))
-	trinket_box.tooltip_text = "%s (%s)\n%s" % [Champion.TRINKET.name, Controls.label("trinket"), Champion.TRINKET.description]
+	trinket_box.tooltip_text = _trinket_tip()
 	bar.add_child(trinket_box)
 	for i in 2:
 		var s := DrawControl.new()
@@ -581,7 +581,7 @@ func refresh_controls() -> void:
 	help_label.text = Controls.help_text(Game.prefs.move_mode)
 	for key in plus_buttons:
 		plus_buttons[key].tooltip_text = "Level up (Ctrl+%s)" % Controls.label("ability_" + key)
-	trinket_box.tooltip_text = "%s (%s)\n%s" % [Champion.TRINKET.name, Controls.label("trinket"), Champion.TRINKET.description]
+	trinket_box.tooltip_text = _trinket_tip()
 	_tooltip_key = ""
 
 
@@ -1260,7 +1260,14 @@ func _draw_kit_rows(c: Control, ch: Champion, y: float) -> float:
 	return y
 
 
-## The Stealth Ward trinket: charges (bottom right), recharge sweep and its key.
+func _trinket_tip() -> String:
+	var ch := world.local_champion if world != null else null
+	var tdef: Dictionary = ch.trinket_def() if ch != null else Champion.TRINKET
+	return "%s (%s)\n%s\nSwap trinkets in the shop." % [tdef.name, Controls.label("trinket"), tdef.description]
+
+
+## The trinket: its icon (Stealth Ward / Oracle Lens / Farsight), charges (bottom right),
+## recharge sweep and its key.
 func _draw_trinket(c: Control) -> void:
 	var r := Rect2(Vector2.ZERO, c.size)
 	c.draw_rect(r, Color(0.08, 0.09, 0.12))
@@ -1271,10 +1278,26 @@ func _draw_trinket(c: Control) -> void:
 		c.draw_rect(r, Color(0.25, 0.27, 0.32), false, 1.0)
 		return
 	var mid := c.size * 0.5
-	var col := Champion.WARD_COLOR
-	c.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -16), mid + Vector2(12, 0), mid + Vector2(0, 16), mid + Vector2(-12, 0)]), col.darkened(0.3))
-	c.draw_circle(mid, 7.0, Color(0.95, 0.95, 0.88))
-	c.draw_circle(mid, 3.5, Color(0.08, 0.08, 0.1))
+	var col := {"oracle": Champion.ORACLE_COLOR, "farsight": Champion.FARSIGHT_COLOR}.get(ch.trinket_kind, Champion.WARD_COLOR) as Color
+	if trinket_box.tooltip_text.begins_with(ch.trinket_def().name) == false:
+		trinket_box.tooltip_text = _trinket_tip()
+	match ch.trinket_kind:
+		"oracle":
+			c.draw_circle(mid, 15.0, col.darkened(0.45))
+			c.draw_arc(mid, 13.0, 0.0, TAU, 24, col, 2.0, true)
+			c.draw_line(mid, mid + Vector2.from_angle(Time.get_ticks_msec() / 400.0) * 13.0, Color(1, 0.85, 0.8), 2.0, true)
+			c.draw_circle(mid, 3.0, Color(1, 0.9, 0.85))
+		"farsight":
+			c.draw_colored_polygon(PackedVector2Array([mid + Vector2(-15, 0), mid + Vector2(0, -9), mid + Vector2(15, 0), mid + Vector2(0, 9)]), col.darkened(0.35))
+			c.draw_circle(mid, 6.0, Color(0.85, 0.95, 1.0))
+			c.draw_circle(mid, 3.0, Color(0.05, 0.15, 0.35))
+		_:
+			c.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -16), mid + Vector2(12, 0), mid + Vector2(0, 16), mid + Vector2(-12, 0)]), col.darkened(0.3))
+			c.draw_circle(mid, 7.0, Color(0.95, 0.95, 0.88))
+			c.draw_circle(mid, 3.5, Color(0.08, 0.08, 0.1))
+	if ch.trinket_kind == "farsight" and ch.level < Champion.FARSIGHT_LEVEL:
+		c.draw_rect(r, Color(0, 0, 0, 0.6))
+		c.draw_string(font, Vector2(0, 29), "9", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 15, Color(0.7, 0.75, 0.8))
 	var n := ch.trinket_charges
 	var frac := clampf(ch.trinket_cd / maxf(ch.trinket_cd_total, 0.01), 0.0, 1.0)
 	if n <= 0:
@@ -1282,7 +1305,7 @@ func _draw_trinket(c: Control) -> void:
 		var txt := str(ceili(ch.trinket_cd))
 		c.draw_string_outline(font, Vector2(0, 29), txt, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 16, 4, Color.BLACK)
 		c.draw_string(font, Vector2(0, 29), txt, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 16)
-	elif n < Champion.TRINKET_CHARGES:
+	elif n < ch.trinket_max():
 		c.draw_rect(Rect2(2, c.size.y - 5, (c.size.x - 4) * (1.0 - frac), 3), col)
 	c.draw_string_outline(font, Vector2(0, c.size.y - 3), str(n), HORIZONTAL_ALIGNMENT_RIGHT, c.size.x - 3, 13, 3, Color.BLACK)
 	c.draw_string(font, Vector2(0, c.size.y - 3), str(n), HORIZONTAL_ALIGNMENT_RIGHT, c.size.x - 3, 13)

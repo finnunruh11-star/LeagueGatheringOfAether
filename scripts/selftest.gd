@@ -1508,6 +1508,67 @@ func _test_feedback() -> void:
 		c.use_trinket(center + Vector2(300, 100.0 * i))
 	checks["a fourth ward replaces the oldest"] = world.units.filter(func(u): return u is Summon and u.is_ward and not u.dead and u.owner_unit == c).size() == 3
 
+	# Oracle Lens and Farsight Alteration (swapped in the shop).
+	var hidden: Summon = foe.place_ward(c.global_position + Vector2(200, 0))
+	await _frames(70)
+	hidden.flags = hidden._compute_flags()
+	var hidden_before := world.can_see(hidden, c.team)
+	c.trinket_kind = "ward"
+	checks["swapping to Oracle Lens works in the shop"] = c.swap_trinket("oracle") == "" and c.trinket_kind == "oracle" and c.trinket_max() == 1
+	c.trinket_charges = 1
+	checks["Oracle Lens starts a sweep"] = c.use_trinket(c.global_position) and c.trinket_charges == 0 and c.oracle_until > world.time
+	await _frames(20)
+	hidden.flags = hidden._compute_flags()
+	checks["Oracle Lens reveals and blinds hidden enemy wards"] = not hidden_before and world.can_see(hidden, c.team) and hidden.stats.vision == 0.0
+	c.level = 5
+	checks["Farsight Alteration needs level 9"] = c.swap_trinket("farsight") != "" and c.trinket_kind == "oracle"
+	c.level = 9
+	c.swap_trinket("farsight")
+	c.trinket_charges = 1
+	var far_at := c.global_position + Vector2(2500, 0)
+	checks["Farsight places a visible one-hit ward far away"] = c.use_trinket(far_at) and world.units.any(func(u): return u is Summon and not u.dead \
+		and u.display_name == "Farsight Ward" and u.owner_unit == c and is_equal_approx(u.stats.max_hp, 1.0) and not u.has_status("stealth"))
+	c.trinket_kind = "ward"
+
+	# Dynamic item suggestions.
+	var sugg := ItemAdvisor.suggest(c, 3)
+	checks["ItemAdvisor suggests items the champion doesn't own"] = sugg.size() == 3 and sugg.all(func(sg): return not c.has_item(sg.id) and Game.items.has(sg.id))
+	checks["every bundled character has a preset build"] = Game.characters.keys().all(func(id): return not BotKit.preset_build(Game.characters[id]).is_empty())
+
+	# Pithing Needle: the chosen enemy's damage can't scale with your non-health stats.
+	c.add_gold(300)
+	var had_free := c._free_slot() >= 0
+	c.buy("pithing_needle")
+	var nctx := {"caster": foe, "target": c, "rank": 1}
+	var before_more := Effects.dmg_num("100 + t_armor", nctx)
+	foe.add_status({"type": "mark", "id": Effects.NEEDLE_MARK, "time": 99999.0}, c, "needle_test")
+	checks["Pithing Needle: armor-scaling damage reads 0 armor"] = had_free and c.has_item("pithing_needle") and before_more > 100.0 \
+		and is_equal_approx(Effects.dmg_num("100 + t_armor", nctx), 100.0)
+	checks["... damage that falls with your stats reads them as 9999"] = Effects.num("500 - 2 * t_stat('lethality')", nctx) <= 0.0 \
+		and is_equal_approx(Effects.num("300 / (1 + t_mr / 100)", nctx), 300.0 / 100.99)
+	checks["... mixed scalings get the best combination"] = Effects.num("200 + t_armor - t_mr", nctx) <= 200.0 - 9998.0
+	checks["... any number or condition, not only damage"] = Effects.num("t_armor > 50", nctx) == 0.0 \
+		and is_equal_approx(Effects.num("1 + t_stat('tenacity') * 3", nctx), 1.0) and is_equal_approx(Effects.num("10 * t_level + 5", nctx), 5.0)
+	checks["... a target function that doesn't exist yet pins every stat"] = Effects._needle_pins("5 * t_some_future_thing() + 2").has("*") \
+		and not Effects._needle_pins("t_has('x') * 0.1 * t_max_hp").size() > 0
+	checks["... a mark's holder is protected too (h_stat)"] = is_equal_approx(Effects.num("40 + h_stat('armor')", {"caster": foe, "holder": c, "target": foe}), 40.0)
+	var dt := Effects.damage_type("'physical' if t_mr > t_armor else 'magic'", nctx)
+	checks["... a damage type picked from your stats is the one you resist best"] = dt == ("physical" if c._mitigation(c.stats.armor, foe, true) <= c._mitigation(c.stats.magic_resist, foe, false) else "magic")
+	var mi := {"amount": 100.0}
+	Effects.run([{"type": "modify_damage", "mult": "1 - t_armor / 10000"}], {"caster": foe, "target": c, "dmg_info": mi, "_victim": foe})
+	var mo := {"amount": 100.0}
+	Effects.run([{"type": "modify_damage", "mult": "1 + t_armor / 100"}], {"caster": foe, "target": c, "dmg_info": mo, "_victim": c})
+	checks["... their damage reduction against you reads your stats at their worst"] = is_equal_approx(mi.amount, 100.0) and is_equal_approx(mo.amount, 100.0)
+	checks["... health-based damage still works"] = is_equal_approx(Effects.dmg_num("0.1 * t_max_hp", nctx), 0.1 * c.stats.max_hp)
+	var hp0 := c.hp
+	Effects.run([{"type": "damage", "damage_type": "true", "amount": "50 + 10 * t_armor"}], {"caster": foe, "target": c, "rank": 1})
+	checks["... and applies to real hits"] = is_equal_approx(hp0 - c.hp, 50.0)
+	checks["... other champions are unaffected"] = Effects.dmg_num("100 + t_armor", {"caster": c, "target": foe, "rank": 1}) > 100.0
+	c.remove_status_id(Effects.NEEDLE_MARK)
+	foe.remove_status_id(Effects.NEEDLE_MARK)
+	checks["Anathema's Chains builds from Pithing Needle at the same combine cost"] = Game.items.anathemas_chains.from.has("pithing_needle") \
+		and Game.items.anathemas_chains.cost == 2750
+
 	# Runes: AD champions with mana get AD rune pages; keystones are announced and shown on the HUD.
 	checks["Gizmo counts as a marksman (not a mage)"] = Champion.role_of(c.def) == "marksman" and Champion.role_of(Game.characters.ember) == "mage"
 	c.rune_state = RuneState.new(c, Game.default_runes("gizmo"))

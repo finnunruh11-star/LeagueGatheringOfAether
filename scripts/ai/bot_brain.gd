@@ -25,7 +25,7 @@ const PRESETS := {
 	"normal": {
 		"think": 0.28, "jitter": 0.12, "micro": false, "dodge": 0.45, "react": 0.3, "read": false, "lead": 0.8, "aim_error": 25.0,
 		"hit_min": 0.3, "cast_chance": 1.0, "last_hit": "basic", "kite": true, "retreat_hp": 0.3, "track_cds": false,
-		"summoners": "hint", "items": "basic", "build": "curated", "skills": "curated", "macro": false, "harass": 1.1,
+		"summoners": "hint", "items": "basic", "build": "curated", "skills": "curated", "macro": true, "harass": 1.1,
 		"fight": "estimate", "margin": 1.2, "trade": 0.15, "recall_gold": 1300.0, "spacing": true, "farm_spells": true,
 	},
 	"scripting": {
@@ -82,6 +82,11 @@ var _steroids := {}           # Vector3i(caster, profile, rank) -> [time, multip
 var _parts_memo := {}         # _parts of other champions, reused for 0.3s
 var _gc_t := 0.0
 var _ward_t := 0.0            # world time before which we don't place another ward
+## How this champion plays (ItemAdvisor.class_of): "assassin" picks off low-health squishies and
+## waits for them to be alone, "tank" leads fights, "support" sticks to its lane partner and leaves
+## the farm, "marksman"/"mage" hit whatever is closest and safe, "bruiser" the default.
+var style := "bruiser"
+var _aggro := 1.0             # fight margin multiplier: lower with allies around, higher alone
 
 
 static var cost_usec := 0
@@ -99,6 +104,7 @@ func _init(c: Champion, level: String) -> void:
 	difficulty = level_name(level)
 	cfg = PRESETS[difficulty]
 	kit = BotKit.char_kit(c.def)
+	style = ItemAdvisor.class_of(c.def)
 	lane_i = c.bot_lane
 	think_t = randf() * 0.3
 
@@ -192,6 +198,11 @@ func _think() -> void:
 func _ward() -> void:
 	if difficulty == "brick" or me.trinket_charges <= 0 or world.time < _ward_t or mode in ["fight", "trade", "retreat", "recall", "heal"]:
 		return
+	if me.trinket_kind == "oracle":
+		_sweep()
+		return
+	if me.trinket_kind != "ward":
+		return
 	var best := Vector2.INF
 	var best_d := INF
 	for brush: PackedVector2Array in world.map.brushes:
@@ -212,6 +223,31 @@ func _ward() -> void:
 			best_d = d
 	if best.is_finite() and me.use_trinket(best):
 		_ward_t = world.time + 25.0
+
+
+## Oracle Lens: sweep when taking an objective, or next to a brush on the enemy half.
+func _sweep() -> void:
+	var obj := _objective() if world.jungle != null else null
+	var go: bool = obj != null and obj.global_position.distance_to(me.global_position) < 1300.0
+	if not go:
+		for brush: PackedVector2Array in world.map.brushes:
+			if brush.is_empty():
+				continue
+			var center := Vector2.ZERO
+			for p in brush:
+				center += p
+			center /= brush.size()
+			if center.distance_to(me.global_position) < 450.0 and center.distance_to(world.map.spawn_point(me.team)) > world.map.size.length() * 0.35:
+				go = true
+				break
+	if go and me.use_trinket(me.global_position):
+		_ward_t = world.time + 20.0
+
+
+## Supports and junglers switch to Oracle Lens from level 7 (in the shop, like League).
+func _pick_trinket() -> void:
+	if difficulty != "brick" and me.trinket_kind == "ward" and me.level >= 7 and (style == "support" or _jungler()):
+		me.swap_trinket("oracle")
 
 
 func _gc() -> void:
@@ -266,6 +302,48 @@ func _perceive() -> void:
 			ally_units.append(u)
 		elif u.targetable() and world.can_see(u, me.team):
 			foe_units.append(u)
+	_aggro = _aggression()
+
+
+## Fight margin multiplier from the situation around us: allies close by make us bolder (0.75),
+## being alone with enemies near or missing from the map makes us careful (up to 1.45).
+func _aggression() -> float:
+	var allies := 0
+	for a in friends:
+		if not a.dead and a.hp > a.stats.max_hp * 0.3 and a.global_position.distance_to(me.global_position) < 1400.0:
+			allies += 1
+	var near := _foes_near(me.global_position, 1600.0)
+	var f := 1.0 + 0.12 * (near - allies - 1)
+	if allies == 0:
+		f += 0.06 * _missing()
+	if style == "tank" and allies > 0:
+		f -= 0.08
+	return clampf(f, 0.75, 1.45)
+
+
+## Living enemy champions we haven't seen for 4+ seconds (they could be anywhere).
+func _missing() -> int:
+	var n := 0
+	for c in world.champions.values():
+		if c.team == me.team or c.team > 1 or c.dead:
+			continue
+		var s = seen.get(c.net_id)
+		if s == null or world.time - float(s.t) > 4.0:
+			n += 1
+	return n
+
+
+## Allied champions (not me) within `r` of `p`.
+func _friends_near(p: Vector2, r: float) -> int:
+	var n := 0
+	for a in friends:
+		if not a.dead and a.global_position.distance_to(p) <= r:
+			n += 1
+	return n
+
+
+func _squishy(c: Champion) -> bool:
+	return ItemAdvisor.class_of(c.def) in ["marksman", "mage", "support"]
 
 
 func _track_damage() -> void:
@@ -700,7 +778,7 @@ func _tower_busy(t: Unit) -> float:
 
 
 ## True if standing at `p` gets us shot by an enemy turret.
-func _turret_danger(p: Vector2, margin := 20.0) -> bool:
+func _turret_danger(p: Vector2, margin := 60.0) -> bool:
 	for t in _hot_turrets():
 		if p.distance_to(t[0]) <= t[1] + margin:
 			return true
@@ -757,11 +835,16 @@ func _dive_ok(t: Unit) -> bool:
 		return true
 	if difficulty == "brick":
 		return randf() < 0.5
-	var shots: float = 2.5 * tw.stats.attack_speed
-	var tower: float = _tower_shot(tw) * shots * (1.0 + 0.15 * shots)
+	var t_ehp := t.hp + t.shield
+	var my_ehp := me.hp + me.shield
+	# A certain, fast kill is worth a couple of tower shots.
+	if _burst(me, t, 1.2) >= t_ehp * 1.05 and my_ehp > _tower_shot(tw) * 2.2 + _burst(t, me, 1.2) * 1.2:
+		return true
+	var shots: float = 3.0 * tw.stats.attack_speed
+	var tower: float = _tower_shot(tw) * shots * (1.0 + 0.2 * shots) * 1.25
 	if _tower_busy(tw) > 2.5:
-		tower *= 0.3
-	return _burst(me, t, 2.0) >= (t.hp + t.shield) * 1.1 and me.hp + me.shield > tower + _burst(t, me, 2.5) * 1.1
+		tower *= 0.35
+	return _burst(me, t, 2.0) >= t_ehp * 1.25 and my_ehp > tower + _burst(t, me, 2.5) * 1.2
 
 
 # -------------------------------------------------------------- decisions ---
@@ -809,6 +892,15 @@ func _pick_focus() -> Champion:
 			continue
 		var dps: float = BotKit.attack_damage(me, e) * me.stats.attack_speed + 1.0
 		var s: float = -(e.hp + e.shield) / dps - d / 400.0
+		match style:
+			"assassin":
+				# Low health and squishy first; distance matters less (we dash).
+				s = -(e.hp + e.shield) / dps * 1.4 - d / 700.0 + (1.0 - e.hp / e.stats.max_hp) * 4.0 + (2.0 if _squishy(e) else 0.0)
+			"marksman", "mage":
+				s -= d / 300.0   # whatever is closest and safe to hit
+			"tank", "support":
+				if e.attack_target is Champion and e.attack_target.team == me.team:
+					s += 2.5   # peel for the ally being hit
 		if e.attack_target == me:
 			s += 2.0
 		if e == focus:
@@ -823,7 +915,8 @@ func _should_retreat() -> bool:
 	var frac: float = me.hp / me.stats.max_hp
 	if cfg.fight == "naive":
 		return frac < float(cfg.retreat_hp) and (not foes.is_empty() or _taken(2.0) > 0.0)
-	if frac < float(cfg.retreat_hp) and (_foes_near(me.global_position, 1400.0) > 0 or _taken(2.0) > 0.0):
+	var retreat_hp: float = float(cfg.retreat_hp) * (0.8 if style == "tank" else (1.2 if _aggro > 1.2 else 1.0))
+	if frac < retreat_hp and (_foes_near(me.global_position, 1400.0) > 0 or _taken(2.0) > 0.0):
 		return not (focus != null and _killable(focus, 1.5) and _threat_on_me(1.5) < me.hp + me.shield)
 	var threat := _threat_on_me(2.5)
 	if threat >= (me.hp + me.shield) * 0.9:
@@ -889,14 +982,25 @@ func _fight_eval(t: Champion, committed: bool, trading: bool) -> String:
 				front = 0.65
 		theirs *= front
 		theirs_short *= front
-		var margin: float = float(cfg.margin) * (0.8 if committed else 1.0)
+		if style == "tank":
+			theirs *= 0.85
+		var margin: float = float(cfg.margin) * (0.8 if committed else 1.0) * _aggro
 		var t_ehp := t.hp + t.shield
 		var my_ehp := me.hp + me.shield
+		var patient := style == "assassin" and not committed
+		if patient:
+			# Assassins wait until the target is alone (or the kill is certain) before going in.
+			var guards := 0
+			for e in foes:
+				if e != t and e.global_position.distance_to(t.global_position) < 900.0:
+					guards += 1
+			if guards > _friends_near(t.global_position, 1300.0) and short < t_ehp * 1.1:
+				margin = INF
 		if ours >= t_ehp * margin and theirs < my_ehp * 0.85:
 			out = "kill"
-		elif float(cfg.trade) > 0.0 and _under_foe_turret(t.global_position) == null and theirs_short < my_ehp * 0.55:
+		elif float(cfg.trade) > 0.0 and not patient and _under_foe_turret(t.global_position) == null and theirs_short < my_ehp * 0.55:
 			var edge: float = short / t.stats.max_hp - theirs_short / me.stats.max_hp
-			if edge >= float(cfg.trade) * (0.6 if trading else 1.0) and short >= t.stats.max_hp * 0.1:
+			if edge >= float(cfg.trade) * (0.6 if trading else 1.0) * _aggro and short >= t.stats.max_hp * 0.1:
 				out = "trade"
 	_cache[key] = out
 	return out
@@ -977,9 +1081,12 @@ func _do_lane() -> void:
 	var info := _lane_info()
 	_push = _want_push(info)
 	var anchor := _farm_anchor(info)
+	var exposed := _friends_near(me.global_position, 1600.0) == 0 and _missing() >= 2 and not _push
+	if exposed:
+		anchor = _lane_at(maxf(_lp(anchor).x - 220.0, 200.0))   # nobody around and enemies missing: play safe
 	var want := {}
 	atk = null
-	var lh := _last_hit()
+	var lh := _last_hit() if not (style == "support" and _friends_near(me.global_position, 1000.0) > 0) else {"now": null, "soon": null}
 	var poke := _poke_target()
 	var siege: Unit = null
 	var direct := false
@@ -1015,7 +1122,7 @@ func _do_lane() -> void:
 	if direct:
 		stand = anchor
 	else:
-		want.fear = 0.5 + 0.8 * (1.0 - me.hp / me.stats.max_hp)
+		want.fear = 0.5 + 0.8 * (1.0 - me.hp / me.stats.max_hp) + (0.4 if exposed else 0.0) + (0.25 if style == "assassin" else 0.0)
 		stand = _choose_spot(anchor, want)
 
 
@@ -1030,6 +1137,8 @@ func _want_push(info: Dictionary) -> bool:
 		return true
 	if cfg.macro and _alive(false) < _alive(true):
 		return true
+	if style == "support" and _friends_near(me.global_position, 1200.0) > 0:
+		return false   # supports leave the wave to their lane partner
 	return info.foe < INF and info.foe < info.tower + 400.0
 
 
@@ -1194,6 +1303,8 @@ func _poke_target() -> Champion:
 func _harass_ok(e: Champion) -> bool:
 	if float(cfg.harass) <= 0.0 or not e.targetable():
 		return false
+	if style == "assassin" and e.hp > e.stats.max_hp * 0.5:
+		return false   # patient: no chip damage that only gives away our position
 	var d := me.global_position.distance_to(e.global_position)
 	if d > me.attack_reach(e) + 80.0:
 		return false
@@ -1232,6 +1343,8 @@ func _siege_safe(t: Unit) -> bool:
 	if t.attack_target == me:
 		return false
 	var need := 1.2 if cfg.macro else 2.5
+	if _alive(false) < _alive(true):
+		need = 0.9   # they're down a champion: towers are worth taking now
 	if cfg.macro and _alive(false) == 0:
 		need = 0.6
 	return _tower_busy(t) >= need
@@ -1339,6 +1452,8 @@ func _camp_mobs(id: int) -> Array:
 ## by the time we get there; buffs come first. -1 = nothing worth walking to (go gank).
 func _pick_camp() -> int:
 	var jg := world.jungle
+	if _jungle_behind():
+		return -1   # farm a lane until we've caught up
 	if _camp_id >= 0 and (not _camp_mobs(_camp_id).is_empty() or jg.respawn_in(_camp_id) > 0.0 and jg.respawn_in(_camp_id) < 8.0):
 		return _camp_id
 	var best := -1
@@ -1364,6 +1479,18 @@ func _pick_camp() -> int:
 	return best
 
 
+## A jungler more than 1.5 levels below its team (after the first clear) catches up on minion waves.
+func _jungle_behind() -> bool:
+	if difficulty == "brick" or world.time < 300.0 or world.map.lane_count() == 0:
+		return false
+	var total := 0.0
+	var n := 0
+	for a in friends:
+		total += a.level
+		n += 1
+	return n > 0 and me.level + 1.5 < total / n
+
+
 ## An epic monster to take right now: one an ally is already fighting nearby, one our jungler
 ## called the team to, or (jungler) one that's safe enough to start.
 func _objective() -> Monster:
@@ -1382,6 +1509,11 @@ func _objective() -> Monster:
 			if d < 3500.0 and is_instance_valid(t) and t is Champion and t.team == me.team:
 				return m
 			if _jungler() and d < 6000.0 and _epic_ok(m):
+				world.jungle.calls[clampi(me.team, 0, 1)] = {"m": m, "until": world.time + 40.0}
+				return m
+			# Laners start it too when teammates are close or the enemy team is down a champion.
+			if not _jungler() and difficulty != "brick" and d < 4500.0 and _epic_ok(m) \
+					and (_friends_near(m.global_position, 3000.0) >= 1 or _alive(false) < _alive(true)):
 				world.jungle.calls[clampi(me.team, 0, 1)] = {"m": m, "until": world.time + 40.0}
 				return m
 	return null
@@ -1448,6 +1580,13 @@ func _jungle_smite(mobs: Array) -> void:
 		if (m.large or m.epic) and m.hp <= 600.0 and me.global_position.distance_to(m.global_position) <= 500.0:
 			me.use_summoner(i, m.global_position, m.net_id)
 			return
+	# Early clears: smite a big camp monster when the fight is going badly (it recharges by the
+	# next buff), instead of walking back to base at level 1.
+	if difficulty != "brick" and me.hp < me.stats.max_hp * 0.5:
+		for m in mobs:
+			if m.large and not m.epic and m.hp > 600.0 and m.attack_target == me and me.global_position.distance_to(m.global_position) <= 500.0:
+				me.use_summoner(i, m.global_position, m.net_id)
+				return
 
 
 ## Fountain-side shortcut: Teleport toward a far away lane.
@@ -2944,9 +3083,15 @@ func _basic_items() -> void:
 func _shop() -> void:
 	if Game.items.is_empty() or not me.can_shop():
 		return
+	_pick_trinket()
 	if not _planned:
 		plan = _make_plan()
 		_planned = true
+	# After the core items, buy what ItemAdvisor suggests right now (it adapts to the enemy team).
+	if plan.is_empty() and cfg.build != "random":
+		var pick := ItemAdvisor.suggest(me, 1)
+		if not pick.is_empty():
+			plan = [pick[0].id]
 	for attempt in 3:
 		var done := []
 		var skip := me.shop_toward(plan, done)
@@ -2982,10 +3127,14 @@ func _make_plan() -> Array:
 		var items: Array = b.items
 		if b.has("support") and _lane_partner():
 			items = b.support
+		var core := 0
 		for id in items:
 			var r := _resolve(str(id), role)
 			if r != "" and not out.has(r):
 				out.append(r)
+				core += 1
+				if core >= 3:
+					break   # the rest comes from ItemAdvisor (see _shop)
 	return out.filter(func(id): return Game.items.has(id))
 
 

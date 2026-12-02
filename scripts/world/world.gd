@@ -919,6 +919,8 @@ func can_see(u: Unit, viewer_team: int) -> bool:
 		return true
 	if fog != null and fog.enabled:
 		return fog.sees(u, viewer_team)
+	if viewer_team <= 1 and u.flags & (Unit.F_REVEAL0 << viewer_team):
+		return true
 	if u.flags & Unit.F_STEALTH and not _revealed(u, viewer_team):
 		return false
 	return true
@@ -1438,7 +1440,7 @@ func send_build() -> void:
 		return
 	var b = Game.prefs.builds.get(local_champion.char_id, [])
 	send_command("build", [b if b is Array else []])
-	send_command("autobuy", [bool(Game.prefs.autobuy)])
+	send_command("autobuy", [bool(Game.prefs.autobuy), str(Game.prefs.get("rec_mode", "dynamic"))])
 
 
 ## Round trip time to the host in milliseconds (-1 when hosting or offline).
@@ -1485,7 +1487,7 @@ func aim_ability(slot: String):
 	if local_champion == null:
 		return null
 	if slot == "t":
-		return Champion.TRINKET
+		return local_champion.trinket_def()
 	if slot.begins_with("i"):
 		var it = local_champion.item_def(int(slot.substr(1)))
 		return it.active if it != null else null
@@ -1529,11 +1531,13 @@ func _cast(slot: String, at := Vector2.INF) -> void:
 		if t != null:
 			tid = t.net_id
 	if slot == "t":
-		if c.trinket_charges > 0:
+		if c.trinket_kind == "farsight" and c.level < Champion.FARSIGHT_LEVEL:
+			hud.notice("Farsight Alteration unlocks at level %d" % Champion.FARSIGHT_LEVEL)
+		elif c.trinket_charges > 0:
 			send_command("trinket", [m])
 			_sfx("cast", c.global_position, -14.0)
 		else:
-			hud.notice("No ward charges - next one in %ds" % ceili(c.trinket_cd))
+			hud.notice("%s recharging - ready in %ds" % [c.trinket_def().name, ceili(c.trinket_cd)])
 		return
 	if slot.begins_with("i"):
 		var i := int(slot.substr(1))

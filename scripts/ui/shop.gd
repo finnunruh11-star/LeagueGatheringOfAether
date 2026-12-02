@@ -91,6 +91,9 @@ var _last_notice := ""
 var _auto_pending := false
 var _auto_t := 0.0
 var _mine: Array = []       # your saved build for this character (known items, no duplicates)
+var _trinket_btns := {}     # trinket kind -> its swap button
+var _sugg: SuggestRow       # ItemAdvisor's live suggestions
+var _mode_btn: OptionButton
 var _plan: Array = []       # what the build strip shows: _mine, or the recommended build if it's empty
 var _plan_rec := false      # _plan is the recommended build
 var _next := -1             # _plan index of the first item you don't have (what autobuy works toward)
@@ -437,8 +440,11 @@ func _update_build() -> void:
 	var col := MUTED
 	if ch == null:
 		_build_note.text = ""
+	elif _plan_rec and str(Game.prefs.get("rec_mode", "dynamic")) != "preset":
+		_build_note.text = "Preset build (autobuy follows the suggestions above until you make your own)"
+		col = Color(0.85, 0.78, 0.55)
 	elif _plan_rec:
-		_build_note.text = "Recommended (autobuy uses this until you make your own)"
+		_build_note.text = "Preset build (autobuy uses this until you make your own)"
 		col = Color(0.85, 0.78, 0.55)
 	elif _next < 0:
 		_build_note.text = "Build complete - you have every item in it"
@@ -475,6 +481,11 @@ func _update_add_btn() -> void:
 # -------------------------------------------------------------- updating ---
 
 func _process(delta: float) -> void:
+	var tch := _champ()
+	if tch != null:
+		for kind in _trinket_btns:
+			_trinket_btns[kind].set_pressed_no_signal(tch.trinket_kind == kind)
+			_trinket_btns[kind].disabled = kind == "farsight" and tch.level < Champion.FARSIGHT_LEVEL and tch.trinket_kind != kind
 	if _auto_pending:
 		_run_auto(delta)
 	if not visible:
@@ -542,6 +553,7 @@ func _refresh() -> void:
 	_update_build()
 	_update_details()
 	_update_sell()
+	_sugg.set_list(ItemAdvisor.suggest(ch, 3) if ch != null else [])
 
 
 ## Marks the components of `id` (recursively) as having gone into the owned item `top`.
@@ -1213,6 +1225,30 @@ func _build_inventory() -> Control:
 	v.add_theme_constant_override("separation", 6)
 	panel.add_child(v)
 
+	var sg := HBoxContainer.new()
+	sg.add_theme_constant_override("separation", 10)
+	v.add_child(sg)
+	var sl := _label(sg, "SUGGESTED", 13, MUTED)
+	sl.custom_minimum_size.x = ROW_LABEL_W
+	_sugg = SuggestRow.new(self)
+	_sugg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sugg.custom_minimum_size.y = 44
+	sg.add_child(_sugg)
+	_mode_btn = OptionButton.new()
+	_mode_btn.focus_mode = Control.FOCUS_NONE
+	_mode_btn.add_item("Autobuy: suggested items", 0)
+	_mode_btn.add_item("Autobuy: preset build", 1)
+	_mode_btn.tooltip_text = "Without your own build, autobuy follows either the live suggestions (they adapt to the enemy team\nand your items, like League's recommended items) or this character's fixed preset build."
+	_mode_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_mode_btn.select(1 if str(Game.prefs.get("rec_mode", "dynamic")) == "preset" else 0)
+	_mode_btn.item_selected.connect(func(i: int) -> void:
+		Game.prefs.rec_mode = "preset" if i == 1 else "dynamic"
+		Game.save_settings()
+		if world != null:
+			world.send_build()
+		_update_build())
+	sg.add_child(_mode_btn)
+
 	var b := HBoxContainer.new()
 	b.add_theme_constant_override("separation", 10)
 	v.add_child(b)
@@ -1262,6 +1298,25 @@ func _build_inventory() -> Control:
 	_msg = _label(h, "", 15, MUTED)
 	_msg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_msg.clip_text = true
+
+	var tr := HBoxContainer.new()
+	tr.add_theme_constant_override("separation", 8)
+	v.add_child(tr)
+	var tl := _label(tr, "TRINKET", 13, MUTED)
+	tl.custom_minimum_size.x = ROW_LABEL_W
+	for kind in Champion.TRINKET_KINDS:
+		var tdef: Dictionary = {"oracle": Champion.ORACLE, "farsight": Champion.FARSIGHT}.get(kind, Champion.TRINKET)
+		var tb := Button.new()
+		tb.text = tdef.name
+		tb.toggle_mode = true
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.custom_minimum_size = Vector2(170, 30)
+		tb.tooltip_text = tdef.description
+		tb.pressed.connect(func():
+			if world != null:
+				world.send_command("trinket_swap", [kind]))
+		tr.add_child(tb)
+		_trinket_btns[kind] = tb
 	return panel
 
 
@@ -1680,6 +1735,40 @@ class IntoRow extends Cells:
 			draw_rect(more_rect, Color(0.12, 0.13, 0.17))
 			draw_rect(more_rect, Color(0.3, 0.32, 0.38), false, 1.0)
 			draw_string(ThemeDB.fallback_font, more_rect.position + Vector2(0, 22), "+%d" % more, HORIZONTAL_ALIGNMENT_CENTER, S, 13, Color(0.75, 0.77, 0.82))
+
+
+## ItemAdvisor's top suggestions: icon, name and why. Click to select, right-click to buy.
+class SuggestRow extends Cells:
+	const S := 40.0
+	const W := 250.0
+	var list: Array = []
+
+	func set_list(l: Array) -> void:
+		list = l
+		cells.clear()
+		for i in list.size():
+			cells.append({"r": Rect2(i * W, 2.0, S, S), "id": list[i].id})
+		queue_redraw()
+
+	func cell_at(p: Vector2) -> int:
+		for i in cells.size():
+			if Rect2(i * W, 0, W - 8.0, S + 4.0).has_point(p):
+				return i
+		return -1
+
+	func _draw() -> void:
+		var font := ThemeDB.fallback_font
+		if list.is_empty():
+			draw_string(font, Vector2(0, 26), "Nothing to suggest - your inventory is complete", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MUTED)
+		for i in cells.size():
+			var r: Rect2 = cells[i].r
+			if i == hover:
+				draw_rect(Rect2(r.position - Vector2(2, 2), Vector2(W - 6.0, S + 4.0)), Color(1, 1, 1, 0.06))
+			shop._draw_small(self, r, cells[i].id, i == hover)
+			var it = Game.items.get(cells[i].id)
+			var x := r.position.x + S + 6.0
+			draw_string(font, Vector2(x, 17), it.name if it != null else "?", HORIZONTAL_ALIGNMENT_LEFT, W - S - 16.0, 14, TEXT)
+			draw_string(font, Vector2(x, 35), str(list[i].why), HORIZONTAL_ALIGNMENT_LEFT, W - S - 16.0, 12, Color(0.85, 0.78, 0.55))
 
 
 ## The selected item's big icon (also right-click to buy, like every item icon).

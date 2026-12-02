@@ -28,7 +28,32 @@ const BUILDS := {
 		"support": ["moonstone_renewer", "ionian_boots_of_lucidity", "redemption", "ardent_censer", "mikaels_blessing", "zhonyas_hourglass"]},
 	"clorinde": {"start": ["dorans_blade", "health_potion"],
 		"items": ["guinsoos_rageblade", "berserkers_greaves", "blade_of_the_ruined_king", "@antiheal", "nashors_tooth", "wits_end", "guardian_angel"]},
+	# Ava heals from all omnivamp (passive): Riftmaker + Sanguine Treads, then AP health and Spirit Visage.
+	"ava": {"start": ["dorans_ring", "health_potion", "health_potion"],
+		"items": ["riftmaker", "sanguine_treads", "demonic_embrace", "rylais_crystal_scepter", "spirit_visage", "zhonyas_hourglass", "@defense"]},
+	# G. scales with AD, bonus HP and AP; Q resets attacks (Sheen procs).
+	"g": {"start": ["dorans_blade", "health_potion"],
+		"items": ["trinity_force", "@tank_boots", "steraks_gage", "black_cleaver", "@antiheal", "titanic_hydra", "@defense"]},
+	# Null turns lethality into AD and flat magic pen into AP: Sorcerer's Shoes give him 18 AP.
+	"null": {"start": ["dorans_blade", "health_potion"],
+		"items": ["youmuus_ghostblade", "sorcerers_shoes", "the_collector", "axiom_arc", "@antiheal", "serpents_fang", "guardian_angel"]},
+	"prism_gauge": {"start": ["dorans_ring", "health_potion", "health_potion"],
+		"items": ["ludens_tempest", "sorcerers_shoes", "shadowflame", "zhonyas_hourglass", "rabadons_deathcap", "void_staff"]},
+	# An AD assassin: lethality and haste, Edge of Night against crowd control.
+	"shadowsniper": {"start": ["dorans_blade", "health_potion"],
+		"items": ["duskblade_of_draktharr", "ionian_boots_of_lucidity", "the_collector", "edge_of_night", "seryldas_grudge", "@antiheal", "guardian_angel"]},
+	# Sniff's first item is 20% stronger (and heals more): Riftmaker first.
+	"sniff": {"start": ["dorans_ring", "health_potion", "health_potion"],
+		"items": ["riftmaker", "sorcerers_shoes", "shadowflame", "zhonyas_hourglass", "@antiheal", "rabadons_deathcap", "void_staff"]},
+	# Zeri: crit and attack speed (excess attack speed becomes AD).
+	"zeri": {"start": ["dorans_blade", "health_potion"],
+		"items": ["infinity_edge", "berserkers_greaves", "kraken_slayer", "phantom_dancer", "@antiheal", "lord_dominiks_regards", "bloodthirster"]},
 }
+## Each bundled character's class (bots play by it, ItemAdvisor weighs stats by it).
+## A character.json can set "rules": {"class": "..."} instead.
+const CLASSES := {"ava": "bruiser", "clorinde": "bruiser", "ember": "mage", "g": "bruiser", "gizmo": "marksman",
+	"honk_lord": "bruiser", "mender": "support", "null": "marksman", "prism_gauge": "mage", "shadowsniper": "assassin",
+	"sion": "tank", "sir_bonk": "bruiser", "sniff": "mage", "zeri": "marksman"}
 ## Which basic ability to max first (R is always taken when possible).
 const SKILL_ORDER := {
 	"sion": ["q", "w", "e"],
@@ -611,6 +636,33 @@ static func heals(c: Champion) -> bool:
 
 ## Basic abilities in the order to max them: curated for known characters, otherwise by damage
 ## (and crowd control / healing) per second of cooldown.
+## A character's fixed recommended build (the shop's "preset" and the first items of a bot's plan):
+## its "build" list in character.json, the curated one above, or [] (then Champion.recommended_build
+## falls back to a role build). Situational "@" entries take sensible defaults here.
+static func preset_build(d: Dictionary) -> Array:
+	var own = d.get("build")
+	if own is Array and not own.is_empty():
+		return own.filter(func(id): return id is String and Game.items.has(id))
+	var b = BUILDS.get(str(d.get("id", "")))
+	if b == null:
+		return []
+	var role := Champion.role_of(d)
+	var cls := ItemAdvisor.class_of(d)
+	var out := []
+	for id in b.items:
+		var r := str(id)
+		match r:
+			"@tank_boots":
+				r = "plated_steelcaps"
+			"@defense":
+				r = "force_of_nature" if role == "mage" else ("randuins_omen" if cls == "tank" else "guardian_angel" if cls in ["marksman", "assassin"] else "thornmail")
+			"@antiheal":
+				continue   # only against healers: ItemAdvisor (and adaptive bots) add it when needed
+		if Game.items.has(r) and not out.has(r):
+			out.append(r)
+	return out
+
+
 static func skill_priority(c: Champion) -> Array:
 	var order = SKILL_ORDER.get(c.char_id)
 	if order is Array:

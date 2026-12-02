@@ -62,6 +62,8 @@ var area_damage_taken := 1.0   # multiplier on damage from area effects ("aoe" h
 ## How the local player sees this unit's stealth: 0 not stealthed, 1 own team (see-through with an
 ## outline), 2 a revealed enemy (only a flashing outline).
 var stealth_look := 0
+var _anim_skipped := 0.0     # animation time not yet applied while off-screen
+var _anim_idle_t := 0.0
 var _stealth_mat: ShaderMaterial
 static var _stealth_shader: Shader
 const STEALTH_SHADER := """
@@ -729,6 +731,7 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			self.rune_state.check_orb(float(info.amount), dtype)
 		var vars := _hit_vars(hit, amount, dtype, before_mit)
 		vars["dmg_info"] = info
+		vars["_victim"] = self
 		if src != null and not friendly:
 			src.trigger("deal_damage_pre", self, null, vars)
 		vars.dmg = info.amount
@@ -1034,7 +1037,7 @@ func _update_statuses(delta: float) -> void:
 				s.tick += s.interval
 				if s.type == "dot":
 					if s.has("live") and is_instance_valid(s.source):
-						s.amount = Effects.num(s.live, Effects.sub(s.live_ctx, {"target": self}), s.amount)
+						s.amount = Effects.dmg_num(s.live, Effects.sub(s.live_ctx, {"target": self}), s.amount) if s.type == "dot" else Effects.num(s.live, Effects.sub(s.live_ctx, {"target": self}), s.amount)
 					take_damage(s.amount * s.interval, s.source, s.dtype, {"vfx": "dot", "col": s.get("col", Color(1, 0.5, 0.2)),
 						"dot": true, "ability": s.get("src_slot", ""), "item": s.get("item", ""), "raw": s.get("raw", false),
 						"proc": s.get("proc", false), "vamp": s.get("vamp", 0.0)})
@@ -1371,12 +1374,20 @@ func _process(delta: float) -> void:
 	squash = move_toward(squash, 0.0, delta * 5.0)
 	kick = kick.lerp(Vector2.ZERO, minf(14.0 * delta, 1.0))
 	_update_ghost_hp(delta)
-	_afterimages(delta)
+	var shown := world == null or world.on_screen(global_position, (900.0 if is_structure else 260.0) + radius * 3.0)
+	if shown:
+		_afterimages(delta)
 	_update_status_fx()
 	_update_stealth_look()
-	if sprite != null:
-		_update_sprite(delta)
-	if world == null or world.on_screen(global_position, (900.0 if is_structure else 260.0) + radius * 3.0):
+	# Off-screen units pause their sprite animation (it resumes when they come into view).
+	if sprite != null and (shown or _anim_idle_t <= 0.0):
+		_update_sprite(delta + _anim_skipped)
+		_anim_skipped = 0.0
+		_anim_idle_t = 0.25
+	elif sprite != null:
+		_anim_skipped = minf(_anim_skipped + delta, 0.25)
+		_anim_idle_t -= delta
+	if shown:
 		queue_redraw()
 		overlay.queue_redraw()
 

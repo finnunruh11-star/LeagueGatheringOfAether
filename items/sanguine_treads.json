@@ -1,0 +1,24 @@
+{
+  "name": "Sanguine Treads",
+  "cost": 1100,
+  "rarity": "boots",
+  "from": [
+    "boots"
+  ],
+  "tags": [
+    "Boots",
+    "SpellVamp",
+    "LifeSteal"
+  ],
+  "stats": {
+    "omnivamp": 0.06,
+    "move_speed": 45.0
+  },
+  "description": "",
+  "passives": [
+    {
+      "name": "Bloodthirst",
+      "description": "+6% omnivamp: heal for 6% of all damage you deal, from attacks and abilities alike."
+    }
+  ]
+}

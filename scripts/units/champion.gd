@@ -17,8 +17,23 @@ const TRINKET := {"name": "Stealth Ward", "slot": "trinket", "targeting": "point
 	"cost": 0.0, "cost_type": "mana", "cooldown": 0.0, "approach": true, "effects": [], "indicator": {}, "indicator_radius": 0.0,
 	"description": "Place a ward that becomes invisible to enemies after 1 second and sees 900 around it for 90 to 120 seconds (longer at higher average levels). Holds 2 charges that recharge in 210 to 120 seconds. At most 3 wards: a fourth replaces the oldest. Destroyed by 3 basic attacks.",
 	"short_description": "Place an invisible ward."}
+## The other two trinkets, swapped in the shop (League's Oracle Lens and Farsight Alteration).
+const ORACLE := {"name": "Oracle Lens", "slot": "trinket", "targeting": "self", "range": 0.0, "cast_time": 0.0,
+	"cost": 0.0, "cost_type": "mana", "cooldown": 0.0, "effects": [], "indicator": {}, "indicator_radius": 0.0,
+	"description": "Sweep the area around you for 8 seconds: hidden wards within 600 are revealed and blinded, and stealthed enemies within 600 show as flashing outlines. Recharges in 90 to 60 seconds (shorter at higher average levels).",
+	"short_description": "Reveal and disable nearby hidden wards and stealthed enemies."}
+const FARSIGHT := {"name": "Farsight Alteration", "slot": "trinket", "targeting": "point", "range": 4000.0, "cast_time": 0.0,
+	"cost": 0.0, "cost_type": "mana", "cooldown": 0.0, "effects": [], "indicator": {}, "indicator_radius": 0.0,
+	"description": "From level 9: place a visible ward up to 4000 away that sees 500 around it until it is killed (one basic attack). Recharges in 198 to 99 seconds (shorter at higher average levels). At most 3: a fourth replaces the oldest.",
+	"short_description": "Place a long-range visible ward."}
+const TRINKET_KINDS := ["ward", "oracle", "farsight"]
 const TRINKET_CHARGES := 2
 const TRINKET_WARD_LIMIT := 3
+const ORACLE_TIME := 8.0
+const ORACLE_RADIUS := 600.0
+const FARSIGHT_LEVEL := 9
+const ORACLE_COLOR := Color("ff5a4a")
+const FARSIGHT_COLOR := Color("5ab4ff")
 const WARD_COLOR := Color("f2d95c")
 
 var peer := 0
@@ -71,6 +86,9 @@ var rune_ks_stacks := 0
 var trinket_charges := 1       # Stealth Ward charges (replicated)
 var trinket_cd := 0.0          # seconds until the next charge while below TRINKET_CHARGES
 var trinket_cd_total := 1.0
+var trinket_kind := "ward"      # "ward", "oracle" or "farsight" (replicated with the charges)
+var oracle_until := 0.0         # world time the Oracle Lens sweep ends (host)
+var _oracle_t := 0.0
 var nav_target := Vector2.INF  # where the champion is walking (nav_goal(), replicated for the minimap path)
 var sum_cd := [0.0, 0.0]
 var sum_cd_total := [1.0, 1.0]
@@ -90,6 +108,8 @@ var zeri_charge := 0.0
 var sion: SionKit
 var bot_lane := 0
 var bot_plan: Array = []
+var rec_mode := "dynamic"       # autobuy without your own build: "dynamic" (ItemAdvisor) or "preset"
+var _dyn_goal := ""             # the item dynamic autobuy is working toward
 var bot_difficulty := "normal"  # brick / normal / scripting (see BotBrain)
 var brain: BotBrain = null     # host: the bot AI while is_bot
 var disabled_slots: Dictionary = {}   # ability slot -> true: can't be cast (set by a character kit, e.g. Ava's team vote)
@@ -260,6 +280,12 @@ func command(cmd: String, args: Array) -> void:
 				if use_summoner(int(args[0]), args[1], int(args[2]), true) and is_same(pending_cast, queued):
 					pending_cast = null
 			return
+		"trinket_swap":
+			if args.size() > 0 and args[0] is String:
+				var err := swap_trinket(args[0])
+				if err != "":
+					world.fx("notice", {"peer": peer, "text": err})
+			return
 		"trinket":
 			if args.size() > 0 and args[0] is Vector2:
 				var queued = pending_cast
@@ -302,6 +328,8 @@ func command(cmd: String, args: Array) -> void:
 			return
 		"autobuy":
 			autobuy = args.size() > 0 and args[0] is bool and args[0]
+			if args.size() > 1 and str(args[1]) in ["dynamic", "preset"]:
+				rec_mode = str(args[1])
 			_shop_t = 0.0
 			return
 		_:
@@ -712,7 +740,7 @@ func _pending_ability(p: Dictionary):
 		"summoner":
 			return summoner_ability(int(p.slot))
 		"trinket":
-			return TRINKET if trinket_charges > 0 else null
+			return trinket_def() if trinket_charges > 0 else null
 	return active_ability(str(p.slot))
 
 
@@ -1557,7 +1585,44 @@ func _tick_summoners(delta: float) -> void:
 ## Stealth Ward recharge: 210 seconds at an average champion level of 1 down to 120 at 18
 ## (League), shortened by item haste.
 func trinket_recharge() -> float:
-	return lerpf(210.0, 120.0, _average_level_progress()) * 100.0 / (100.0 + maxf(float(stats.get("item_haste", 0.0)), 0.0))
+	var base := {"oracle": [90.0, 60.0], "farsight": [198.0, 99.0]}.get(trinket_kind, [210.0, 120.0]) as Array
+	return lerpf(base[0], base[1], _average_level_progress()) * 100.0 / (100.0 + maxf(float(stats.get("item_haste", 0.0)), 0.0))
+
+
+func trinket_def() -> Dictionary:
+	match trinket_kind:
+		"oracle":
+			return ORACLE
+		"farsight":
+			return FARSIGHT
+	return TRINKET
+
+
+func trinket_max() -> int:
+	return TRINKET_CHARGES if trinket_kind == "ward" else 1
+
+
+## Switches trinkets (in the shop, like League). The new one starts recharging (at most 60 seconds),
+## except in the first 90 seconds of the game. Returns an error text, or "".
+func swap_trinket(kind: String) -> String:
+	if not kind in TRINKET_KINDS or kind == trinket_kind:
+		return ""
+	if world.aram:
+		return "No trinkets here"
+	if not can_shop():
+		return "Swap trinkets in the shop"
+	if kind == "farsight" and level < FARSIGHT_LEVEL:
+		return "Farsight Alteration unlocks at level %d" % FARSIGHT_LEVEL
+	trinket_kind = kind
+	oracle_until = 0.0
+	if world.time < 90.0:
+		trinket_charges = trinket_max()
+		trinket_cd = 0.0
+	else:
+		trinket_charges = 0
+		trinket_cd = minf(trinket_recharge(), 60.0)
+		trinket_cd_total = trinket_cd
+	return ""
 
 
 func _average_level_progress() -> float:
@@ -1568,7 +1633,9 @@ func _tick_trinket(delta: float) -> void:
 	if world.aram:
 		trinket_charges = 0  # no wards on ARAM maps, like League's Howling Abyss
 		return
-	if trinket_charges >= TRINKET_CHARGES:
+	if oracle_until > 0.0:
+		_tick_oracle(delta)
+	if trinket_charges >= trinket_max():
 		trinket_cd = 0.0
 		return
 	if trinket_cd <= 0.0:
@@ -1586,6 +1653,21 @@ func use_trinket(aim: Vector2, approach := false) -> bool:
 		return false
 	if sion != null and sion.action != SionKit.IDLE:
 		return false
+	if trinket_kind == "oracle":
+		trinket_charges -= 1
+		oracle_until = world.time + ORACLE_TIME
+		_oracle_t = 0.0
+		world.fx("oracle", {"s": net_id, "dur": ORACLE_TIME, "r": ORACLE_RADIUS, "team": team, "only_team": team})
+		return true
+	if trinket_kind == "farsight":
+		if level < FARSIGHT_LEVEL:
+			return false
+		var spot := world.map.nearest_open(global_position + (aim - global_position).limit_length(float(FARSIGHT.range)))
+		trinket_charges -= 1
+		_cancel_recall()
+		face(spot)
+		place_farsight(spot)
+		return true
 	if approach and _needs_approach(TRINKET, aim, 0):
 		return _queue_cast("trinket", 0, aim, 0, TRINKET)
 	var at := world.map.nearest_open(global_position + (aim - global_position).limit_length(float(TRINKET.range)))
@@ -1616,6 +1698,42 @@ func place_ward(at: Vector2) -> Summon:
 	return ward
 
 
+## Oracle Lens: every 0.25s, enemy wards within range are revealed and see nothing; stealthed
+## enemies within range are revealed to our team (they show as flashing outlines).
+func _tick_oracle(delta: float) -> void:
+	if dead or world.time >= oracle_until:
+		oracle_until = 0.0
+		return
+	_oracle_t -= delta
+	if _oracle_t > 0.0:
+		return
+	_oracle_t = 0.25
+	for u in world.units:
+		if u.dead or u.team == team or u.team > 1 or u.global_position.distance_to(global_position) > ORACLE_RADIUS + u.radius:
+			continue
+		if u.is_ward:
+			u.add_status({"type": "reveal", "time": 0.4, "team": team}, self, "oracle_%d" % team)
+			u.add_status({"type": "buff", "id": "Oracle Lens", "time": 0.4, "hidden": true, "add": {}, "mult": {"vision": 0.0}}, self, "oracle_blind")
+		elif u.flags & F_STEALTH:
+			u.add_status({"type": "reveal", "time": 0.4, "team": team}, self, "oracle_%d" % team)
+
+
+## Farsight Alteration's ward: visible, one hit, sees 500, lasts until killed (at most 3 per player).
+func place_farsight(at: Vector2) -> Summon:
+	var mine := []
+	for u in world.units:
+		if u is Summon and not u.dead and u.is_ward and u.owner_unit == self and u.display_name == "Farsight Ward":
+			mine.append(u)
+	while mine.size() >= TRINKET_WARD_LIMIT:
+		mine.pop_front().die(null)
+	var ward: Summon = world.spawn("summon", {"pos": at, "team": team, "name": "Farsight Ward", "ward": true, "stationary": true,
+		"stats": {"max_hp": 1.0, "vision": 500.0}, "color": FARSIGHT_COLOR})
+	ward.init_server(self, 1.0e9, {}, {})
+	ward.gold_value = 10.0
+	world.fx("spawn", {"p": at, "c": FARSIGHT_COLOR, "r": 18.0, "team": team})
+	return ward
+
+
 # ---------------------------------------------------------------- autobuy ---
 
 ## Buys the player's build (or the recommended one) whenever you can shop. Items it already
@@ -1626,6 +1744,9 @@ func _autobuy(delta: float) -> void:
 		return
 	_shop_t = 0.5
 	if Game.items.is_empty() or not can_shop():
+		return
+	if build.is_empty() and rec_mode == "dynamic":
+		_autobuy_dynamic()
 		return
 	if build.is_empty() and bot_plan.is_empty():
 		bot_plan = recommended_build(def)
@@ -1639,6 +1760,30 @@ func _autobuy(delta: float) -> void:
 	shop_toward(todo, done)
 	for id in done:
 		_built[id] = true
+
+
+## Dynamic autobuy: the starting items at the start, then whatever ItemAdvisor suggests first
+## (kept as the goal until it's finished, so half-built items aren't abandoned).
+func _autobuy_dynamic() -> void:
+	if count_items("") == 0 and world.time < 120.0:
+		var b = BotKit.BUILDS.get(char_id)
+		var start: Array = b.start if b != null else BotKit.ROLE_START.get(role_of(def), [])
+		shop_toward(start.filter(func(id): return Game.items.has(id)), [])
+		return
+	for attempt in 3:
+		if _dyn_goal == "" or has_item(_dyn_goal) or not check_buy_rules(_dyn_goal):
+			var pick := ItemAdvisor.suggest(self, 1)
+			_dyn_goal = pick[0].id if not pick.is_empty() else ""
+		if _dyn_goal == "":
+			return
+		var done := []
+		var skip := shop_toward([_dyn_goal], done)
+		if not skip.is_empty():
+			_dyn_goal = ""
+			continue
+		if done.is_empty():
+			return   # out of gold
+		_dyn_goal = ""
 
 
 ## True if an item you own was built from `id` (its recipe used `id` up, e.g. Sheen -> Lich Bane).
@@ -1805,9 +1950,12 @@ static func _count_word(text: String, word: String) -> int:
 	return re.search_all(text).size()
 
 
-## A simple build for the character's role: boots, a mythic, tier-2 boots, then legendaries.
-## Bots `shuffle` it for variety; otherwise it's always the same (the shop's recommended build).
+## The character's curated build (BotKit.preset_build), or else a simple build for its role: boots, a
+## mythic, tier-2 boots, then legendaries. Bots `shuffle` the role build for variety; otherwise it's always the same (the shop's recommended build).
 static func recommended_build(d: Dictionary, shuffle := false) -> Array:
+	var preset := BotKit.preset_build(d)
+	if not shuffle and not preset.is_empty():
+		return preset
 	var role := role_of(d)
 	var want: String = {"mage": "SpellDamage", "marksman": "CriticalStrike", "bruiser": "Health"}[role]
 	var also: String = {"mage": "SpellDamage", "marksman": "AttackSpeed", "bruiser": "Damage"}[role]
@@ -2342,7 +2490,7 @@ func net_state() -> PackedFloat32Array:
 	var goal := nav_goal()
 	s.append_array([keystone_view[1], keystone_view[2], keystone_view[3], cs,
 		goal.x if goal.is_finite() else -1.0, goal.y if goal.is_finite() else -1.0,
-		trinket_charges, trinket_cd, trinket_cd_total])
+		trinket_charges + 10 * TRINKET_KINDS.find(trinket_kind), trinket_cd, trinket_cd_total])
 	s.append(empower_points)
 	for k in SLOTS:
 		s.append(1.0 if empowered[k] else 0.0)
@@ -2473,7 +2621,9 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 			rune_ks_stacks = int(s[o + 8])
 			cs = int(s[o + 9])
 			nav_target = Vector2(s[o + 10], s[o + 11]) if s[o + 10] >= 0.0 else Vector2.INF
-			trinket_charges = int(s[o + 12])
+			var tv := int(s[o + 12])
+			trinket_charges = tv % 10
+			trinket_kind = TRINKET_KINDS[clampi(tv / 10, 0, TRINKET_KINDS.size() - 1)]
 			trinket_cd = s[o + 13]
 			trinket_cd_total = s[o + 14]
 	o += 15

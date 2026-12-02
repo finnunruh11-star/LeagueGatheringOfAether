@@ -326,6 +326,22 @@ lime, c2 red, c3 violet, c4 orange, c5 cyan), and `none`. They come from `assets
 | `animation` | replays one of the caster's sprite animations: `action` "attack" / "cast" / "cast_q" ... "cast_r" / "cast_r_recast", `windup` 0 |
 | `camera` | points the caster's camera at the target (`focus` "target", or "self") for `duration` 1 second |
 
+### Pithing Needle (nothing to do for you)
+The Pithing Needle item (and Anathema's Chains) lets a player pick an enemy whose formulas can't scale with
+that player's stats. **You don't need to do anything for it**: every number and condition the engine
+works out through `Effects.num` / `Effects.damage_type` (all effect fields, `if`, `chance`, `force_crit`,
+live dots, kit code that calls `Effects.num`...) is checked automatically. When the caster is the
+picked enemy and the target (or a mark's holder) is the Needle owner, everything the formula reads about
+them is tried at 0 and at 9999 and the best value for the owner is used:
+- target variables `t_...` (also new ones you add to `VARS`) except health and "what kind of unit" ones
+  (`t_hp`, `t_max_hp`, `t_missing_hp`, `t_bonus_hp`, `t_shield`, `t_champion`, `t_ranged`...),
+- stats named in calls like `t_stat('lethality')` / `h_stat('tenacity')` (not `max_hp`),
+- any other `t_`/`h_` function (except `t_has`, `t_has_any`, `t_stacks`, `t_facing_away`, `h_hp`,
+  `h_dist`): then all of the owner's stats are pinned at once.
+A damage type chosen from their stats becomes the type they resist best. The only thing it can't see is
+GDScript kit code that reads a target's `stats` directly to compute damage - work such formulas out
+with `Effects.num` instead (which is the normal way anyway).
+
 ## Passive triggers
 ```jsonc
 "triggers": [

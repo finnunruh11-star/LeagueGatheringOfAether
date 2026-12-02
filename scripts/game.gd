@@ -66,6 +66,7 @@ var prefs := {
 	"fullscreen": false,        # borderless fullscreen window (F11 or Alt+Enter toggles it)
 	"target_champs_mode": "hold", # target-champions-only key: "hold", "toggle", or "always" on
 	"autobuy": false,
+	"rec_mode": "dynamic",       # recommended build: "dynamic" (suggested from the game) or "preset"
 	"summoners": ["flash", "ignite"],
 	"runes": {},
 	"builds": {},               # character id -> [item ids]: what autobuy buys, in order

@@ -195,12 +195,162 @@ static func num(v, ctx: Dictionary, def := 0.0) -> float:
 	if v is String:
 		if v.is_valid_float():
 			return v.to_float()
+		var pinned = _needle_num(v, ctx)
+		if pinned != null:
+			return pinned
 		var r = _eval(v, ctx)
 		if r is bool:
 			return 1.0 if r else 0.0
 		if r is float or r is int:
 			return float(r)
 	return def
+
+
+## Pithing Needle (and Anathema's Chains): the chosen enemy's formulas can't scale with the holder's stats.
+## This works for every number any effect computes (damage, durations, slows, conditions, damage types...),
+## including characters and items that don't exist yet: whenever a formula with the chosen enemy as caster
+## and the holder as target (or as the "holder" of a mark/buff) reads something about the holder, each
+## thing it reads is tried at 0 and at 9999 and the value best for the holder is used (normally the
+## lowest). Nothing has to be marked up by whoever writes the formula. What it reads is found from the
+## formula's text:
+##   - every target variable "t_..." (also ones added to VARS later) except NEEDLE_KEEP_VARS,
+##   - every stat named in a call like t_stat('lethality') / h_stat('tenacity') except NEEDLE_KEEP_STATS,
+##   - any other function starting with "t_" or "h_" (except NEEDLE_KEEP_FUNCS): then all of the
+##     holder's stats are pinned together, since we can't know which one it reads.
+## Stats are pinned by swapping the holder's whole stats dictionary for the evaluation, so every way of
+## reading them is caught. Health (and shields) and what kind of unit the holder is still count.
+const NEEDLE_MARK := "pithing_needle_mark"
+const NEEDLE_LOW := 0.0
+const NEEDLE_HIGH := 9999.0
+const NEEDLE_KEEP_VARS := ["t_hp", "t_max_hp", "t_missing_hp", "t_bonus_hp", "t_shield", "t_bond", "t_champion",
+	"t_minion", "t_structure", "t_ranged", "t_self", "t_summon", "t_ward", "t_monster", "t_large_monster", "t_epic"]
+const NEEDLE_KEEP_STATS := ["max_hp", "hp_regen", "hp_regen_percent"]
+const NEEDLE_KEEP_FUNCS := ["t_has", "t_has_any", "t_stacks", "t_facing_away", "h_hp", "h_dist"]
+## Target variables that are really stats: pinned through the stats swap.
+const NEEDLE_STAT_VARS := {"t_armor": "armor", "t_mr": "magic_resist", "t_ms": "move_speed", "t_max_mana": "max_mana"}
+const NEEDLE_MAX_KEYS := 8
+static var _needle_keys := {}      # formula -> Array of pins it needs ("t_level", "stat:armor", "*")
+static var _needle_frame := -1
+static var _needle_any := false
+static var _ident_re: RegEx
+static var _statarg_re: RegEx
+
+
+## Whether `c`'s formulas against `t` fall under t's Pithing Needle (t chose c with it). Summons count as
+## their owner.
+static func needled(c, t) -> bool:
+	if not (is_instance_valid(c) and c is Unit and is_instance_valid(t) and t is Champion and c != t):
+		return false
+	var f := Engine.get_physics_frames()
+	if f != _needle_frame:
+		# Cheap early-out: nobody owns the item, nothing to do.
+		_needle_frame = f
+		_needle_any = Game.world != null and Game.world.champions.values().any(func(ch): return is_instance_valid(ch) \
+			and (ch.has_item("pithing_needle") or ch.has_item("anathemas_chains")))
+	if not _needle_any:
+		return false
+	var src: Unit = c
+	if c is Summon and is_instance_valid(c.owner_unit):
+		src = c.owner_unit
+	return not src.find_status(NEEDLE_MARK, t).is_empty() and (t.has_item("pithing_needle") or t.has_item("anathemas_chains"))
+
+
+## The holder a formula in `ctx` must be protected from reading, or null.
+static func _needle_unit(ctx: Dictionary) -> Unit:
+	if ctx.has("_needle"):
+		return null   # already pinning (no nesting)
+	var c = ctx.get("caster")
+	for k in ["target", "holder"]:
+		var u = ctx.get(k)
+		if needled(c, u):
+			return u
+	return null
+
+
+## What a formula reads about its target/holder (cached per formula text).
+static func _needle_pins(v: String) -> Array:
+	if _needle_keys.has(v):
+		return _needle_keys[v]
+	if _ident_re == null:
+		_ident_re = RegEx.create_from_string("(?<![A-Za-z0-9_'\"])([th]_[A-Za-z0-9_]+)\\s*(\\()?")
+		_statarg_re = RegEx.create_from_string("(?<![A-Za-z0-9_])([th]_[A-Za-z0-9_]+)\\s*\\(\\s*['\"]([A-Za-z0-9_]+)['\"]")
+	var keys: Array = []
+	for m in _ident_re.search_all(v):
+		var id := m.get_string(1)
+		var call := m.get_string(2) != ""
+		var key := ""
+		if call:
+			if id in ["t_stat", "h_stat"] or id in NEEDLE_KEEP_FUNCS:
+				continue
+			key = "*"   # an unknown function about the holder: pin everything
+		elif id in VARS and not id in NEEDLE_KEEP_VARS:
+			key = "stat:" + NEEDLE_STAT_VARS[id] if NEEDLE_STAT_VARS.has(id) else id
+		if key != "" and not keys.has(key):
+			keys.append(key)
+	for m in _statarg_re.search_all(v):
+		var n := m.get_string(2)
+		if m.get_string(1) in NEEDLE_KEEP_FUNCS:
+			continue   # status ids (t_has('x')) aren't stats
+		if not n in NEEDLE_KEEP_STATS and not keys.has("stat:" + n):
+			keys.append("stat:" + n)
+	if keys.size() > NEEDLE_MAX_KEYS:
+		keys = keys.slice(0, NEEDLE_MAX_KEYS - 1) + ["*"]
+	_needle_keys[v] = keys
+	return keys
+
+
+## Runs formula `v` once for every combination of 0 / 9999 for what it reads about `u`.
+## Returns the raw results (null ones dropped).
+static func _needle_runs(v: String, ctx: Dictionary, u: Unit, keys: Array) -> Array:
+	var real: Dictionary = u.stats
+	var out: Array = []
+	for mask in 1 << keys.size():
+		var pin := {}
+		for i in keys.size():
+			pin[keys[i]] = NEEDLE_HIGH if mask & (1 << i) else NEEDLE_LOW
+		var fake := real.duplicate()
+		for k in fake:
+			if k in NEEDLE_KEEP_STATS or not (fake[k] is float or fake[k] is int):
+				continue
+			if pin.has("stat:" + k):
+				fake[k] = pin["stat:" + k]
+			elif pin.has("*"):
+				fake[k] = pin["*"]
+		ctx["_needle"] = pin
+		ctx["_needle_u"] = u
+		u.stats = fake
+		var r = _eval(v, ctx)
+		u.stats = real
+		ctx.erase("_needle")
+		ctx.erase("_needle_u")
+		if r != null:
+			out.append(r)
+	return out
+
+
+## num() under a Pithing Needle: the lowest value (or the highest where ctx._needle_dir < 0, e.g. the
+## enemy's own damage reduction when the holder hits them). Returns null if no pin applies.
+static func _needle_num(v: String, ctx: Dictionary):
+	var u := _needle_unit(ctx)
+	if u == null:
+		return null
+	var keys := _needle_pins(v)
+	if keys.is_empty():
+		return null
+	var best = null
+	var lowest := float(ctx.get("_needle_dir", 1)) >= 0.0
+	for r in _needle_runs(v, ctx, u, keys):
+		var f := (1.0 if r else 0.0) if r is bool else (float(r) if r is float or r is int else NAN)
+		if is_nan(f):
+			continue
+		if best == null or (f < best if lowest else f > best):
+			best = f
+	return best
+
+
+## Kept for callers of the first version: every num() is protected now.
+static func dmg_num(v, ctx: Dictionary, def := 0.0) -> float:
+	return num(v, ctx, def)
 
 
 ## Tooltip text with live numbers: every {expression} is replaced by its value for `ctx`
@@ -230,6 +380,22 @@ static func damage_type(v, ctx: Dictionary, def := "magic") -> String:
 	var s := str(v)
 	if s in DAMAGE_TYPES:
 		return s
+	var nu := _needle_unit(ctx)
+	if nu != null and not _needle_pins(s).is_empty():
+		# Under a Pithing Needle a damage type picked from the holder's stats is the one they resist best.
+		var best := ""
+		var bm := INF
+		for r2 in _needle_runs(s, ctx, nu, _needle_pins(s)):
+			var t2 := str(r2)
+			if not t2 in DAMAGE_TYPES:
+				continue
+			var src: Unit = ctx.get("caster")
+			var m := 1.0 if t2 == "true" else nu._mitigation(nu.stats.armor if t2 == "physical" else nu.stats.magic_resist, src, t2 == "physical")
+			if m < bm:
+				bm = m
+				best = t2
+		if best != "":
+			return best
 	var r = _eval(s, ctx)
 	var out := str(r) if r is String or r is StringName else ""
 	return out if out in DAMAGE_TYPES else def
@@ -498,6 +664,12 @@ static func _values(ctx: Dictionary) -> Array:
 	# cast_dist: from the caster to the aimed point (ground-targeted abilities, e.g. a crescent at that distance).
 	if cv and ctx.get("pos") is Vector2:
 		vals[78] = c.global_position.distance_to(ctx.pos)
+	var pin = ctx.get("_needle")
+	if pin is Dictionary and ctx.get("_needle_u") == t:
+		for k in pin:
+			var vi := VARS.find(k)
+			if vi >= 0:
+				vals[vi] = float(pin[k])
 	return vals
 
 
@@ -534,7 +706,7 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 		"damage":
 			var u := _unit(e, ctx)
 			if u and not _blocked(u, ctx, bool(e.get("spellshieldable", false))):
-				var amt := num(e.get("amount"), ctx, 50.0) * rmult
+				var amt := dmg_num(e.get("amount"), ctx, 50.0) * rmult
 				var hit := _hit(e, ctx, u)
 				hit.cast = int(ctx.get("cast_id", 0))   # shared by every hit of one ability cast (kits' "dealt" hook)
 				var c := _caster(ctx)
@@ -649,7 +821,7 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			var u := _unit(e, ctx)
 			if u and (type == "hot" or not _blocked(u, ctx)):
 				var iv := maxf(num(e.get("interval"), ctx, 0.5), 0.1)
-				var amount := num(e.get("amount"), ctx, 20.0) * rmult
+				var amount := (dmg_num(e.get("amount"), ctx, 20.0) if type == "dot" else num(e.get("amount"), ctx, 20.0)) * rmult
 				var hc := _caster(ctx)
 				if type == "hot" and hc and hc.hooks.has("heal_mult"):
 					amount *= float(hc.hooks.heal_mult.call(hc, ctx))
@@ -737,7 +909,14 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 		"modify_damage":
 			var info = ctx.get("dmg_info")
 			if info is Dictionary:
+				# Under a Pithing Needle, a chosen enemy changing damage they take reads the holder's stats as
+				# whatever makes that damage highest.
+				var flip: bool = ctx.get("_victim") != null and ctx.get("_victim") == ctx.get("caster")
+				if flip:
+					ctx["_needle_dir"] = -1
 				info.amount = maxf(float(info.amount) * num(e.get("mult"), ctx, 1.0) + num(e.get("add"), ctx, 0.0), 0.0)
+				if flip:
+					ctx.erase("_needle_dir")
 		"transform":
 			var c := _caster(ctx)
 			if c is Champion:
