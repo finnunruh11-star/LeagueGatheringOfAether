@@ -590,7 +590,7 @@ func modal_open() -> bool:
 
 ## Key labels and tooltips after the key bindings changed.
 func refresh_controls() -> void:
-	help_label.text = Controls.help_text(Game.prefs.move_mode)
+	help_label.text = Controls.help_text(Game.prefs.move_mode, _tray_slot != "")
 	for key in plus_buttons:
 		plus_buttons[key].tooltip_text = "Level up (Ctrl+%s)" % Controls.label("ability_" + key)
 	trinket_box.tooltip_text = "%s (%s)\n%s" % [Champion.TRINKET.name, Controls.label("trinket"), Champion.TRINKET.description]
@@ -1089,6 +1089,8 @@ func _ping_text(c: Control, at: Vector2, text: String, tint: Color) -> void:
 func _update_variant_tray(ch: Champion) -> void:
 	var slot := world.select_slot() if ch != null else ""
 	variant_tray.visible = slot != "" and not world.ended
+	if (slot != "") != (_tray_slot != ""):
+		help_label.text = Controls.help_text(Game.prefs.move_mode, slot != "")
 	_tray_slot = slot
 	if not variant_tray.visible:
 		return
@@ -1163,26 +1165,32 @@ func _draw_select_wheel(c: Control) -> void:
 	var order := ch.select_order(slot)
 	if order.is_empty():
 		return
-	var rect := Rect2(Vector2.ZERO, c.size).grow(-112.0)
+	var rad := 150.0
+	var rect := Rect2(Vector2.ZERO, c.size).grow(-rad - 4.0)
 	var center: Vector2 = Vector2(sw.origin).clamp(rect.position, rect.end) if rect.has_area() else c.size * 0.5
 	var hover := world.select_wheel_pick(get_viewport().get_mouse_position())
 	var picked := str(ch.selected.get(slot, ""))
 	var variants: Dictionary = ch.def.abilities[slot].variants
 	var n := order.size()
-	c.draw_circle(center, 110.0, Color(0.04, 0.06, 0.09, 0.88))
-	c.draw_arc(center, 110.0, 0.0, TAU, 64, Color(0.4, 0.75, 1.0, 0.55), 2.0, true)
+	c.draw_circle(center, rad, Color(0.04, 0.06, 0.09, 0.88))
+	c.draw_arc(center, rad, 0.0, TAU, 72, Color(0.4, 0.75, 1.0, 0.55), 2.0, true)
+	for i in n:
+		var edge := -PI * 0.5 + TAU * (i + 0.5) / n
+		c.draw_line(center + Vector2.from_angle(edge) * 54.0, center + Vector2.from_angle(edge) * (rad - 6.0), Color(0.4, 0.75, 1.0, 0.2), 1.5, true)
 	for i in n:
 		var v: String = order[i]
 		var vab: Dictionary = variants[v]
 		var ang := -PI * 0.5 + TAU * i / n
-		var at := center + Vector2.from_angle(ang) * 72.0
+		var at := center + Vector2.from_angle(ang) * 100.0
 		var hot := v == hover
 		if hot:
-			var pts := PackedVector2Array([center])
+			var pts := PackedVector2Array()
 			for k in 9:
-				pts.append(center + Vector2.from_angle(ang - PI / n + TAU / n * k / 8.0) * 108.0)
-			c.draw_colored_polygon(pts, Color(0.35, 0.7, 1.0, 0.24))
-		var sz := 42.0 if hot else 34.0
+				pts.append(center + Vector2.from_angle(ang - PI / n + TAU / n * k / 8.0) * (rad - 2.0))
+			for k in 9:
+				pts.append(center + Vector2.from_angle(ang + PI / n - TAU / n * k / 8.0) * 54.0)
+			c.draw_colored_polygon(pts, Color(0.35, 0.7, 1.0, 0.26))
+		var sz := 58.0 if hot else 46.0
 		var r := Rect2(at - Vector2(sz, sz) * 0.5, Vector2(sz, sz))
 		if vab.icon != null:
 			c.draw_texture_rect(vab.icon, r, false)
@@ -1191,13 +1199,19 @@ func _draw_select_wheel(c: Control) -> void:
 		var left := float(ch.banks[slot].get(v, 0.0))
 		if left > 0.0:
 			c.draw_rect(r, Color(0, 0, 0, 0.55))
-			c.draw_string_outline(font, at + Vector2(-30, 6), str(ceili(left)), HORIZONTAL_ALIGNMENT_CENTER, 60, 15, 4, Color.BLACK)
-			c.draw_string(font, at + Vector2(-30, 6), str(ceili(left)), HORIZONTAL_ALIGNMENT_CENTER, 60, 15)
+			c.draw_string_outline(font, at + Vector2(-30, 7), str(ceili(left)), HORIZONTAL_ALIGNMENT_CENTER, 60, 17, 4, Color.BLACK)
+			c.draw_string(font, at + Vector2(-30, 7), str(ceili(left)), HORIZONTAL_ALIGNMENT_CENTER, 60, 17)
 		c.draw_rect(r, Color(1.0, 0.85, 0.35) if v == picked else Color(0.6, 0.75, 0.9, 0.7), false, 2.5 if v == picked else 1.5)
-		_ping_text(c, at + Vector2(0, sz * 0.5 + 13.0), "%d %s" % [i + 1, vab.name], Color.WHITE if hot else Color(0.75, 0.8, 0.88))
+		# The number key that picks it while the wheel is open.
+		var badge := Rect2(r.position + Vector2(-5, -5), Vector2(16, 16))
+		c.draw_rect(badge, Color(0.02, 0.03, 0.05, 0.9))
+		c.draw_string(font, badge.position + Vector2(0, 12.5), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 16, 12, Color(0.9, 0.92, 1.0))
+	# The middle names the gadget the cursor points at (or the one in hand).
+	c.draw_circle(center, 52.0, Color(0.02, 0.03, 0.05, 0.92))
+	c.draw_arc(center, 52.0, 0.0, TAU, 48, Color(0.4, 0.75, 1.0, 0.35), 1.5, true)
 	var label := hover if hover != "" else picked
 	if variants.has(label):
-		_ping_text(c, center + Vector2(0, 5), variants[label].name, Color(1.0, 0.9, 0.6))
+		_ping_text(c, center + Vector2(0, 5), variants[label].name, Color(1.0, 0.9, 0.6) if hover != "" else Color(0.8, 0.85, 0.92))
 
 
 func _draw_bar(c: Control) -> void:

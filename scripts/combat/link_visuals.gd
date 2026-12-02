@@ -21,7 +21,8 @@ var w: World
 
 
 ## A prop from the character's props/props.json ({} if it has none): {"bomb": {"sheet", "frame_width",
-## "frame_height", "frames", "fps", "anchor", "scale"}}. Read once per loaded character.
+## "frame_height", "frames", "fps", "anchor", "scale", "top"}} ("top": a standing prop's top face, in frame
+## pixels, e.g. where Link stands on an ice pillar). Read once per loaded character.
 static func prop(char_id: String, prop_name: String) -> Dictionary:
 	var d = Game.characters.get(char_id)
 	if not _props.has(char_id) or not is_same(_props_src.get(char_id), d):
@@ -39,9 +40,11 @@ static func prop(char_id: String, prop_name: String) -> Dictionary:
 					var fw := maxi(int(p.get("frame_width", tex.get_width())), 1)
 					var fh := maxi(int(p.get("frame_height", tex.get_height())), 1)
 					var an = p.get("anchor", [fw * 0.5, fh * 0.5])
+					var top = p.get("top")
 					table[str(k)] = {"tex": tex, "fw": fw, "fh": fh, "frames": maxi(int(p.get("frames", 1)), 1),
 						"fps": maxf(float(p.get("fps", 12.0)), 0.1), "scale": float(p.get("scale", 1.0)),
-						"anchor": Vector2(float(an[0]), float(an[1])) if an is Array and an.size() == 2 else Vector2(fw, fh) * 0.5}
+						"anchor": Vector2(float(an[0]), float(an[1])) if an is Array and an.size() == 2 else Vector2(fw, fh) * 0.5,
+						"top": Vector2(float(top[0]), float(top[1])) if top is Array and top.size() == 2 else Vector2.INF}
 		_props[char_id] = table
 		_props_src[char_id] = d
 	return _props[char_id].get(prop_name, {})
@@ -305,23 +308,29 @@ static func draw_link(ch: Champion, n: Node2D) -> void:
 	var face := Vector2.from_angle(ch.face_angle)
 	var mine: bool = w.local_champion == ch
 	# Master Sword ready: a cyan glint orbiting the sword arm (everyone sees it: poke him below 90% to stop it).
-	if v.get("beam", false):
+	if v.get("b", false):
 		var a := now * 3.0
 		var hand := Vector2(face.x * 26.0, -46.0 + face.y * 12.0)
 		n.draw_texture_rect(Vfx.glow(), Rect2(hand - Vector2(20, 20), Vector2(40, 40)), false, Color(COL_BEAM, 0.45 + 0.15 * sin(now * 6.0)))
 		for i in 3:
 			var p := hand + Vector2.from_angle(a + i * TAU / 3.0) * 16.0
 			n.draw_circle(p, 2.5, Color(1, 1, 1, 0.9))
-	# The raised shield: a front arc, gold while a parry is possible.
-	var sh_to := float(v.get("shield_to", -1.0))
+	# The raised shield: its guarded arc in front, gold while a Perfect Parry is possible.
+	var sh_to := float(v.get("s", -1.0))
 	if now < sh_to:
-		var parry := now < float(v.get("parry_to", -1.0))
-		var half := deg_to_rad(70.0)
+		var parry := now < float(v.get("p", -1.0))
+		var half := deg_to_rad(float(v.get("a", 140.0))) * 0.5
 		var col := COL_GOLD if parry else Color(0.55, 0.78, 1.0)
 		var r: float = ch.radius + 22.0
-		n.draw_arc(Vector2(0, -20), r, ch.face_angle - half, ch.face_angle + half, 24, Color(col, 0.9 if parry else 0.6), 7.0 if parry else 4.0, true)
+		var pts := PackedVector2Array()
+		for i in 17:
+			pts.append(Vector2(0, -20) + Vector2.from_angle(ch.face_angle - half + 2.0 * half * i / 16.0) * r)
+		for i in 17:
+			pts.append(Vector2(0, -20) + Vector2.from_angle(ch.face_angle + half - 2.0 * half * i / 16.0) * (r - 14.0))
+		n.draw_colored_polygon(pts, Color(col, 0.28 if parry else 0.16))
+		n.draw_arc(Vector2(0, -20), r, ch.face_angle - half, ch.face_angle + half, 24, Color(col, 0.95 if parry else 0.6), 7.0 if parry else 4.0, true)
 		if parry:
-			n.draw_arc(Vector2(0, -20), r + 9.0, ch.face_angle - half, ch.face_angle + half, 24, Color(1, 1, 1, 0.5), 2.0, true)
+			n.draw_arc(Vector2(0, -20), r + 9.0, ch.face_angle - half, ch.face_angle + half, 24, Color(1, 1, 1, 0.6), 2.0, true)
 	# Charging: the spin glow, or the bow's light (a Triforce at full charge) and its aim thread.
 	if ch.charge_slot == "q":
 		var k := ch.charge_amount
@@ -337,7 +346,7 @@ static func draw_link(ch: Champion, n: Node2D) -> void:
 		if k >= 0.999:
 			_triforce(n, Vector2(0, -130), 14.0 + 2.0 * sin(now * 8.0), Color(COL_GOLD, 0.9))
 	# Vantage: the extra sight range, for Link's player.
-	if mine and v.get("perch", false):
+	if mine and v.get("pe", false):
 		n.draw_arc(Vector2(0, 0), 900.0, 0.0, TAU, 96, Color(COL_BEAM, 0.25), 2.0, true)
 
 

@@ -10,6 +10,10 @@ godot --headless --path . -- --auto=practice --map=arena --char=link --selftest=
 godot --headless --path . -- --auto=practice --map=arena --char=link --selftest --only=link
 ```
 
+With a window (not `--headless`), `--selftest=link_show --shot=C:/tmp/show` stages the kit's key moments (strike and
+beam, Great Spin, parry, gadgets, Hookshot onto the ice, Vantage, bomb blast, full bow, Light Arrow hit, pouch
+wheel, fairy) and saves a screenshot of each, for checking the visuals by eye.
+
 - `link_engine` checks the generic engine features Link introduced, on stock characters (so it doesn't
   depend on his numbers): recast chains, charged abilities (minimum, auto-release, Stop refund, interrupt
   cooldown), selectable variants (own cooldowns, shared lockout, cooldown cuts, `@next` / `@prev`), the `pin`
@@ -41,6 +45,28 @@ godot --headless --path . -- --auto=practice --map=arena --char=link --selftest 
     slows and reveals; Stop refunds 75%; a stun interrupts it (25 s cooldown); it splits in three through his
     ice pillar (Prism) and sets off his bomb.
   - **River:** Cryonis on water makes a bigger floe he can step onto. **Death** stops everything in progress.
+
+## Balance reference
+
+Full rotation (Light Arrow at full charge, Remote Bomb, Boomerang, the three Hero's Blade strikes with a full
+Great Spin and beams, 2 s of basic attacks) on a level-matched Sir Bonk without items, whose health is refilled
+between abilities, measured with the item test harness (all ranks maxed for the level). G. and Clorinde run all
+four abilities plus 2 s of attacks; Ember is a mage reference with the same AP items as Link.
+
+| Level | Link AD | G. (AD) | Clorinde (AD) | Link AP | Ember (AP) |
+|---|---:|---:|---:|---:|---:|
+| 6 (no items) | 1455 | 1216 | 1095 | - | - |
+| 11 (2 items) | 2110 | 2043 | 1330 | 2313 | 3319 |
+| 16 (4 items) | 2675 | 2719 | 1521 | 3499 | 5043 |
+
+AD: Divine Sunderer, Black Cleaver (+ Sterak's Gage, Death's Dance). AP: Riftmaker, Lich Bane (+ Rod of Ages,
+Rabadon's Deathcap). The AP build trades the AD build's durability for more burst (its magic damage also meets
+Sir Bonk's lower magic resist); a real mage still deals far more. Link's early lead comes from sword beams,
+which stop as soon as he drops below 90% health. Rerun one row with, for example:
+```
+godot --headless --path . -- --auto=practice --map=arena --itemtest=divine_sunderer,black_cleaver --char=link --level=11
+    --steps=cast_now:r,wait:3.4,ehp:1,etp:1050/750,cast_beyond:e=200,wait:0.7,cast_now:e,wait:0.5,ehp:1,etp:1050/750,cmdarg:select_variant=e/boomerang,cast_now:e,wait:1.4,ehp:1,etp:1050/750,cast_now:q,wait:0.45,cast_now:q,wait:0.5,cast_now:q,wait:1.9,ehp:1,etp:1050/750,attack:2,stats
+```
 
 ## Hands-on checklist (Practice, Training Arena)
 

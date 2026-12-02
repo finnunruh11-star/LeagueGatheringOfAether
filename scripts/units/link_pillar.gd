@@ -19,6 +19,7 @@ var c_def := {}
 var _wall_id := 0
 var _body: StaticBody2D = null
 var _broken := false
+var _dead_since := -1.0
 
 
 func setup(d: Dictionary) -> void:
@@ -107,8 +108,11 @@ func rising() -> bool:
 	return age < RISE
 
 
-## How high Link stands on top of it.
+## How high the top face is above the ground, in pixels (the art's "top" mark, or the stand-in block's).
 func top() -> float:
+	var p := LinkVisuals.prop(char_id, "pillar")
+	if not p.is_empty() and Vector2(p.top).is_finite():
+		return (p.anchor.y - p.top.y) * float(p.scale) * (half / 55.0)
 	return HEIGHT * (half / 55.0) * (0.5 if river else 1.0)
 
 
@@ -156,7 +160,7 @@ func _on_death() -> void:
 		_body.queue_free()
 		_body = null
 	world.fx("link_vfx", {"k": "shatter", "p": global_position, "r": half, "v": owner_id})
-	world.despawn_later(self, 0.2)
+	world.despawn_later(self, 0.45)   # long enough for the "pillar_break" animation
 
 
 func _free_wall() -> void:
@@ -176,9 +180,22 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	age += delta
-	if puppet and dead and _wall_id != 0:
-		_free_wall()
+	if dead:
+		if _dead_since < 0.0:
+			_dead_since = age
+		if puppet and _wall_id != 0:
+			_free_wall()
+		queue_redraw()
 	super._process(delta)
+
+
+## Broken: the "pillar_break" animation plays where it stood (Unit draws nothing for the dead).
+func _draw() -> void:
+	if dead:
+		if _dead_since >= 0.0:
+			LinkVisuals.draw_prop(self, char_id, "pillar_break", Vector2.ZERO, age - _dead_since, 0.0, half / 55.0, Color.WHITE, false)
+		return
+	super._draw()
 
 
 func _draw_ground() -> void:

@@ -25,6 +25,7 @@ extends RefCounted
 const COUNTER := "link_counter"   # after a Perfect Parry: the next Q strike is instant and stronger
 const AIR := "link_air"           # in one of his own leaps (Bomb Jump, Hookshot zip, vault, perch leap)
 const PERCH := "link_perch"       # standing on one of his ice pillars (Vantage)
+const PERCH_SORT := Vector2(0, 1) # on a pillar he stands a pixel in front of its center, so he draws over it
 const SHIELD := "link_shield"     # the shield is raised (the W recast lives while this does)
 
 ## Sound cues: [synthesized stand-in, volume dB, pitch, random pitch +-]. A file for a cue goes in
@@ -82,7 +83,7 @@ static func register() -> void:
 	Kits.add_fx("link_state", func(_w: World, d: Dictionary) -> void: _check_world(); vis[int(d.get("v", 0))] = d)
 	Kits.add_fx("link_vfx", func(w: World, d: Dictionary) -> void: LinkVisuals.play(w, d))
 	Kits.add_fx("link_sfx", func(w: World, d: Dictionary) -> void: play_sfx(w, d))
-	Kits.add_fx("link_stasis", func(_w: World, d: Dictionary) -> void: _stasis_fx(d))
+	Kits.add_fx("link_stasis", func(w: World, d: Dictionary) -> void: _stasis_fx(w, d))
 
 
 static func install(ch: Champion) -> void:
@@ -865,14 +866,16 @@ static func _perch(ch: Champion, st: Dictionary, p) -> void:
 		return
 	st.perch = p.net_id
 	st.reveal_t = 0.0
-	ch.global_position = p.global_position
+	ch.global_position = p.global_position + PERCH_SORT
 	ch.path = PackedVector2Array()
 	ch.move_goal = null
 	ch.velocity = Vector2.ZERO
 	ch.add_status({"type": "buff", "id": PERCH, "time": 600.0, "anim_set": "perch",
 		"add": {"vision": num(ch, "vantage", "vision", 200.0), "phase_walls": 1.0}, "mult": {}}, ch, PERCH)
 	ch.recompute_stats()   # walls stop pushing him right away (phase_walls), not from the next frame
-	ch.world.fx("lift", {"v": ch.net_id, "h": p.top()})
+	# His feet (the sprite's offset below his position) go onto the pillar's top face.
+	var feet: float = ch.sprite_info.offset.y if ch.sprite_info != null else 0.0
+	ch.world.fx("lift", {"v": ch.net_id, "h": p.top() + feet})
 	ch.world.fx("link_vfx", {"k": "dust", "p": ch.global_position + Vector2(0, -p.top()), "v": ch.net_id})
 	sfx(ch, "perch")
 	_send_state(ch, st)
@@ -923,7 +926,7 @@ static func _tick_perch(ch: Champion, st: Dictionary, delta: float) -> void:
 		var dir := to.normalized() if to.length() > 1.0 else Vector2.from_angle(ch.face_angle)
 		leap(ch, dir, p.half + ch.pathing_radius() + 50.0, "hop", 0.3, 40.0, "")
 		return
-	ch.global_position = p.global_position
+	ch.global_position = p.global_position + PERCH_SORT
 	ch.velocity = Vector2.ZERO
 	# Lookout: enemies around are revealed (also in brush).
 	st.reveal_t = float(st.reveal_t) - delta
@@ -1233,8 +1236,9 @@ static func _tick_flights(ch: Champion, st: Dictionary) -> void:
 			break
 
 
-static func _stasis_fx(d: Dictionary) -> void:
+static func _stasis_fx(w: World, d: Dictionary) -> void:
 	_check_world()
+	LinkVisuals.node(w)   # the node that draws the chains and the energy arrow
 	var id := int(d.get("t", 0))
 	if d.get("e", false):
 		stasis.erase(id)

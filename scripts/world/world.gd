@@ -104,6 +104,7 @@ var pings := PINGS.new()
 var _charge_key := ""              # the ability key held down to charge it (released = fire)
 var _aim_send_t := 0.0
 var _aim_sent := Vector2.INF       # last cursor position streamed to the host while charging / tracking
+var _player_cast_t := -100.0       # when the local player last cast an ability (cursor tracking follows it)
 var select_wheel := {}             # the open variant wheel of a "select" ability: {slot, origin (screen), t}
 
 
@@ -1621,6 +1622,7 @@ func _action_cast(slot: String) -> void:
 	var ab = aim_ability(slot)
 	if c == null or ab == null or ended:
 		return
+	_player_cast_t = _now()
 	if c.dead or channeling(slot) or (c.sion != null and c.sion.form == SionKit.ZOMBIE):
 		_cast(slot)
 		return
@@ -1786,6 +1788,7 @@ func _cast(slot: String, at := Vector2.INF, tid_override := -1) -> void:
 	var c := local_champion
 	if c == null or ended:
 		return
+	_player_cast_t = _now()
 	var ab = aim_ability(slot)
 	if ab == null or (c.dead and not (not slot in Champion.SLOTS and ab.get("while_dead", false))):
 		return
@@ -1866,11 +1869,12 @@ func _charge_aim(slot := "") -> Vector2:
 	return cursor_world()
 
 
-## While the local champion charges an ability (or a kit tracks its cursor, like Link's shield), the
-## cursor is sent to the host up to 15 times a second so the champion faces and aims where you point.
+## While the local player holds a charged ability's key (or a kit tracks the cursor, like Link's shield, after
+## the player's own cast), the cursor is sent to the host up to 15 times a second so the champion faces and
+## aims where you point. Casts the player didn't make (autopilot, scripts) keep their own aim.
 func _stream_aim(delta: float) -> void:
 	var c := local_champion
-	if c == null or ended or c.dead or not (c.charge_slot != "" or c.track_aim or _charge_key != ""):
+	if c == null or ended or c.dead or not (_charge_key != "" or (c.track_aim and _now() - _player_cast_t < 3.0)):
 		return
 	_aim_send_t -= delta
 	if _aim_send_t > 0.0:

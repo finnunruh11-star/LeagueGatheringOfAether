@@ -777,7 +777,8 @@ godot --path <project folder> -- --auto=practice --map=arena --selftest --only=m
 ```
 Ava, G. and Sniff have scripted tests with the expected numbers in `characters/ava/TEST.md`,
 `characters/g/TEST.md` and `characters/sniff/TEST.md`. Extra itemtest steps for kits: `counter:ID=V`, `cmdarg:NAME=ARG` (e.g.
-`cmdarg:rank_up=q`), `kit` (prints counters, offers, marks and badges).
+`cmdarg:rank_up=q`; several arguments separated by `/`, e.g. `cmdarg:select_variant=e/boomerang`), `kit` (prints counters,
+offers, marks and badges).
 
 For combos, the item test harness also works without items and logs every hit, heal, status and
 Bond of Life change, e.g. Clorinde's Night Vigil loop (`behind` puts a dummy behind the enemy to

@@ -217,8 +217,8 @@ static func action_of(ev: InputEvent, mode: String) -> String:
 	return ""
 
 
-## The bottom-left controls reminder in a match.
-static func help_text(mode: String) -> String:
+## The bottom-left controls reminder in a match (`select`: the champion has an ability with selectable versions).
+static func help_text(mode: String, select := false) -> String:
 	var abil := label("ability_q") + label("ability_w") + label("ability_e") + label("ability_r")
 	if abil.length() != 4:
 		abil = "%s %s %s %s" % [label("ability_q"), label("ability_w"), label("ability_e"), label("ability_r")]
@@ -235,6 +235,8 @@ static func help_text(mode: String) -> String:
 		var cast_hint: String = {"quick": "cast", "indicator": "aim/release", "normal": "aim/click"}.get(Game.prefs.cast_mode, "cast")
 		parts.append("%s %s" % [abil, cast_hint])
 	parts.append("Ctrl+%s level up" % abil.replace(" ", ""))
+	if select and code_of("ability_select") != "":
+		parts.append("%s select" % label("ability_select"))
 	parts.append("%s/%s summoners" % [label("summoner_1"), label("summoner_2")])
 	var item_keys := PackedStringArray()
 	for i in 6:

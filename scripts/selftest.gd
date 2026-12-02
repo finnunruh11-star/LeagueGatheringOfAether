@@ -75,6 +75,9 @@ func _ready() -> void:
 	if Game.cmdline.get("selftest") == "link":
 		await _test_link()
 		return
+	if Game.cmdline.get("selftest") == "link_show":
+		await _link_show()
+		return
 	for e in world.entities.values():
 		if e is Dummy:
 			world.despawn(e)
@@ -2836,3 +2839,110 @@ func _test_link() -> void:
 	await _frames(2)
 	print("[link] ", "passed" if passed else "failed")
 	get_tree().quit(0 if passed else 1)
+
+
+func _snap(label: String) -> void:
+	await RenderingServer.frame_post_draw
+	var path := "%s_%s.png" % [str(Game.cmdline.get("shot", "user://link_show")), label]
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[link_show] ", path)
+
+
+## Screenshots of Link's kit in motion, for checking the visuals by eye (needs a window, not --headless):
+##   godot --path . -- --auto=practice --map=arena --char=link --selftest=link_show --shot=C:/tmp/show
+func _link_show() -> void:
+	for e in world.entities.values():
+		if e is Dummy:
+			world.despawn(e)
+	var L: Champion = world.local_champion
+	var b: Champion = world.spawn("champion", {"peer": 6102, "team": 1, "character": "gizmo", "name": "Gizmo", "pos": Vector2(1560, 900)})
+	var m: Champion = world.spawn("champion", {"peer": 6103, "team": 1, "character": "sir_bonk", "name": "Bonk", "pos": Vector2(1500, 1080)})
+	for c in [L, b, m]:
+		for k in 17:
+			c.cheat("level")
+		c.max_ranks()
+	for c in [b, m]:
+		c.base_stats.max_hp = 200000.0
+		c.recompute_stats()
+		c.hp = c.stats.max_hp
+	world.cam_locked = false
+	world.edge_pan = false
+	world.camera.global_position = Vector2(1330, 930)
+	world.cam_zoom = 1.25
+	var home := Vector2(1200, 900)
+	_lk_ready(L)
+	L.teleport(home)
+	L.face(b.global_position)
+	await _wait(1.0)
+	await _snap("1_idle")
+	L.cast("q", b.global_position, 0)
+	await _wait(0.16)
+	await _snap("2_strike_beam")
+	await _wait(0.4)
+	L.cast("q", b.global_position, 0)
+	await _wait(0.5)
+	L.cast("q", b.global_position, 0)
+	await _wait(0.85)
+	await _snap("3_great_spin_charged")
+	L.command("charge_release", ["q", b.global_position])
+	await _wait(0.06)
+	await _snap("4_great_spin")
+	await _wait(0.8)
+	_lk_ready(L)
+	_lk_enemy(b, Vector2(1560, 900))
+	L.teleport(home)
+	L.cast("w", b.global_position, 0)
+	Effects.run([{"type": "projectile", "speed": 1600, "range": 900, "radius": 16, "color": Color(1.0, 0.5, 0.3),
+		"on_hit": [{"type": "damage", "amount": 100, "damage_type": "magic"}]}],
+		{"caster": b, "team": 1, "origin": b.global_position, "dir": Vector2.LEFT, "pos": L.global_position, "src_slot": "q", "char": "gizmo",
+		"rank": 1, "range": 900})
+	await _wait(0.16)
+	await _snap("5_shield_parry")
+	await _wait(0.9)
+	_lk_ready(L)
+	L.teleport(home)
+	_lk_use(L, "cryonis", Vector2(1420, 760))
+	await _wait(0.4)
+	_lk_use(L, "bomb", Vector2(1480, 1000))
+	await _wait(0.7)
+	_lk_use(L, "stasis", b.global_position)
+	await _wait(0.3)
+	for i in 3:
+		b.take_damage(120.0, L, "physical", {"attack": true})
+		await _wait(0.1)
+	_lk_use(L, "boomerang", Vector2(1500, 1150))
+	await _wait(0.35)
+	await _snap("6_gadgets")
+	_lk_use(L, "hookshot", Vector2(1420, 760))
+	await _wait(0.45)
+	await _snap("7_hookshot")
+	await _wait(0.6)
+	await _snap("8_vantage")
+	L.cast("e", L.global_position, 0)
+	await _wait(0.05)
+	await _snap("9_bomb_blast")
+	await _wait(0.8)
+	_lk_ready(L)
+	L.teleport(home)
+	_lk_enemy(b, Vector2(1560, 900))
+	L.cast("r", Vector2(1900, 900), 0)
+	await _wait(1.6)
+	await _snap("10_bow_full")
+	L.command("charge_release", ["r", Vector2(1900, 900)])
+	await _wait(0.12)
+	await _snap("11_light_arrow")
+	await _wait(0.6)
+	_lk_ready(L)
+	L.teleport(home)
+	Input.action_press("ability_select")
+	world.select_wheel = {"slot": "e", "origin": get_viewport().get_visible_rect().size * 0.5, "t": 0.5}
+	await _wait(0.3)
+	await _snap("12_pouch_wheel")
+	Input.action_release("ability_select")
+	world.select_wheel = {}
+	L.hp = L.stats.max_hp * 0.5
+	_lk_use(L, "fairy", L.global_position)
+	await _wait(0.5)
+	await _snap("13_fairy")
+	print("[link_show] done")
+	get_tree().quit(0)
