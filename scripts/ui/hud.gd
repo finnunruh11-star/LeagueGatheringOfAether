@@ -89,6 +89,7 @@ var end_label: Label
 var menu_panel: PanelContainer
 var feed: Array = []            # kill feed entries: {kind: "kill" | "text", t (ms), ...}
 var champs_label: Label
+var champs_button: Button
 var _path := PackedVector2Array()  # minimap path line of the local champion
 var _path_goal := Vector2.INF
 var _path_t := 0.0
@@ -173,6 +174,18 @@ func _ready() -> void:
 	champs_label.add_theme_color_override("font_color", Color(1, 0.55, 0.45))
 	_place(champs_label, 0.5, 1.0, -200, -262, 400, 24)
 	champs_label.visible = false
+	champs_button = Button.new()
+	champs_button.focus_mode = Control.FOCUS_NONE
+	champs_button.toggle_mode = true
+	champs_button.add_theme_font_size_override("font_size", 13)
+	champs_button.tooltip_text = "Only enemy champions can be clicked or targeted.\nTap its key (%s) to toggle, or hold it. Settings has more options." % Controls.label("target_champions")
+	champs_button.pressed.connect(func():
+		if str(Game.prefs.target_champs_mode) == "always":
+			notice("Always on (change it in Settings)")
+		else:
+			world.toggle_champions_only())
+	_place(champs_button, 1.0, 1.0, -226, -280, 216, 26)
+	root.add_child(champs_button)
 	center_label = _label(root, 36, HORIZONTAL_ALIGNMENT_CENTER)
 	_place(center_label, 0.5, 0.3, -400, 0, 800, 110)
 	help_label = _label(root, 13, HORIZONTAL_ALIGNMENT_LEFT)
@@ -702,6 +715,11 @@ func _process(_delta: float) -> void:
 	stats_panel.queue_redraw()
 	var ch := world.local_champion
 	champs_label.visible = ch != null and not world.ended and world.target_champions_only()
+	champs_button.visible = ch != null and not world.ended
+	var mm_rect := minimap.get_global_rect()
+	champs_button.global_position = Vector2(mm_rect.end.x - champs_button.size.x, mm_rect.position.y - champs_button.size.y - 6.0)
+	champs_button.set_pressed_no_signal(world.target_champions_only())
+	champs_button.text = "Champions only: %s" % ("ON" if champs_button.button_pressed else "OFF")
 	_update_path(_delta, ch)
 	center_label.text = ""
 	if not world.started:

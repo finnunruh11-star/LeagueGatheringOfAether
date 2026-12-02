@@ -59,6 +59,34 @@ var is_ward := false        # wards: take 1 damage per basic attack, ignored by 
 var reveal := false         # reveals stealthed enemies inside its vision (control wards)
 var aggro_priority := 0.0   # added to towers' and minions' target score: negative = attacked first (Jürgen)
 var area_damage_taken := 1.0   # multiplier on damage from area effects ("aoe" hits), e.g. 0.5 for Ava's scarabs
+## How the local player sees this unit's stealth: 0 not stealthed, 1 own team (see-through with an
+## outline), 2 a revealed enemy (only a flashing outline).
+var stealth_look := 0
+var _stealth_mat: ShaderMaterial
+static var _stealth_shader: Shader
+const STEALTH_SHADER := """
+shader_type canvas_item;
+uniform vec4 line_col : source_color = vec4(0.75, 0.55, 1.0, 1.0);
+uniform vec4 fill_col : source_color = vec4(0.55, 0.45, 1.0, 1.0);
+uniform float fill = 0.4;
+uniform float width = 2.5;
+uniform float alpha = 1.0;
+void fragment() {
+	vec4 t = texture(TEXTURE, UV);
+	vec2 px = TEXTURE_PIXEL_SIZE * width;
+	float a = 0.0;
+	for (int i = 0; i < 12; i++) {
+		float an = float(i) * 0.5235988;
+		a = max(a, texture(TEXTURE, UV + vec2(cos(an), sin(an)) * px).a);
+	}
+	float edge = clamp(a - t.a, 0.0, 1.0);
+	float band = 0.5 + 0.5 * sin(UV.y * 90.0 - TIME * 7.0 + UV.x * 25.0);
+	vec3 body = mix(t.rgb, fill_col.rgb, 0.6) + fill_col.rgb * 0.35 * band;
+	vec4 inner = vec4(body, t.a * fill * (0.8 + 0.4 * band));
+	COLOR = mix(inner, vec4(line_col.rgb, line_col.a), edge);
+	COLOR.a = max(inner.a, edge * line_col.a) * alpha;
+}
+"""
 ## Character-kit callbacks (see Kits): hook name -> Callable. Empty for almost every unit.
 ##   "guard_hit"(unit, src, hit)  a hit landed while a "guard" status was up
 ##   "ally_damage"(unit, victim, dealt)  this unit (or its summon) damaged its own team
@@ -658,6 +686,9 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			trigger("blocked", source, null, _hit_vars(hit, amount, dtype))
 		return 0.0
 	var src = source if is_instance_valid(source) and source != self else null
+	# Hitting a stealthed enemy briefly reveals it (as a flashing outline) to the attacker's team.
+	if src != null and flags & F_STEALTH and not is_ward and src.team != team and src.team <= 1:
+		add_status({"type": "reveal", "time": 1.0, "team": src.team}, src, "hit_reveal_%d" % src.team)
 	# Friendly fire (Ava): the attacker gains nothing from hitting its own team.
 	var friendly: bool = src != null and _credit_of(src).team == team
 	var raw := bool(hit.get("raw", false))
@@ -1342,6 +1373,7 @@ func _process(delta: float) -> void:
 	_update_ghost_hp(delta)
 	_afterimages(delta)
 	_update_status_fx()
+	_update_stealth_look()
 	if sprite != null:
 		_update_sprite(delta)
 	if world == null or world.on_screen(global_position, (900.0 if is_structure else 260.0) + radius * 3.0):
@@ -1773,7 +1805,7 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 
 ## Freezes the current pose on top and fades it out over `length` seconds.
 func _begin_fade(length: float) -> void:
-	if length <= 0.0:
+	if length <= 0.0 or stealth_look != 0:
 		return
 	_fade.texture = sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
 	_fade.flip_h = sprite.flip_h
@@ -1783,6 +1815,43 @@ func _begin_fade(length: float) -> void:
 	_fade.visible = true
 	_fade_len = length
 	_fade_t = length
+
+
+func _update_stealth_look() -> void:
+	var look := 0
+	if world != null and not dead and flags & F_STEALTH:
+		look = 1 if team == world.local_team or world.local_team > 1 else 2
+	if look != stealth_look and sprite == null:
+		queue_redraw()
+	stealth_look = look
+	if sprite == null:
+		return
+	if look == 0:
+		if sprite.material != null:
+			sprite.material = null
+		return
+	if _stealth_mat == null:
+		if _stealth_shader == null:
+			_stealth_shader = Shader.new()
+			_stealth_shader.code = STEALTH_SHADER
+		_stealth_mat = ShaderMaterial.new()
+		_stealth_mat.shader = _stealth_shader
+	sprite.material = _stealth_mat
+	if _fade != null:
+		_fade.visible = false
+	var m := _stealth_mat
+	m.set_shader_parameter("alpha", modulate.a)
+	if look == 1:
+		# You and your allies: a see-through violet shimmer with a steady outline.
+		m.set_shader_parameter("fill", 0.42)
+		m.set_shader_parameter("width", 2.2)
+		m.set_shader_parameter("line_col", Color(0.8, 0.6, 1.0, 0.65 + 0.25 * sin(life * 3.0)))
+	else:
+		# A revealed enemy: no body, only an outline that flashes.
+		var pulse := pow(0.5 + 0.5 * sin(life * 11.0), 2.0)
+		m.set_shader_parameter("fill", 0.0)
+		m.set_shader_parameter("width", 3.0)
+		m.set_shader_parameter("line_col", Color(1.0, 0.3 + 0.4 * pulse, 0.85, 0.25 + 0.75 * pulse))
 
 
 func _tint() -> Color:
@@ -1827,7 +1896,10 @@ func _draw() -> void:
 	_draw_ground()
 	draw_set_transform(_body_offset(), 0.0, _squash_scale())
 	if sprite == null:
-		_draw_body()
+		if stealth_look == 2:
+			draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color(1.0, 0.45, 0.9, 0.3 + 0.7 * pow(0.5 + 0.5 * sin(life * 11.0), 2.0)), 3.0, true)
+		else:
+			_draw_body()
 	draw_set_transform(_body_offset())
 	_draw_statuses()
 	draw_set_transform(Vector2.ZERO)
@@ -1859,8 +1931,8 @@ func _draw_windup() -> void:
 ## Shadow, team ring and hover highlight (stays on the ground).
 func _draw_ground() -> void:
 	draw_set_transform(Vector2(0, radius * 0.75), 0.0, Vector2(1.0, 0.45))
-	if sprite_info == null or sprite_info.shadow:
-		draw_circle(Vector2.ZERO, radius * 1.05, Color(0, 0, 0, 0.32))
+	if (sprite_info == null or sprite_info.shadow) and stealth_look != 2:
+		draw_circle(Vector2.ZERO, radius * 1.05, Color(0, 0, 0, 0.32 if stealth_look == 0 else 0.14))
 	if world != null and not dead:
 		if not is_structure:
 			draw_arc(Vector2.ZERO, radius * 1.22, 0, TAU, 40, Color(ring_color(), 0.85 if is_champion else 0.5), 5.0 if is_champion else 3.0, true)

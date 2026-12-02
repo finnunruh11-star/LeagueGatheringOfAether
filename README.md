@@ -55,16 +55,16 @@ units are gray. The HUD health bar and ground rings use the same palette.
 | | |
 |---|---|
 | Right mouse | move / attack (hold to keep moving). Turrets, inhibitors and the Nexus can't be clicked or attack-moved onto while they are still protected. |
-| Q W E R | quick cast on press by default. Settings also offers quick cast with an indicator on release and normal cast with left-click confirmation. Right-click cancels an armed cast. Targeted spells and ground-targeted areas cast out of range walk you into range first, then cast (like League); skillshots, dashes and blinks go off right away. |
+| Q W E R | quick cast on press by default. Hovering an ability on the bar shows its range around your champion and on the minimap. Settings also offers quick cast with an indicator on release and normal cast with left-click confirmation. Right-click cancels an armed cast. Targeted spells and ground-targeted areas cast out of range walk you into range first, then cast (like League); skillshots, dashes and blinks go off right away. |
 | Ctrl + Q W E R | spend a skill point (or click the **+** above an ability) |
 | Alt + Q W E R | spend an empower point, for characters that have them (or click **UP**) |
 | Shift | show detailed ability numbers and scaling in champion select or while hovering the ability bar |
 | D / F | summoner spells (Flash, Ignite... picked in the lobby). Flash works while an ability charges or channels: the ability goes off from where you land. |
 | 1 2 3 5 6 7 | use item actives (aimed ones work like abilities). Drag an item onto another slot to move it - anywhere, not only in the shop. |
 | 4 | Stealth Ward trinket: every champion has one (2 charges, recharging in 210-120 s by average level). Wards turn invisible to enemies after 1 second, see 900 around them for 90-120 s and take 3 basic attacks; at most 3 per player. Not available in ARAM. |
-| P | shop (in your fountain or while dead; anywhere in Practice). Click for details; right-click or double-click to buy, including from the build row. Right-click an item you can't afford yet to **quick buy** its parts: the combination of components that uses the most gold. Shift+right-click removes a build entry. |
+| P | shop (in your fountain or while dead; anywhere in Practice). **Undo** (or Ctrl+Z) takes back your last buys/sells while you're still shopping. Click for details; right-click or double-click to buy, including from the build row. Right-click an item you can't afford yet to **quick buy** its parts: the combination of components that uses the most gold. Shift+right-click removes a build entry. |
 | A | arm attack-move, then left-click to issue it. Settings can choose the nearest enemy to you instead of the cursor and bind a separate instant Attack Move Click key. |
-| Backtick (` or ^ on QWERTZ) | target only champions with direct clicks and targeted spells; does not filter attack-move. Settings > Gameplay chooses hold (default), toggle or always on; the HUD shows when it's active. |
+| Backtick (` or ^ on QWERTZ) | target only champions with direct clicks and targeted spells; does not filter attack-move. In the default hold mode, holding it works while held and a quick tap switches it on or off; Settings > Gameplay can make the key a pure toggle or always on. The **Champions only** button above the minimap toggles it too. |
 | S | stop |
 | B | recall to base (a 0.5s startup, then 8s; cancelled by damage or moving) |
 | Y or Z | lock/unlock camera (edge-pan or arrow keys when unlocked; speed in Settings), hold Space = center on your champion. A locked camera stays exactly on your champion. |
@@ -80,7 +80,11 @@ units are gray. The HUD health bar and ground rings use the same palette.
 online) below. Kills appear underneath with the killer's portrait (smaller portraits for assists),
 crossed swords and the victim, in blue (your team) or red (enemies). The minimap shows champions as
 their portraits in blue or red circles (yours in gold) and draws the route you're walking as a white
-line. Your keystone rune sits on your portrait with its cooldown and stacks.
+line. Your keystone rune sits on your portrait with its cooldown and stacks; keystones also play their own visuals when
+they go off (Electrocute lightning, Dark Harvest's scythe and soul, Demolish crystals, Comet, Aery, Glacial ice...).
+
+**Stealth:** you and your allies see a stealthed champion as a see-through violet shimmer with an outline. Enemies
+who reveal it (standing close, a Control Ward, reveal effects, or hitting it) only see a flashing outline.
 
 **WASD mode** (Settings > Movement): W A S D walk, **left-click directly targets an enemy**
 (one attack, then you keep walking while you hold a direction), right-click still moves/attacks.

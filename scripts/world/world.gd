@@ -93,7 +93,8 @@ var _amove_ring := 0.0             # attack-range ring flash after an instant at
 var _steer_sent := Vector2.ZERO    # last WASD direction sent to the host
 var _sion_q_held := false
 var _sion_steer_timer := 0.0
-var _champs_toggle := false        # target-champions-only switched on by its key ("toggle" mode)
+var _champs_toggle := false        # target-champions-only switched on (its key, a tap of it, or the HUD button)
+var _champs_press_ms := 0
 var pings := PINGS.new()
 
 
@@ -1367,8 +1368,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cam_hold = pressed
 		"target_champions":
 			if pressed and Game.prefs.target_champs_mode == "toggle":
-				_champs_toggle = not _champs_toggle
-				hud.notice("Targeting champions only" if _champs_toggle else "Targeting all units")
+				toggle_champions_only()
+			elif Game.prefs.target_champs_mode == "hold":
+				# Hold mode: holding works while held; a quick tap switches it on or off for good.
+				if pressed:
+					_champs_press_ms = Time.get_ticks_msec()
+				elif Time.get_ticks_msec() - _champs_press_ms < 250:
+					toggle_champions_only()
 	if not pressed:
 		return
 	match act:
@@ -1406,7 +1412,13 @@ func target_champions_only() -> bool:
 			return true
 		"toggle":
 			return _champs_toggle
-	return keys_free() and Input.is_action_pressed("target_champions")
+	return _champs_toggle or (keys_free() and Input.is_action_pressed("target_champions"))
+
+
+## Switches target-champions-only on or off (its key in "toggle" mode, a tap in "hold" mode, or the HUD button).
+func toggle_champions_only() -> void:
+	_champs_toggle = not _champs_toggle
+	hud.notice("Targeting champions only" if _champs_toggle else "Targeting all units")
 
 
 ## Attack-move at the cursor: the host attacks the enemy in range closest to the cursor (or to
