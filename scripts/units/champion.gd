@@ -44,9 +44,11 @@ var assists := 0
 var gold := 0.0
 var energy := 0.0
 var items: Array = [null, null, null, null, null, null]  # {id, n, cd, cd_total}
+var shop_undo: Array = []     # host: snapshots {items, gold} before each buy/sell while shopping (the shop's Undo)
 var counters := {}
 var respawn_timer := 0.0
 var recall_timer := 0.0
+const RECALL_STARTUP := 0.5
 var casting = null
 var pending_cast = null        # host: a targeted cast waiting until we walk into range {kind, slot, aim, tid, best, stall}
 var amove = null
@@ -197,15 +199,33 @@ func command(cmd: String, args: Array) -> void:
 			return
 		"buy":
 			if args.size() > 0 and args[0] is String:
+				var snap := _shop_snapshot()
 				var err := buy(args[0])
 				if err != "":
 					world.fx("notice", {"peer": peer, "text": err})
+				else:
+					_push_undo(snap)
 			return
 		"sell":
 			if args.size() > 0 and (args[0] is int or args[0] is float):
+				var snap2 := _shop_snapshot()
+				var items_before := str(items)
 				var err := sell(int(args[0]))
 				if err != "":
 					world.fx("notice", {"peer": peer, "text": err})
+				elif str(items) != items_before:
+					_push_undo(snap2)
+			return
+		"undo":
+			# The shop's Undo: the last buy or sell is reverted exactly (items, gold, components) while still shopping.
+			if shop_undo.is_empty() or not can_shop():
+				world.fx("notice", {"peer": peer, "text": "Nothing to undo"})
+				return
+			var s0: Dictionary = shop_undo.pop_back()
+			items = s0.items
+			gold = float(s0.gold)
+			_items_changed()
+			world.fx("buy", {"v": net_id, "i": ""})
 			return
 		"swap_items":
 			if args.size() > 1 and (args[0] is int or args[0] is float) and (args[1] is int or args[1] is float):
@@ -1860,7 +1880,20 @@ func cheat(what: String) -> void:
 
 # ------------------------------------------------------------------ think ---
 
+func _shop_snapshot() -> Dictionary:
+	return {"items": items.duplicate(true), "gold": gold}
+
+
+func _push_undo(snap: Dictionary) -> void:
+	shop_undo.append(snap)
+	if shop_undo.size() > 30:
+		shop_undo.pop_front()
+
+
 func _think(delta: float) -> void:
+	# Leaving the shop (or dying, or getting into a fight away from base) ends the chance to undo.
+	if not shop_undo.is_empty() and not can_shop():
+		shop_undo.clear()
 	if sion != null and sion.form == SionKit.ZOMBIE:
 		sion.decay(delta)
 		if dead:
@@ -2085,7 +2118,8 @@ func start_recall() -> void:
 	if world.aram or dead or recall_timer > 0.0 or casting != null or attack_action_locked():
 		return
 	cancel_attack_windup()
-	recall_timer = 4.0 if not find_status("hand_of_baron").is_empty() else 8.0
+	# A short startup (RECALL_STARTUP) before the channel itself: the ring forms, then the usual countdown.
+	recall_timer = (4.0 if not find_status("hand_of_baron").is_empty() else 8.0) + RECALL_STARTUP
 	move_goal = null
 	attack_target = null
 	amove = null

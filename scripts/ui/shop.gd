@@ -185,6 +185,10 @@ func _champ() -> Champion:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Z and event.ctrl_pressed and not _search.has_focus():
+		_undo()
+		get_viewport().set_input_as_handled()
+		return
 	if not _search.has_focus():
 		# Shift+click adds items to your build here: don't let the Shift press reach a game key
 		# bound to it (summoner spell 2 in the WASD layout would cast at the hidden cursor).
@@ -261,6 +265,13 @@ func _buy(id: String) -> void:
 	_flash("Bought %s" % Game.items[id].name, GREEN)
 	_sig = ""
 	_poll()
+
+
+func _undo() -> void:
+	if world == null:
+		return
+	world.send_command("undo", [])
+	_flash("Undone", GOLD)
 
 
 func _sell() -> void:
@@ -1240,6 +1251,14 @@ func _build_inventory() -> Control:
 	_sell_btn.disabled = true
 	_sell_btn.pressed.connect(_sell)
 	h.add_child(_sell_btn)
+	var undo := Button.new()
+	undo.text = "Undo"
+	undo.focus_mode = Control.FOCUS_NONE
+	undo.custom_minimum_size = Vector2(90, 40)
+	undo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	undo.tooltip_text = "Undo your last buy or sell (Ctrl+Z). Works until you leave the shop."
+	undo.pressed.connect(_undo)
+	h.add_child(undo)
 	_msg = _label(h, "", 15, MUTED)
 	_msg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_msg.clip_text = true

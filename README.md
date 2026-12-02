@@ -66,7 +66,7 @@ units are gray. The HUD health bar and ground rings use the same palette.
 | A | arm attack-move, then left-click to issue it. Settings can choose the nearest enemy to you instead of the cursor and bind a separate instant Attack Move Click key. |
 | Backtick (` or ^ on QWERTZ) | target only champions with direct clicks and targeted spells; does not filter attack-move. Settings > Gameplay chooses hold (default), toggle or always on; the HUD shows when it's active. |
 | S | stop |
-| B | recall to base (8s, cancelled by damage or moving) |
+| B | recall to base (a 0.5s startup, then 8s; cancelled by damage or moving) |
 | Y or Z | lock/unlock camera (edge-pan or arrow keys when unlocked; speed in Settings), hold Space = center on your champion. A locked camera stays exactly on your champion. |
 | Mouse wheel | zoom |
 | Tab | hold to show the scoreboard (with creep score); hover an item to inspect it |

@@ -1,0 +1,90 @@
+G., THE NEWBIE
+Look: warrior with short blonde hair and a huge two-handed, double-bladed axe. No helmet, the rest fully armored, large shoulder plates and a cape. Red, black and dark grey.
+
+STATS (level 1 / per level / level 18)
+HP: 580 / +80 / ~1940
+HP regen (per second): 2.5 / +0.75 / ~15.3
+Mana: 325 / +50 / ~1175
+Mana regen (per 5s): 8 / +1 / ~25
+AD: 50 / +5 / ~135
+Attack speed: 0.85 / +1.2% / ~1.02
+Attack range: 125 (doesn't scale)
+Armor: 38 / +2 / ~72
+MR: 28 / +2.3 / ~67
+Move speed: 335
+Size: 70 gameplay radius (normal is 65), doesn't scale
+
+
+PASSIVE - LEARNING BY DOING
+- G. gains 1 stack for each enemy unit he kills. Champions, towers and large creeps (cannon and super minions, large and epic monsters) give 3.
+- Each stack permanently grants +0.5 AD, +2 max HP (counts as bonus HP) and +0.1 move speed.
+- At 50, 100, 150 and 200 stacks, G. chooses one ability to empower: click UP above it, or press Alt/Ctrl + its key. Each ability can be empowered once, after it has a rank.
+- Each empowered version changes only the values listed under it. Some empowered abilities also gain extra bonuses from stacks.
+- The passive icon shows the stack count; empowered abilities get a pulsing red border.
+
+
+Q - BASIC DESIGN
+Type: targeted strike on an enemy or tower (an ability, not an empowered attack)
+Cost: 80 / 65 / 50 / 35 / 20 mana
+Cooldown: 14 / 12 / 10 / 8 / 6s
+Range: 310, measured center to center like all targeted spells (his basic attack reaches about 260-275 that way, so Q reaches a little further)
+Effect: 40 / 50 / 60 / 70 / 80 (+140% AD, +10% bonus HP, +20% AP) physical damage and a 20% slow for 1s.
+Notes: applies on-hit effects, resets the basic attack timer, can crit, works on towers.
+Casting: like a tapped Warwick Q. Holding the key shows the range; releasing strikes the enemy under the cursor. It goes off at once, cancelling a basic attack in progress.
+
+Empowered:
+Cooldown: 13 / 11 / 9 / 7 / 5s
+Damage: 140 / 160 / 180 / 200 / 220 (+200% AD, +15% bonus HP, +50% AP) physical
+Range 375: G. dashes to the target when it is out of his normal reach.
+Effect: 20% slow for 1s, plus a 0.5s knockup
+
+
+W - MISTAKES
+Type: shield, dash, then a self buff
+Cost: 50 / 45 / 40 / 35 / 30 mana
+Cooldown: 21 / 20 / 19 / 18 / 17s
+1. Shield: G. instantly gains 50 / 75 / 100 / 125 / 150 (+5% bonus HP, +200% AP).
+2. Dash: up to 450 units in the target direction at 150% of his move speed; it can't cross walls. He spins his axe during the dash, which shows the hit area: enemies within 200 of him during the dash take 110% AD physical damage once.
+3. Buff (when the dash ends): +20 / 30 / 40 / 50 / 60% move speed (+5% per 100 AP) and +40 / 50 / 60 / 70 / 80% attack speed (+20% per 100 AP, +0.3% per stack).
+Duration: the shield and move speed last 4 / 4.5 / 5 / 5.5 / 6s. The attack speed ends after 5 attacks or 10s.
+
+Empowered:
+Cooldown: 20 / 18 / 16 / 14 / 12s
+Move speed: also +0.2% per stack
+Attack speed: +0.6% per stack instead of +0.3%, and no attack limit (the full 10s)
+Shield: also +1 per stack
+
+
+E - LEADING YOU TO
+Type: skillshot
+Cost: 40 / 50 / 60 / 70 / 80 mana
+Cooldown: 18 / 17 / 16 / 15 / 14s
+Cast time: 0.6s
+Range: 750
+Width: 120
+Effect: G. throws his axe in a line; the axe is seen spinning through the air and flying back to him afterwards. It passes through minions and hits each one once for 50 / 75 / 100 / 125 / 150 (+60% AD, +4% bonus HP, +40% AP) magic damage. It stops at the first champion it hits, so it can only ever hit one champion. The way back deals no damage.
+If it hits a champion: the first champion takes the damage twice, on-hit effects apply twice, and it is pulled 200 units toward G. G. can move again immediately.
+If it misses (no champion hit): G. can't move for 0.4s.
+
+Empowered:
+Range: 1250
+Damage: 50 / 75 / 100 / 125 / 150 (+60% AD, +4% bonus HP, +80% AP, +2 per stack) magic, still dealt twice to the first champion
+On hit: refunds half of the cooldown (once per throw).
+
+
+R - THE END OF THE ROPE
+Type: active, area around G.
+Cost: 100 mana
+Cooldown: 100 / 90 / 80s
+Channel: 0.8s. G. can move during it and already has the bonus move speed.
+Move speed: +20 / 30 / 40% until the spin ends
+Effect: after the channel, G. spins for 4s, dealing 50 / 75 / 100 (+40% AD, +2% bonus HP, +50% AP, +1 per stack) physical damage to enemies within 400 twice per second.
+Unstoppable: stuns, roots, silences, taunts, knockbacks and pulls don't stop R (slows still apply).
+Notes: recast to end the spin early. G. can't basic attack while spinning. He can cast W while spinning. Casting Q or E ends the spin.
+The warning circle during the channel moves with him.
+
+Empowered:
+Pull: when the channel ends, enemies within 400 of where he is then are pulled 200 units toward him first.
+Move speed: +40 / 60 / 80% (+1% per 5 stacks)
+Damage: 50 / 75 / 100 (+60% AD, +2% bonus HP, +75% AP, +2 per stack) physical per spin
+A takedown while R is active resets its cooldown (when the spin ends).

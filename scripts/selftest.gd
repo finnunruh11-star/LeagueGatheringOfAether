@@ -1264,7 +1264,7 @@ func _test_rift() -> void:
 	baron.take_damage(1.0e6, blue, "true")
 	ok = _check(not blue.find_status("hand_of_baron").is_empty(), "killing Baron grants Hand of Baron") and ok
 	blue.start_recall()
-	ok = _check(is_equal_approx(blue.recall_timer, 4.0), "Hand of Baron empowers recall (4s)") and ok
+	ok = _check(is_equal_approx(blue.recall_timer, 4.0 + Champion.RECALL_STARTUP), "Hand of Baron empowers recall (4s after the startup)") and ok
 	blue._cancel_recall()
 	var mn: Minion = world.spawn("minion", {"team": 0, "lane": 1, "type": "melee", "pos": blue.global_position + Vector2(80, 0)})
 	jg._auras()

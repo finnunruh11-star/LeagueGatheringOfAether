@@ -1,0 +1,285 @@
+AVA, CORRUPTED SUMMONER
+Look: she always carries a greatshield. Her W turns it into a sword and changes her armor.
+
+STATS (level 1 / per level / level 18)
+HP: 560 / +114 / ~2500
+HP regen (per second): 0 / +0.26 / ~4.4
+Mana: 400 / +55 / ~1335
+Mana regen (per 5s): 6 / +0.9 / ~21.3
+AD: 53 / +2.5 / ~96
+Attack speed: 0.51 / +1.2% / ~0.61
+Attack range: 317 (doesn't scale). With both units' sizes added it reaches about 390, the edge of Jürgen's aura.
+Armor: 17 / +5.7 / ~114
+MR: 22 / +2.25 / ~60
+Move speed: 350 / +5 / 435 (before the resistance penalty from her passive)
+Size: 70 gameplay radius (normal is 65), doesn't scale
+
+Ranges used below (fixed values; her attack reaches the edge of Jürgen's aura)
+- Jürgen summoning range (Q, and the leash for Jürgen and the scarabs): 540
+- Jürgen's aura radius: 390
+- E range: 400
+
+
+PASSIVE - BANE
+
+Full healing
+- Ava heals for the full value of omnivamp, spell vamp, lifesteal and similar effects, even when the damage is area damage.
+
+Friendly fire
+- Q also damages Ava's allies.
+- Ava never gains anything from hitting allies: their damage does not heal her.
+- Vote: her team gets a vote to disable Q when either of these happens:
+    - one ally has lost 50% of their max HP to Ava's damage within 30 seconds, or
+    - Ava's damage kills an ally.
+- The vote passes when a majority of her teammates (more than half, not counting Ava) agree.
+- The vote is only visible on the scoreboard (Tab). There is no pop-up.
+- The votes are checkboxes that stay open: as soon as a teammate unchecks theirs and the count drops below the required number, Q is enabled again and the tracked ally damage starts over from zero.
+- Ally deaths: if Ava's damage kills an ally, it counts as an execution, like dying to a jungle monster. Ava gets nothing for it. If an enemy champion damaged that ally shortly before, that enemy gets the kill, as with any execution. If not, nobody gets a reward. Ava is still named in the kill feed (once the game has one).
+
+Heavy armor
+- Ava gains 30% more armor and magic resist from items.
+- For every 100 armor and magic resist combined that she has from items (after that bonus), she loses 6.5% of her total move speed, up to 30% at about 460. The loss is gradual, not in steps (300 item resistances = 19.5%). Only resistances from items count: base resistances never slow her.
+- Her move speed grows with level, from 350 at level 1 to 435 at level 18. The result at level 18, before boots:
+    0 item resistances: 435 (much faster than at level 1)
+    200 item resistances: ~378
+    400 item resistances: ~322
+    460+ item resistances: ~305 (clearly slower than at level 1)
+
+
+Q - CURSE OF CORROSION
+Type: active, summons Jürgen. While Jürgen is alive, Q gives him orders instead.
+Targeting: area
+Cost: 120 / 110 / 100 / 90 / 80 mana (only for the summon, orders are free)
+Cooldown: 40 / 37 / 34 / 31 / 20s, starting when Jürgen dies
+Cast time: 1s. Ava can't move during it. Crowd control interrupts the summon: the mana is still spent and Q goes on a 3s cooldown.
+Range: 540 (Jürgen summoning range)
+
+Effect: Ava summons Jürgen, a bat with a damaging aura, at the target location. She can also target herself, and Jürgen then starts on her shoulder.
+
+Aura (390 radius around Jürgen):
+- Magic damage per second: 27 / 29 / 31 / 33 / 42 (+10 / 12 / 14 / 16 / 20% AP)
+- True damage per second: 5 / 10 / 15 / 20 / 25 (+0 / 2 / 4 / 6 / 10% AP)
+- The values are per second, but the damage is applied in small ticks at least 4 times per second.
+- The aura counts as one damage-over-time ability. It never applies on-hit effects, and item effects that trigger per hit trigger at most once per second per target.
+- Drain: the aura's damage has 1 / 2 / 3 / 5 / 8% omnivamp of its own, on top of Ava's other omnivamp. This drain heals in full against everything, minions and monsters included.
+- Slows everyone inside by 20%.
+- Allied champions and allied summons inside the aura are affected too. Allied minions are not. Ava herself is never affected.
+- The aura never damages structures.
+- The aura never affects Ava's scarabs.
+- The aura reveals stealthed enemies it damages.
+- Bushes: while Jürgen is hidden in a bush, enemies who can't see him don't see the aura either.
+- In modes with several Avas, other Avas and Jürgens are not slowed.
+- All damage Jürgen deals counts as Ava's damage and applies all of her effects.
+
+Orders (3s cooldown, any time Jürgen is alive):
+- On the ground: Jürgen flies there and stays.
+- On anything that can be targeted (champions, minions, monsters, plants, towers): Jürgen flies to it and follows it.
+- On Ava (any allied Ava): Jürgen flies to her and sits on her shoulder once he touches her. The aura is then centered on Ava. While he sits on her shoulder, enemies can't target or kill him. The aura keeps working while Ava is in stasis.
+
+Low HP rule:
+- Ava counts as "low" from the moment she drops below 25% HP until she is back above 30% HP. The gap stops Jürgen from hopping on and off around a single threshold.
+- This is tracked at all times, even when Jürgen is not summoned. If she drops below 25% and heals to 28%, she is still low.
+- While Ava is low, Jürgen can't sit on her shoulder. If he is on it, he is forced off.
+- A Jürgen that was forced off, or ordered onto her while she is low, follows Ava until he gets another order. As soon as she is no longer low, he flies to her and mounts when he touches her, like a normal order onto Ava.
+- Visuals: while she is not low, a marker shows the 25% point. While she is low, a marker shows the 30% point.
+
+Leash:
+- Jürgen has to stay inside the summoning range (540) around Ava. The Ava player sees this circle.
+- While Jürgen is outside the circle, he automatically behaves as if ordered onto Ava and flies to her in a straight line. This does not put Q on cooldown or take it off cooldown.
+- If he stays outside the circle for 3s, he withers and dies instantly. The withering is animated.
+
+Jürgen:
+- HP: 300 (+20% of Ava's bonus HP). No other scaling: he is not a tank.
+- Armor and MR: 0 (+50% of Ava's bonus armor and MR)
+- Move speed: 200 (+25% of Ava's move speed), about 290 to 310 in practice, so usually slow
+- Size: very small, like a minion (about 48 radius)
+- Flies over walls. While he is inside a wall, every enemy who can see that wall can see him.
+- Vision: he gives Ava's team vision with half of a champion's vision radius.
+- Targeting: off her shoulder, towers and minions treat him like Yorick's ghouls, as a summon that is attacked first.
+- Tower aggro: his damage is Ava's. If the aura damages an enemy champion under their tower, the tower always turns on Ava, never on Jürgen.
+- Killing him gives 10 gold.
+- If Ava dies, Jürgen dies instantly.
+- Recall: while Ava channels her recall, Jürgen keeps doing what he was doing. If the recall finishes, he teleports to the fountain with her, whether he was on her shoulder or not.
+- If the team vote disables Q, Jürgen dies.
+
+
+W - GREATSHIELD OF XXX (called "WEAPON", with the quotation marks, while in sword mode)
+Type: active, in two phases: a block with the greatshield, then a melee form with the sword
+Targeting: self
+Cost: 80 / 75 / 70 / 65 / 60 mana
+Cooldown: 21 / 19 / 17 / 15 / 11s
+Cast time: none
+
+Phase 1 - Block (up to 1s)
+- Ava raises her greatshield. She is slowed by 65% and can't attack or cast.
+- All damage she takes during the block, except true damage, is reduced in three steps:
+    1. minus a flat 25 / 50 / 100 / 150 / 300
+    2. then her armor or MR, as usual
+    3. then she only takes a third of what is left
+- Parry: the block counts as a parry when it catches a hit from an enemy champion. Damage over time and hits from minions, monsters and towers are reduced too, but they don't count as a parry.
+- The block ends 1s after the cast. On a parry it ends about 0.35s after that first champion hit instead, no matter how much of the second was left. All damage in those 0.35s is still reduced.
+- Stun: every enemy champion whose hit she parried is stunned for 1s, if they are within 780 range of her.
+- Cooldown: it starts running as soon as the block ends. After a parry it is 40% shorter. Without a parry it is the full cooldown.
+
+Phase 2 - "WEAPON" (starts when the block ends, whether she parried anything or not)
+- The greatshield turns into a sword and her armor changes.
+- Lasts 4.5s, or until she has attacked once.
+- Resistances: she loses her passive's +30% from items and another 30% on top. Her items give 70% of their armor and MR instead of 130%.
+- Speed: her passive's speed penalty is recalculated from those lower resistances. On top of that she gains bonus move speed for every point of armor and MR she lost:
+    After a parry: 3.2 per point at the start, falling evenly to 1.6 per point by the end of the form.
+    Without a parry: 1.6 per point for the whole form.
+  This bonus counts as part of her total move speed, so the passive's penalty applies to it too.
+- Example at level 18 with 500 armor and 500 MR in total and tank boots: she loses about 380 armor and MR and keeps a penalty of about 29%. After a parry she starts at about 1200 speed and slows to about 775 by the end. Without a parry she moves at about 775 the whole time.
+- She can cast abilities as normal.
+- Recast: W can be recast to end the form early. This costs a 0.6s animation in which the sword turns back into the greatshield. During it she can't move, attack or cast. Her armor and MR come back early in that animation, about 0.15s in, but not on its first frame.
+- "Armor and MR lost" always means both added together.
+- Her attack in this form is a melee attack. It can crit, and the crit multiplies the true damage too. It deals:
+    64 / 76 / 88 / 100 / 112 (+16% AP, +24% AD) physical damage
+    plus (+8% AP, +80% AD, +1.2 per point of armor and MR she lost) true damage
+
+
+E - CURSE OF DRAINING
+Type: active, with a passive part
+Targeting: skillshot, 35 degree cone
+Cost: 100 / 90 / 80 / 70 / 50 mana
+Cooldown: 12 / 11 / 10 / 9 / 8s
+Cast time: 0.4s. Ava can't move during it. Crowd control interrupts the spell: the mana is still spent and E goes on a 3s cooldown.
+Range: 400
+
+Effect:
+- Hit: enemies in the cone take 30 / 35 / 40 / 45 / 50 (+30% AP) magic damage.
+- Outer edge: the outer quarter of the cone (from 300 to 400 range) is marked on the cast indicator. Enemies there take double instead, 60 / 70 / 80 / 90 / 100 (+60% AP) magic damage, and are taunted and slowed by 50% for 0.2 / 0.3 / 0.4 / 0.5 / 0.6s.
+- Drain: everything the cone hits, in any part of it and whether champion, minion or monster, then takes 1 / 2 / 3 / 4 / 5 (+5% AP) true damage per second for 3 / 3.2 / 3.4 / 3.6 / 4s. The drain flows continuously, not as one tick per second.
+- This ability has 100% omnivamp against champions: Ava heals for all the damage it deals to them. Against everything else it heals for 50% of the damage.
+
+Passive: all of Ava's other damage has 1 / 2 / 3 / 4 / 5% omnivamp.
+
+
+R - CURSE OF DRAINING CORROSION
+Type: active, summons scarabs
+Cost: 200 / 150 / 100 mana
+Cooldown: 200 / 150 / 100s
+Cast time: 1s. Ava can't move during it. Crowd control interrupts the spell: the mana is still spent and R goes on a 3s cooldown.
+
+Effect: Ava summons 5 scarabs.
+- They stay until they are killed. Ava can have at most 6. If a cast would take her above 6, the extra scarabs are not summoned.
+- They can't be controlled. Each one picks its own targets.
+- They all die when Ava dies.
+- Recall: while Ava channels her recall, the scarabs keep fighting as normal. If the recall finishes, they all teleport to the fountain with her, wherever they were.
+
+What a scarab does, over and over:
+1. It picks a target and flies to it.
+2. It sticks to the target for 1s, then lets go and deals its damage.
+3. It flies back to Ava and sticks to her for 1s. If it damaged an enemy since its last visit, it heals her the instant it arrives.
+- Timing: the damage happens at the end of the 1s on an enemy, when the scarab lets go. The heal happens at the start of the 1s on Ava, when it arrives.
+- While a scarab is stuck to something, it can't be harmed. It can only be killed in flight.
+- Every time a scarab attaches, to an enemy or to Ava, it instantly heals to full HP.
+- Scarabs never target or damage allies.
+- Scarab damage counts as Ava's damage, so E's passive omnivamp applies to it.
+- Tower aggro: as with Jürgen. If a scarab damages an enemy champion under their tower, the tower turns on Ava.
+
+Damage (when it lets go of an enemy):
+- 60 / 100 / 140 (+10% AP) magic damage
+- plus 2 / 3 / 4% (+0.5% per 100 AP) of the target's max HP as true damage
+
+Heal (the instant it arrives at Ava after damaging an enemy):
+- 20 / 50 / 80 (+10% AP)
+- plus 2 / 3 / 4% (+0.5% per 100 AP) of Ava's max HP
+- Full value if the scarab comes back from a champion or an epic monster. Only 25% if it comes back from anything else.
+
+Random roll: every damage and every heal is rolled on its own. It is 50% lower, normal, or 50% higher, each with the same chance, so it averages out to the listed value.
+
+Monster cap: against monsters, a scarab's damage is capped at 100 / 175 / 250 per hit, after the roll.
+
+Targeting:
+- Scarabs only pick targets inside the leash range (540) around Ava.
+- Priority: champions first, then minions, then monsters (epic monsters before other monsters). They never go for monsters that are not in combat.
+- They take the highest priority that is in range and spread out evenly over those targets.
+- If there are more scarabs than targets, the extra ones double up, starting with the closest target.
+- At most 3 scarabs can be on the same target. Any scarabs left over look at the next lower priority. If there is nothing, they wait on Ava.
+- Once a scarab has picked a target, it commits. It only gives up if the target leaves the range before the scarab has attached.
+- Once attached, it stays for the full 1s, however far the target moves from Ava. If the target becomes untargetable in that time (stasis, for example), nothing changes: the scarab stays and still deals its damage when it lets go.
+- The moment a scarab lets go, its target is free for other scarabs again.
+- If its target dies before the scarab has dealt its damage, the scarab instantly picks a new target by the same rules, but judged from its own position: among targets of equal priority it takes the one closest to itself, not to Ava.
+- Stealth: scarabs ignore stealth and go for stealthed enemies like any other target. A scarab going for a stealthed enemy is invisible to Ava's team too, until it is back, so it never gives the enemy's position away.
+
+Leash:
+- Same as Jürgen's. A scarab outside the 540 circle flies back to Ava, and it dies if it stays outside for 3s. This does not apply while it is attached to a target.
+
+Low HP rule:
+- While Ava is low (below 25% HP until she is back above 30%, see Q), scarabs can't wait on her.
+- They still return to her and heal her as normal. But a scarab with no target then follows her, like Jürgen does, and it can be killed while it follows.
+- As soon as she is no longer low, they sit on her again.
+
+Scarab stats:
+- HP: 160 at Ava level 6, growing evenly to 350 at level 18 (about +16 per level), +0 / 100 / 250 by R rank, +20% of Ava's bonus HP. Scarabs always use Ava's current level and R rank, so living scarabs get stronger when she levels up.
+- Armor and MR: 50% of Ava's armor and MR
+- Move speed: 610 (+20 per 100 AP), far faster than Jürgen
+- Area damage: scarabs take only half damage from area effects.
+- Size: tiny (about 30 radius)
+- Vision: a very small radius. An attached scarab does not reveal its target.
+- Killing one gives 3 gold.
+
+
+VISUALS AND READABILITY
+Rule: everything an enemy has to react to is visible to both teams. Only aiming and range helpers are for the Ava player alone.
+
+Jürgen and the aura (Q)
+- Summon: a 1s summoning animation on Ava that both teams can see and interrupt.
+- Aura: a ring on the ground at the exact edge of the aura (390), with a faint fill inside. It is always shown while Jürgen is alive and moves with him. Both teams see it.
+- Units inside the aura show a small corrosion effect while they take damage, so everyone can tell who is being hit, allies included.
+- On her shoulder: Jürgen visibly sits on Ava and the ring is centered on her. Off her shoulder he is a separate bat with his own health bar.
+- Bushes: enemies who can't see Jürgen don't see the ring.
+- Low HP threshold: a marker on Ava's health bar, visible to both teams. It sits at 25% while she is not low and jumps to 30% while she is low.
+- Forced off: when she drops below 25%, Jürgen leaves her shoulder with a clear animation and sound. Mounting again has its own.
+- Leash: only the Ava player sees the 540 circle.
+- Withering: while outside the leash, Jürgen visibly withers over the 3s, for both teams, so everyone can see how close he is to dying.
+
+Greatshield and "WEAPON" (W)
+- Block: Ava plants the greatshield in front of her, and it glows for as long as the block lasts. Both teams see it. This is the signal for enemies to stop hitting her.
+- Parry: a bright flash and a loud sound on the first champion hit. Each stunned enemy gets the stun effect and a short flash along the line back to Ava, so they know why they are stunned.
+- No parry: the shield just lowers, with no flash and no sound.
+- Stun range: during the block, only the Ava player sees the 780 circle.
+- "WEAPON": the shield turns into a sword and her armor visibly changes, for the whole form. Both teams see it. This is the signal that her resistances are down.
+- Speed: a trail behind her whose strength shows her current bonus speed. After a parry it starts strong and fades as the speed falls.
+- Timer: a small bar under her health bar shows how long the form has left, for both teams.
+- Ending the form: the sword turns back into the shield. On a recast this takes the 0.6s.
+
+Curse of Draining (E)
+- Aiming: the Ava player sees the cone, with the outer quarter (300 to 400) marked in a second color.
+- Cast: during the 0.4s cast, both teams see the cone on the ground with the outer edge marked the same way.
+- Taunt: taunted enemies show the usual taunt effect.
+- Drain: a visible stream runs from every drained enemy to Ava for as long as the drain lasts.
+
+Scarabs (R)
+- Summon: a 1s summoning animation on Ava that both teams can see and interrupt.
+- Waiting: scarabs with no target sit visibly on Ava, so both teams can count them. While she is low, they fly behind her instead.
+- Flying: clearly visible, with a health bar. This is the only time they can be killed.
+- Attached: the scarab is visible on its target, with a ring that fills over the 1s.
+- Roll: the hit effect and the damage number show the roll: small for low, medium for normal, large for high. The heal on Ava shows it the same way.
+- Carrying a heal: a scarab that has damaged an enemy glows on its way back to Ava, brighter if it comes from a champion or an epic monster. Enemies can see which scarabs are worth killing.
+- Stealth: a scarab going for a stealthed enemy is invisible to Ava's team until it is back.
+
+Vote
+- Only on the scoreboard (Tab). No pop-up.
+
+
+SHORT TOOLTIPS
+These are what players see by default. Everything above is the detailed version, shown while holding Shift.
+As in League, the short version only says what the ability does. It never lists ranks or scaling ratios. A number in [brackets] is filled in by the game: one current total for the ability's rank and Ava's stats, marked with the stats it scales with. The current cost and cooldown appear in the tooltip header as single numbers.
+
+PASSIVE - BANE
+Ava heals for the full value of her vamp, even from area damage. Her Q also damages allied champions. Armor and magic resist from items are stronger on her but slow her down.
+
+Q - CURSE OF CORROSION
+Ava summons Jürgen, a bat whose aura slows nearby units and deals [X] magic damage and [X] true damage per second. Recast to send Jürgen somewhere else or onto Ava's shoulder.
+
+W - GREATSHIELD OF XXX
+Ava blocks with her greatshield and takes far less damage. Blocking an enemy champion's hit stuns that champion. She then draws her "WEAPON": she trades resistances for move speed, and her next attack deals [X] physical damage plus [X] true damage.
+
+E - CURSE OF DRAINING
+Ava curses a cone, dealing [X] magic damage and then draining [X] true damage over [X] seconds. She heals for the damage dealt to champions. Enemies at the outer edge take [X] magic damage instead and are taunted.
+Passive: Ava's other damage heals her for [X]%.
+
+R - CURSE OF DRAINING CORROSION
+Ava summons 5 scarabs that attack nearby enemies on their own. Each attack deals [X] magic damage plus [X]% of the target's max HP as true damage, and the scarab then heals Ava for [X].

@@ -326,14 +326,25 @@ func _separate() -> void:
 	if stats.get("ghost", 0.0) > 0.0:
 		return
 	var push := Vector2.ZERO
-	for u in world.units:
-		if u == self or u.dead or not u.separate or u.stats.get("ghost", 0.0) > 0.0:
-			continue
-		var d: Vector2 = global_position - u.global_position
-		var min_d: float = pathing_radius() + u.pathing_radius()
-		var l: float = d.length()
-		if l < min_d:
-			push += (d / l if l > 0.01 else Vector2.from_angle(randf() * TAU)) * (min_d - l)
+	var grid: Dictionary = world.separation_grid()
+	var my_r := pathing_radius()
+	var p := global_position
+	var reach: float = my_r + world._sep_max_r
+	var c0 := Vector2i(floori((p.x - reach) / world.SEP_CELL), floori((p.y - reach) / world.SEP_CELL))
+	var c1 := Vector2i(floori((p.x + reach) / world.SEP_CELL), floori((p.y + reach) / world.SEP_CELL))
+	for cx in range(c0.x, c1.x + 1):
+		for cy in range(c0.y, c1.y + 1):
+			var cell = grid.get(Vector2i(cx, cy))
+			if cell == null:
+				continue
+			for u in cell:
+				if u == self:
+					continue
+				var d: Vector2 = p - u.global_position
+				var min_d: float = my_r + u.pathing_radius()
+				var l: float = d.length()
+				if l < min_d:
+					push += (d / l if l > 0.01 else Vector2.from_angle(randf() * TAU)) * (min_d - l)
 	velocity += push * 6.0
 
 
@@ -1333,8 +1344,9 @@ func _process(delta: float) -> void:
 	_update_status_fx()
 	if sprite != null:
 		_update_sprite(delta)
-	queue_redraw()
-	overlay.queue_redraw()
+	if world == null or world.on_screen(global_position, (900.0 if is_structure else 260.0) + radius * 3.0):
+		queue_redraw()
+		overlay.queue_redraw()
 
 
 ## Visual reaction to a hit (played on every client by the hit FX).
@@ -1887,7 +1899,12 @@ func _draw_statuses() -> void:
 		for i in 3:
 			var a := t * 5.0 + i * TAU / 3.0
 			_star(Vector2(cos(a) * radius * 0.75, -radius - 10.0 + sin(a) * 4.0), 6.0, Color(1, 0.9, 0.25))
-	if flags & F_RECALL:
+	if flags & F_RECALL and self is Champion and self.recall_timer > 8.0:
+		# Recall startup: the ring closes in and brightens before the channel starts.
+		var k: float = clampf((8.0 + Champion.RECALL_STARTUP - float(self.recall_timer)) / Champion.RECALL_STARTUP, 0.0, 1.0)
+		draw_arc(Vector2.ZERO, (radius + 14.0) * (2.2 - 1.2 * k), 0, TAU, 40, Color(0.5, 0.75, 1.0, 0.3 + 0.6 * k), 2.0 + 2.0 * k, true)
+		draw_arc(Vector2.ZERO, (radius + 14.0) * (2.2 - 1.2 * k), t * 4.0, t * 4.0 + TAU * k, 30, Color(0.85, 0.95, 1.0, 0.8), 3.0, true)
+	elif flags & F_RECALL:
 		var pulse := 0.5 + 0.5 * sin(t * 6.0)
 		draw_arc(Vector2.ZERO, radius + 14.0, 0, TAU, 40, Color(0.5, 0.75, 1.0, 0.5 + 0.4 * pulse), 3.0, true)
 		draw_rect(Rect2(-radius * 0.55, -radius * 3.2, radius * 1.1, radius * 3.2), Color(0.55, 0.75, 1.0, 0.12 + 0.08 * pulse))

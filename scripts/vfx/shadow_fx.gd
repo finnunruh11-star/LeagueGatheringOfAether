@@ -15,7 +15,7 @@ const CRIMSON := Color(0.75, 0.02, 0.08)
 const BLOOD := Color(0.42, 0.0, 0.04)
 const INK := Color(0.03, 0.02, 0.03)
 const DURS := {"feathers": 1.8, "q": 0.75, "w_ch": 0.45, "w_cres": 0.7, "w_circ": 0.6, "w_slam": 0.75,
-	"chains": 1.0, "thorns": 3.0, "glass": 0.8, "howl": 1.8, "heart": 1.2, "r_hit": 1.9, "wings": 0.7, "wave": 1.5,
+	"w_tele": 0.35, "chains": 1.0, "thorns": 3.0, "glass": 0.8, "howl": 1.8, "heart": 1.2, "r_hit": 1.9, "wings": 0.7, "wave": 1.5,
 	"reform": 1.2, "death": 2.4, "q_hit": 1.9}
 const GROUND := ["w_circ", "thorns"]
 
@@ -298,6 +298,8 @@ func _draw() -> void:
 			_draw_w_ch(f, false)
 		"w_cres":
 			_draw_crescent(f, false)
+		"w_tele":
+			_draw_tele(f, false)
 		"w_circ":
 			_draw_w_circ(f, false)
 		"w_slam":
@@ -333,6 +335,8 @@ func _draw_glow() -> void:
 			_draw_w_ch(f, true)
 		"w_cres":
 			_draw_crescent(f, true)
+		"w_tele":
+			_draw_tele(f, true)
 		"w_circ":
 			_draw_w_circ(f, true)
 		"w_slam":
@@ -561,6 +565,22 @@ func _draw_crescent(f: float, add: bool) -> void:
 			var rad := rr.randf_range(r0, r1)
 			var q := c + dir.rotated(th2) * (rad + 40.0 * f) + Vector2(0, 120.0 * f * f)
 			draw_circle(q, rr.randf_range(2.0, 4.5), Color(BLOOD, fade))
+
+
+## W's warning during the channel: only the crescent band that will be hit (both teams see it).
+func _draw_tele(f: float, add: bool) -> void:
+	var c: Vector2 = d.get("p", Vector2.ZERO)
+	var dir: Vector2 = d.get("dir", Vector2.RIGHT)
+	var pts := _crescent_pts(c, dir, float(d.get("r0", 230.0)), float(d.get("r1", 370.0)), float(d.get("ang", 95.0)), 1.0)
+	if pts.size() < 4:
+		return
+	var pulse := 0.6 + 0.4 * sin(t * 30.0)
+	if add:
+		var edge := pts.duplicate()
+		edge.append(pts[0])
+		glow.draw_polyline(edge, Color(RED, 0.7 * pulse), 3.0, true)
+	else:
+		draw_colored_polygon(pts, Color(CRIMSON, 0.18 + 0.22 * f))
 
 
 func _draw_w_circ(f: float, add: bool) -> void:

@@ -256,11 +256,11 @@
       "short_description": "Passive: gains {[5, 8, 11, 14, 17][rank - 1]} lethality.\nXxTheRealShadowSniperKing2(FirstWasTaken)xX dashes through a target enemy and a fixed distance past it, almost instantly and even across walls, dealing {[60, 90, 120, 150, 180][rank - 1] + 0.9 * bonus_ad} physical damage to everyone he passes through.{?counter('ssk_takedowns') >= 3}\n3 takedowns: crits enemies hit from behind.{/?}",
       "description": "Passive: +5 / 8 / 11 / 14 / 17 lethality.\nActive: XxTheRealShadowSniperKing2(FirstWasTaken)xX targets an enemy (champion, minion or monster) and dashes exactly 425 units through and past it, almost instantly and across walls. Every enemy he passes through takes 60 / 90 / 120 / 150 / 180 (+90% bonus AD) physical damage.\n{?counter('ssk_takedowns') < 3}[locked: {counter('ssk_takedowns')}/3 takedowns] {/?}3 takedowns: this crits enemies hit from behind.",
       "cost": [
-        30,
+        20,
+        40,
         60,
-        90,
-        120,
-        150
+        80,
+        100
       ],
       "cooldown": [
         10,
@@ -317,7 +317,7 @@
     "w": {
       "name": "Eclipse of the Bleeding Sky",
       "short_description": "Passive: gains {[5, 10, 15, 20, 25][rank - 1]} ability haste.\nXxTheRealShadowSniperKing2(FirstWasTaken)xX sweeps a crescent at the target spot, near or far, for {[70, 105, 140, 175, 210][rank - 1] + 0.7 * bonus_ad} physical damage and dashes backward. If he hit a champion, he can recast to drop a long-range circle that deals {[80, 120, 160, 200, 240][rank - 1] + 0.8 * bonus_ad} physical damage and stuns.{?counter('ssk_takedowns') >= 6}\n6 takedowns: also breaks shields, cuts healing and slows.{/?}",
-      "description": "Passive: +5 / 10 / 15 / 20 / 25 ability haste.\nActive: after a 0.35s channel, XxTheRealShadowSniperKing2(FirstWasTaken)xX sweeps a crescent at the target spot like Fiddlesticks' E (the crescent can be anywhere up to 500 range away; enemies inside the crescent's curve are not hit) for 70 / 105 / 140 / 175 / 210 (+70% bonus AD) physical damage and dashes 400 units backward, across walls.\nRecast: if the sweep hit a champion, he can recast within 6s for free. He marks a circle up to 900 units away. After 0.6s it deals 80 / 120 / 160 / 200 / 240 (+80% bonus AD) physical damage and stuns for 1s.\n{?counter('ssk_takedowns') < 6}[locked: {counter('ssk_takedowns')}/6 takedowns] {/?}6 takedowns: both hits also break shields, cut healing by 40% for 3s and slow by 25% for 3s.",
+      "description": "Passive: +5 / 10 / 15 / 20 / 25 ability haste.\nActive: after a 0.35s channel, XxTheRealShadowSniperKing2(FirstWasTaken)xX sweeps a crescent centered on the target spot like Fiddlesticks' E (the same size and shape wherever it lands, up to 500 range away; he walks into range first) for 70 / 105 / 140 / 175 / 210 (+70% bonus AD) physical damage and dashes 400 units backward, across walls.\nRecast: if the sweep hit a champion, he can recast within 6s for free. He marks a circle up to 900 units away. After 0.6s it deals 80 / 120 / 160 / 200 / 240 (+80% bonus AD) physical damage and stuns for 1s.\n{?counter('ssk_takedowns') < 6}[locked: {counter('ssk_takedowns')}/6 takedowns] {/?}6 takedowns: both hits also break shields, cut healing by 40% for 3s and slow by 25% for 3s.",
       "cost": [
         60,
         65,
@@ -337,14 +337,19 @@
       "cast_time": 0.35,
       "start_effects": [
         {
-          "type": "vfx",
-          "kind": "telegraph",
-          "at": "self",
-          "radius": "clamp(cast_dist, 180, 430) + 70",
-          "inner": "clamp(cast_dist, 180, 430) - 70",
-          "angle": "min(150, 500 / clamp(cast_dist, 180, 430) * 57.3)",
-          "dur": 0.35,
-          "color": "#b0102a"
+          "type": "ssk_shift",
+          "back": 300,
+          "effects": [
+            {
+              "type": "ssk_vfx",
+              "fx": "w_tele",
+              "at": "pos",
+              "r0": 230,
+              "r1": 370,
+              "ang": 95.5,
+              "dur": 0.35
+            }
+          ]
         },
         {
           "type": "ssk_vfx",
@@ -354,68 +359,75 @@
       ],
       "effects": [
         {
-          "type": "ssk_vfx",
-          "fx": "w_cres",
-          "r0": "clamp(cast_dist, 180, 430) - 70",
-          "r1": "clamp(cast_dist, 180, 430) + 70",
-          "ang": "min(150, 500 / clamp(cast_dist, 180, 430) * 57.3)"
-        },
-        {
-          "type": "area",
-          "at": "self",
-          "radius": "clamp(cast_dist, 180, 430) + 70",
-          "inner_radius": "clamp(cast_dist, 180, 430) - 70",
-          "angle": "min(150, 500 / clamp(cast_dist, 180, 430) * 57.3)",
-          "color": "#ff1a2e",
+          "type": "ssk_shift",
+          "back": 300,
           "effects": [
             {
               "type": "ssk_vfx",
-              "fx": "glass",
-              "at": "target",
-              "if": "counter('ssk_takedowns') >= 6 and t_shield > 0"
+              "fx": "w_cres",
+              "at": "pos",
+              "r0": 230,
+              "r1": 370,
+              "ang": 95.5
             },
             {
-              "type": "shield_break",
-              "if": "counter('ssk_takedowns') >= 6",
-              "amount": 1
-            },
-            {
-              "type": "damage",
-              "damage_type": "physical",
-              "amount": "[70, 105, 140, 175, 210][rank - 1] + 0.7 * bonus_ad"
-            },
-            {
-              "type": "grievous",
-              "if": "counter('ssk_takedowns') >= 6",
-              "id": "ssk_w_grievous",
-              "amount": 0.4,
-              "duration": 3
-            },
-            {
-              "type": "slow",
-              "if": "counter('ssk_takedowns') >= 6",
-              "id": "ssk_w_slow",
-              "amount": 0.25,
-              "duration": 3
-            },
-            {
-              "type": "ssk_vfx",
-              "fx": "thorns",
-              "at": "target",
-              "dur": 3,
-              "if": "counter('ssk_takedowns') >= 6"
-            },
-            {
-              "type": "buff",
-              "if": "t_champion",
-              "target": "self",
-              "id": "ssk_w_recast",
-              "duration": 6,
-              "hidden": true,
-              "add": {}
+              "type": "area",
+              "at": "pos",
+              "radius": 370,
+              "inner_radius": 230,
+              "angle": 95.5,
+              "color": "#ff1a2e",
+              "effects": [
+                {
+                  "type": "ssk_vfx",
+                  "fx": "glass",
+                  "at": "target",
+                  "if": "counter('ssk_takedowns') >= 6 and t_shield > 0"
+                },
+                {
+                  "type": "shield_break",
+                  "if": "counter('ssk_takedowns') >= 6",
+                  "amount": 1
+                },
+                {
+                  "type": "damage",
+                  "damage_type": "physical",
+                  "amount": "[70, 105, 140, 175, 210][rank - 1] + 0.7 * bonus_ad"
+                },
+                {
+                  "type": "grievous",
+                  "if": "counter('ssk_takedowns') >= 6",
+                  "id": "ssk_w_grievous",
+                  "amount": 0.4,
+                  "duration": 3
+                },
+                {
+                  "type": "slow",
+                  "if": "counter('ssk_takedowns') >= 6",
+                  "id": "ssk_w_slow",
+                  "amount": 0.25,
+                  "duration": 3
+                },
+                {
+                  "type": "ssk_vfx",
+                  "fx": "thorns",
+                  "at": "target",
+                  "dur": 3,
+                  "if": "counter('ssk_takedowns') >= 6"
+                },
+                {
+                  "type": "buff",
+                  "if": "t_champion",
+                  "target": "self",
+                  "id": "ssk_w_recast",
+                  "duration": 6,
+                  "hidden": true,
+                  "add": {}
+                }
+              ],
+              "show": false
             }
-          ],
-          "show": false
+          ]
         },
         {
           "type": "dash",
@@ -534,7 +546,8 @@
             "show": false
           }
         ]
-      }
+      },
+      "approach": true
     },
     "e": {
       "name": "The Lone Wolf",

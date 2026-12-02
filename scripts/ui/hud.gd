@@ -711,7 +711,7 @@ func _process(_delta: float) -> void:
 	elif ch != null and ch.dead and not world.ended:
 		center_label.text = "YOU DIED\nRespawning in %d" % ceili(ch.respawn_timer)
 	elif ch != null and ch.recall_timer > 0.0:
-		center_label.text = "Recalling... %.1f" % ch.recall_timer
+		center_label.text = "Recall starting..." if ch.recall_timer > 8.0 else "Recalling... %.1f" % ch.recall_timer
 	if ch != null and _tooltips_for != ch.char_id:
 		_tooltips_for = ch.char_id
 		_build_tooltips(ch)
@@ -841,6 +841,7 @@ func _update_ability_tip(ch: Champion, delta: float) -> void:
 	var hovered := get_viewport().gui_get_hovered_control()
 	var key = slot_boxes.find_key(hovered)
 	var slot: String = key if key != null and ch != null else ""
+	world.hover_slot = slot
 	if slot != _hovered_slot:
 		_hovered_slot = slot
 		_hover_time = 0.0
@@ -1495,6 +1496,10 @@ func _draw_minimap_units(c: Control) -> void:
 		c.draw_polyline(pts, Color(0, 0, 0, 0.55), 3.5, true)
 		c.draw_polyline(pts, Color(1, 1, 1, 0.9), 1.6, true)
 		c.draw_circle(pts[pts.size() - 1], 2.5, Color.WHITE)
+	# Hovering an ability icon shows its range on the minimap too.
+	var hr: float = world.hover_range()
+	if me != null and hr > 0.0:
+		c.draw_arc(me.global_position * sc, hr * sc, 0, TAU, 48, Color(0.45, 0.82, 1.0, 0.85), 1.5, true)
 	var champs := []
 	for u in world.units:
 		if u.dead and not u.is_structure:

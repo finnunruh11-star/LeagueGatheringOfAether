@@ -70,6 +70,7 @@ var proj_layer: Node2D
 var fx_layer: Node2D
 var fog: FogOfWar
 var indicator: DrawNode
+var hover_slot := ""   # the ability icon under the mouse (HUD): its range is shown around you and on the minimap
 var camera: Camera2D
 var hud: Hud
 
@@ -868,6 +869,49 @@ func cheats_allowed() -> bool:
 	return not aram and (not online or bool(map.data.get("cheats", false)))
 
 
+## The world-space area the camera shows this frame; units outside it skip redrawing (see Unit._process).
+var _view_frame := -1
+var _view_rect := Rect2()
+
+
+func on_screen(p: Vector2, margin: float) -> bool:
+	var f := Engine.get_process_frames()
+	if f != _view_frame:
+		_view_frame = f
+		if camera == null or not is_inside_tree():
+			_view_rect = Rect2(-1e9, -1e9, 2e9, 2e9)
+		else:
+			var size := get_viewport_rect().size / camera.zoom
+			_view_rect = Rect2(camera.get_screen_center_position() - size * 0.5, size)
+	return _view_rect.grow(margin).has_point(p)
+
+
+## Units that push each other apart, bucketed into a grid once per physics tick (see Unit._separate).
+const SEP_CELL := 128.0
+var _sep_frame := -1
+var _sep_grid := {}
+var _sep_max_r := 0.0
+
+
+func separation_grid() -> Dictionary:
+	var f := Engine.get_physics_frames()
+	if f != _sep_frame:
+		_sep_frame = f
+		_sep_grid.clear()
+		_sep_max_r = 0.0
+		for u in units:
+			if u.dead or not u.separate or u.stats.get("ghost", 0.0) > 0.0:
+				continue
+			var r: float = u.pathing_radius()
+			_sep_max_r = maxf(_sep_max_r, r)
+			var c := Vector2i(floori(u.global_position.x / SEP_CELL), floori(u.global_position.y / SEP_CELL))
+			if _sep_grid.has(c):
+				_sep_grid[c].append(u)
+			else:
+				_sep_grid[c] = [u]
+	return _sep_grid
+
+
 ## Whether `u` can be seen by `viewer_team` (fog of war and stealth).
 func can_see(u: Unit, viewer_team: int) -> bool:
 	if u.team == viewer_team:
@@ -1187,7 +1231,11 @@ func pick_unit(pos: Vector2, team: int, enemy: bool, tolerance: float, structs :
 			continue
 		if attack_only and u.is_structure and u.is_protected():
 			continue
-		var d: float = u.global_position.distance_to(pos) - u.selection_radius()
+		# Clicks land anywhere on the body: the distance is to a line from the feet up to near the health bar
+		# (the sprite stands on its position), not only to the feet.
+		var body_top: Vector2 = u.global_position + Vector2(0, minf(u.bar_top() * 0.85, -u.radius * 0.5))
+		var near: Vector2 = Geometry2D.get_closest_point_to_segment(pos, u.global_position, body_top)
+		var d: float = near.distance_to(pos) - u.selection_radius()
 		if d <= tolerance and d < bd:
 			bd = d
 			best = u
@@ -1589,6 +1637,17 @@ func inspect_at(pos: Vector2) -> Unit:
 	return u
 
 
+## Range of the ability icon under the mouse (0 when none, or it has no range).
+func hover_range() -> float:
+	var c := local_champion
+	if hover_slot == "" or c == null or c.dead:
+		return 0.0
+	var ab = aim_ability(hover_slot)
+	if ab == null or not ab.has("range"):
+		return 0.0
+	return Effects.num(ab.range, {"caster": c, "rank": maxi(int(c.ranks.get(hover_slot, 1)), 1)}, 0.0)
+
+
 func _draw_indicator(n: Node2D) -> void:
 	var c := local_champion
 	if c == null or c.dead or ended:
@@ -1598,6 +1657,10 @@ func _draw_indicator(n: Node2D) -> void:
 		var a := 0.7 if amove_armed else 0.7 * _amove_ring / 0.35
 		n.draw_arc(p, c.stats.attack_range + c.radius, 0, TAU, 64, Color(1, 0.35, 0.3, a), 2.0, true)
 	if aim_slot == "":
+		var hr := hover_range()
+		if hr > 0.0:
+			n.draw_circle(p, hr, Color(0.45, 0.82, 1.0, 0.06))
+			n.draw_arc(p, hr, 0, TAU, 96, Color(0.45, 0.82, 1.0, 0.6), 2.5, true)
 		return
 	var ab = aim_ability(aim_slot)
 	if ab == null:

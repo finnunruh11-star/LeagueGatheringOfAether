@@ -166,7 +166,9 @@ func _process(delta: float) -> void:
 			screen.add_child(SettingsMenu.new()))
 	if a.has("fpslog") and Game.world != null and int(_clock) % 10 == 0 and int(_clock) != _last_fps_log:
 		_last_fps_log = int(_clock)
-		print("[fps] t=%d fps=%d entities=%d fx_nodes=%d" % [_last_fps_log, Engine.get_frames_per_second(), Game.world.entities.size(), Game.world.fx_layer.get_child_count()])
+		print("[fps] t=%d fps=%d entities=%d fx_nodes=%d proc=%.1fms phys=%.1fms draws=%d nodes=%d" % [_last_fps_log, Engine.get_frames_per_second(), Game.world.entities.size(), Game.world.fx_layer.get_child_count(),
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
 	if _quit_at > 0.0 and _clock >= _quit_at:
 		_quit_at = -1.0
 		_report()

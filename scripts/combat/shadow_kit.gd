@@ -33,6 +33,13 @@ static var _world_id := 0
 static func register() -> void:
 	# "ssk_vfx" effects in character.json turn into "ssk" fx events; ShadowFx draws them on every client.
 	Kits.add_effect("ssk_vfx", func(e: Dictionary, ctx: Dictionary) -> void: vfx(e, ctx))
+	# "ssk_shift": runs its effects with the target point moved `back` units back toward the caster (a crescent of
+	# fixed shape centered on the aimed spot: its circle's center sits that far behind it).
+	Kits.add_effect("ssk_shift", func(e: Dictionary, ctx: Dictionary) -> void:
+		var c2 := ctx.duplicate()
+		var dir: Vector2 = ctx.get("dir", Vector2.RIGHT)
+		c2.pos = Vector2(ctx.get("pos", Vector2.ZERO)) - dir * Effects.num(e.get("back"), ctx, 0.0)
+		Effects.run(e.get("effects", []), c2))
 	Kits.add_fx("ssk", func(w: World, d: Dictionary) -> void: ShadowFx.play(w, d))
 	Kits.add_fx("ssk_state", func(w: World, d: Dictionary) -> void: ShadowFx.state(w, d))
 

@@ -1,0 +1,277 @@
+XxTheRealShadowSniperKing2(FirstWasTaken)xX
+
+NAME RULE: the name is never shortened. Everywhere in the game, in every tooltip, on the scoreboard and in the kill feed, it is written in full: XxTheRealShadowSniperKing2(FirstWasTaken)xX.
+
+This file has three parts:
+PART 1 - ENGINE SPEC: the complete ruleset, for whoever builds XxTheRealShadowSniperKing2(FirstWasTaken)xX in the engine.
+PART 2 - THE DETAILED SHIFT VERSION: the tooltip text players see while holding Shift.
+PART 3 - THE SHORT NO-SHIFT VERSION: the tooltip text players see by default.
+
+
+======================================================================
+PART 1 - ENGINE SPEC
+======================================================================
+This part is the goal. It holds every number, timing and edge case. If a tooltip in part 2 or 3 ever disagrees with it, this part is right.
+
+Role: melee assassin.
+
+DESIGN INTENT
+- His base stats are kind of terrible on purpose. He gets his stats from levels and from the passive parts of his abilities.
+- Compared with a normal assassin: a bit weak in HP, resistances and attack speed, a bit better in move speed and base AD. Early armor is pretty bad, early magic resist is moderately bad.
+- Every ability has three layers: a passive stat, an active, and an upgrade he unlocks with takedowns.
+- Mana is what limits Q. Its cooldown gets very short, so its cost gets high.
+
+STATS (level 1 / per level / level 18)
+For comparison, Zed has 654 HP, 63 AD, 0.651 attack speed, 32 armor, 29 MR and 345 move speed at level 1.
+HP: 590 / +112 / ~2495
+HP regen (per 5s): 5 / +0.8 / ~19
+Mana: 350 / +50 / ~1200
+Mana regen (per 5s): 8 / +0.8 / ~21.6
+AD: 70 / +3.4 / ~128
+Attack speed: 0.6 / +2.8% / ~0.89
+Attack range: 125 (melee)
+Armor: 24 / +5.2 / ~112
+MR: 26 / +2.3 / ~65
+Move speed: 350
+Size: 65 gameplay radius (normal)
+
+Dashes: every dash he has crosses walls.
+
+
+TAKEDOWN UPGRADES
+- XxTheRealShadowSniperKing2(FirstWasTaken)xX counts his champion takedowns. Kills and assists both count.
+- Each threshold permanently upgrades one ability:
+    3 takedowns: Q
+    6 takedowns: W
+    9 takedowns: E
+    12 takedowns: R
+    15 takedowns: passive
+- The takedown count and the next threshold are shown on his passive icon.
+
+
+PASSIVE - BLOOD TANTO
+- His basic attacks and his abilities put a bleed on every enemy they damage.
+- The bleed lasts 2s. Hitting the enemy again refreshes it. It does not stack.
+- Base damage: a total of 5 - 40 (by level) + 30% AD physical damage over the 2s, against an enemy at full health.
+- Missing health: the lower the enemy's health, the more the bleed deals. It deals 1x at full health and rises evenly to 4x at 10% health. Below 10% it stays at 4x.
+- Each tick uses the enemy's health at that moment.
+- Reference point: at 40% health it deals 3x. There the whole bleed is worth slightly more than one of his basic attacks. That is the point it is balanced around.
+- Its job: the damage is low at the start and still fairly low at the end. It helps with last hits and with finishing kills.
+- It works on champions, minions and monsters. It does not work on structures.
+
+15 takedowns
+- The bleed deals double damage, and all of it is true damage.
+
+
+Q - FORBIDDEN TECHNIQUE: DARKNESS STAB
+Passive: +5 / 8 / 11 / 14 / 17 lethality.
+
+Active
+Type: dash in a direction
+Cost: 30 / 60 / 90 / 120 / 150 mana
+Cooldown: 10 / 8 / 6 / 4 / 2.5s
+Range: 425
+- He dashes in the target direction. The dash always covers the full 425, no more and no less. Clicking an enemy aims the dash at it, and he goes through and past it.
+- The dash is extremely fast, almost a blink. It crosses walls.
+- Every enemy he passes through takes 60 / 90 / 120 / 150 / 180 (+90% bonus AD) physical damage.
+- The cost rises steeply on purpose. It starts cheap, but at max rank he cannot simply spam it once he has ability haste: his full mana pool at level 18 pays for 8 casts.
+
+3 takedowns
+- Q crits every enemy it hits from behind. An enemy counts as hit from behind when it is facing away from him as the dash reaches it.
+- The crit uses his normal crit damage.
+
+
+W - ECLIPSE OF THE BLEEDING SKY
+Passive: +5 / 10 / 15 / 20 / 25 ability haste.
+(If the game uses cooldown reduction instead of ability haste, the same strength is 5 / 9 / 13 / 17 / 20% cooldown reduction.)
+
+Active
+Type: sweep with a backward dash, then an optional second cast
+Cost: 60 / 65 / 70 / 75 / 80 mana. The second cast is free.
+Cooldown: 16 / 15 / 14 / 13 / 12s
+First cast
+- He channels for 0.35s and then sweeps a crescent in front of him, like Fiddlesticks' E. The sweep reaches 500 units.
+- Enemies hit take 70 / 105 / 140 / 175 / 210 (+70% bonus AD) physical damage.
+- Right after the sweep he dashes 400 units backward. The dash crosses walls.
+Second cast
+- Only available if the sweep hit an enemy champion. He can recast W within 6s.
+- He marks a circle with 200 radius, up to 900 units away. This is long range for him on purpose.
+- After 0.6s the circle deals 80 / 120 / 160 / 200 / 240 (+80% bonus AD) physical damage and stuns for 1s.
+
+6 takedowns
+- Both the sweep and the circle now also do this to every enemy they hit:
+    break all shields on it, before the damage is dealt
+    cut its healing by 40% for 3s
+    slow it by 25% for 3s
+
+
+E - THE LONE WOLF
+Passive: +8 / 11 / 14 / 17 / 20% move speed while out of combat.
+
+Active
+Type: hunt for low-health champions
+Cost: 40 mana
+Cooldown: 40 / 36 / 32 / 28 / 24s
+Channel: 1s. He can move during it but is slowed by 30%.
+It can only be cast while he is out of combat.
+Range: 4000 / 5750 / 7500 / 9250 / 11000
+(At max rank this covers the whole map from the middle. From one corner it does not reach the opposite corner.)
+- Every enemy champion in range whose health is below 30 / 42.5 / 55 / 67.5 / 80% is marked for 10s.
+- He has true vision of marked champions.
+- While he moves toward a marked champion, he moves 20 / 40 / 60 / 80 / 100% faster.
+- A marked champion that heals above the threshold loses the mark.
+- Marked champions see that they are marked, for as long as the mark lasts.
+
+9 takedowns
+- The hunt becomes permanent and needs no cast. Every enemy champion in range that is below the threshold is marked for as long as it stays below it, with the true vision and the speed toward it. They still see the mark.
+- The active changes: after the same 1s channel he gains another 30 / 37.5 / 45 / 52.5 / 60% move speed for 10s, on top of everything else. It can still only be cast out of combat.
+
+
+R - THE DARKNESS IN MY HEART
+Passive: +8 / 14 / 20% AD.
+
+Active
+Type: three separate buffs from one cast
+Cost: 100 mana
+Cooldown: 120 / 100 / 80s
+The cast gives him three buffs. They are separate: each one has its own timer, and using one does not use up another.
+
+Buff 1 - Stealth (6s)
+- He turns invisible for 6s and gains +60 / 80 / 100% move speed while invisible.
+- It is normal stealth, the same as Null's W. Basic attacks, his abilities and anything hostile end it. Walking, Flash, Ghost, Heal, Barrier and non-hostile item actives do not.
+
+Buff 2 - Empowered attack (6.5s)
+- His next basic attack within 6.5s of the cast deals 3x damage. It can crit.
+- For that attack his range is 400, almost that of a ranged champion.
+- He leaps to the enemy he attacks, like Rengar's leap. The leap crosses walls.
+
+Buff 3 - Recast (6.5s)
+- Within 6.5s of the cast he can recast R once.
+- He makes a short dash of 300 units with a very wide hitbox: 400 wide along the dash, plus an area 400 wide and 250 deep in front of where he stops. The dash crosses walls.
+- Enemies hit take 150 / 275 / 400 (+110% bonus AD) physical damage, increased by up to 75% based on how much health they are missing.
+
+- He can use the attack and the recast in one cast, in either order. Both end the stealth, as any attack or ability does.
+
+12 takedowns
+- The cooldown of R resets whenever he kills a champion.
+
+
+VISUALS
+Direction: everything about XxTheRealShadowSniperKing2(FirstWasTaken)xX is edgy to the point of cringe, and it is played completely straight. Black, crimson and far too much of both. Each effect still has to show clearly what the ability does and where it hits.
+
+The champion
+- A long black hooded coat with far too many belts, buckles and chains. None of them hold anything.
+- Spiky white hair with one red streak. It covers one eye. The other eye glows red and leaves a red trail when he moves.
+- A half-mask over his mouth and a torn red scarf that blows in a wind nobody else feels.
+- The tanto never stops dripping blood. He also carries a huge katana on his back and never draws it.
+- Black feathers fall from him all the time, although he has no wings.
+- Idle pose: arms crossed, back half turned to the camera, looking away. Now and then a single tear of blood runs down his cheek.
+- Out of combat he runs leaning far forward with both arms stretched out behind him.
+- His full name always floats above his head in a jagged red font.
+
+Passive - Blood Tanto
+- Bleeding enemies drip dark red blood that gives off black smoke.
+- The lower their health, the heavier the bleed looks. At full health it is a few drops. Near 10% health it is a thick trail, and a red skull flickers above the enemy's head.
+- 15 takedowns: the tanto catches fire with black flames, and the blood turns black with crimson lightning in it. This shows everyone that the bleed is now true damage.
+
+Q - Forbidden Technique: Darkness Stab
+- He bursts into black feathers at the start and reforms out of them at the end of the dash.
+- A thin red line hangs in the air along the whole dash. This is the hitbox.
+- The cut lands a beat late, anime style: first the line, then every enemy on it sprays blood at once.
+- Two or three black afterimages with red eyes stay on the path for a moment.
+- 3 takedowns, hit from behind: the red line becomes a large X slash on that enemy, and a huge red symbol for "death" flashes behind it.
+
+W - Eclipse of the Bleeding Sky
+- Channel: the light around him dims, and a small black sun with a bleeding red rim appears above his head.
+- Sweep: a huge crimson crescent moon, exactly the shape and size of the hitbox.
+- Backward dash: a slow backflip trailing feathers. He lands in a crouch, one hand on the ground, head down.
+- Recast circle: the circle on the ground is a spinning ring of thorns, visible to both teams from the moment he casts it. A blood-red eclipse hangs above it and closes during the 0.6s.
+- When it goes off, a pillar of black and red light slams down, and black chains wrap around every stunned enemy for the length of the stun.
+- 6 takedowns: the eclipse is cracked and blood runs out of the cracks. Shields it breaks shatter like black glass, and slowed enemies drag thorned chains behind them for the 3s.
+
+E - The Lone Wolf
+- Channel: he raises his head. A giant ghostly black wolf with red eyes appears behind him and howls at a blood moon. The howl is heard across the whole map.
+- Marked champions get a red wolf eye above their head. Both teams see it, so the marked champion knows it is hunted.
+- For him, a trail of red claw marks on the ground leads toward each marked champion.
+- While he runs toward a marked champion, the ghost wolf runs beside him.
+- A marked champion also sees a faint red tint at the edge of its screen for as long as the mark lasts.
+- 9 takedowns: the wolf stays with him for good, as a shadow on the ground that is far too big, and a small blood moon hangs behind his head. On the new active the wolf merges into him and his own shadow becomes the wolf.
+
+R - The Darkness in my Heart
+- Cast: he clutches his chest. A black heart becomes visible, cracks and shatters, and darkness pours out of it and swallows him.
+- Where he vanished, enemies see only a few falling feathers.
+- While invisible: he and his allies see him as a black outline with burning red eyes and a red heartbeat pulsing through it.
+- Empowered attack: he drops onto the target out of the dark, tanto held backwards. A giant red eye opens behind him, and the hit is drawn as three red slashes for the triple damage.
+- Recast: enormous black feathered wings burst out of his back. They are exactly as wide as the hitbox, so everyone can read it. A wide crimson wave rolls out in front of where he stops.
+- After the recast he stands with his back to the enemies and slowly sheathes the tanto. Enemies killed by it fall apart into black feathers.
+- 12 takedowns: when a kill resets R, the shattered heart pieces itself together and breaks again, and the R icon cracks and reforms.
+
+
+======================================================================
+PART 2 - THE DETAILED SHIFT VERSION
+======================================================================
+This is the tooltip text players see while holding Shift. It gives every rank and every scaling ratio, plus the rules a player needs to play around. It leaves out what only the engine needs.
+Upgrades that are not unlocked yet are shown greyed out, with the number of takedowns they need.
+
+PASSIVE - BLOOD TANTO
+The attacks and abilities of XxTheRealShadowSniperKing2(FirstWasTaken)xX make enemies bleed for 2s. The bleed deals 5 - 40 (by level) (+30% AD) physical damage in total. It deals more the lower the enemy's health is, up to 4x at 10% health.
+15 takedowns: the bleed deals double damage as true damage.
+
+Q - FORBIDDEN TECHNIQUE: DARKNESS STAB
+Cost: 30 / 60 / 90 / 120 / 150 mana. Cooldown: 10 / 8 / 6 / 4 / 2.5s. Range: 425.
+Passive: +5 / 8 / 11 / 14 / 17 lethality.
+Active: XxTheRealShadowSniperKing2(FirstWasTaken)xX dashes exactly 425 units in a direction, almost instantly and across walls. Every enemy he passes through takes 60 / 90 / 120 / 150 / 180 (+90% bonus AD) physical damage.
+3 takedowns: this crits enemies hit from behind.
+
+W - ECLIPSE OF THE BLEEDING SKY
+Cost: 60 / 65 / 70 / 75 / 80 mana. Cooldown: 16 / 15 / 14 / 13 / 12s.
+Passive: +5 / 10 / 15 / 20 / 25 ability haste.
+Active: after a 0.35s channel, XxTheRealShadowSniperKing2(FirstWasTaken)xX sweeps a crescent in front of him (500 range) for 70 / 105 / 140 / 175 / 210 (+70% bonus AD) physical damage and dashes 400 units backward, across walls.
+Recast: if the sweep hit a champion, he can recast within 6s for free. He marks a circle up to 900 units away. After 0.6s it deals 80 / 120 / 160 / 200 / 240 (+80% bonus AD) physical damage and stuns for 1s.
+6 takedowns: both hits also break shields, cut healing by 40% for 3s and slow by 25% for 3s.
+
+E - THE LONE WOLF
+Cost: 40 mana. Cooldown: 40 / 36 / 32 / 28 / 24s. Range: 4000 / 5750 / 7500 / 9250 / 11000.
+Passive: +8 / 11 / 14 / 17 / 20% move speed out of combat.
+Active: only out of combat. After a 1s channel, during which he is slowed by 30%, every enemy champion in range below 30 / 42.5 / 55 / 67.5 / 80% health is marked for 10s. XxTheRealShadowSniperKing2(FirstWasTaken)xX has true vision of marked champions and moves 20 / 40 / 60 / 80 / 100% faster toward them. Marked champions see the mark. A champion that heals above the threshold loses it.
+9 takedowns: the marks are permanent for every champion in range below the threshold, without a cast. The active gives +30 / 37.5 / 45 / 52.5 / 60% move speed for 10s on top.
+
+R - THE DARKNESS IN MY HEART
+Cost: 100 mana. Cooldown: 120 / 100 / 80s.
+Passive: +8 / 14 / 20% AD.
+Active: XxTheRealShadowSniperKing2(FirstWasTaken)xX gains three separate buffs.
+Stealth: he is invisible for 6s and gains 60 / 80 / 100% move speed. Attacks, abilities and hostile actions end it.
+Empowered attack: his next attack within 6.5s has 400 range, makes him leap to the target and deals 3x damage. It can crit.
+Recast: within 6.5s he can make a short, very wide dash that deals 150 / 275 / 400 (+110% bonus AD) physical damage, increased by up to 75% the lower the enemy's health is.
+12 takedowns: the cooldown resets when he kills a champion.
+
+
+======================================================================
+PART 3 - THE SHORT NO-SHIFT VERSION
+======================================================================
+This is the tooltip text players see by default. It only says what the ability does, so it can be read at a glance. It never lists ranks or scaling ratios.
+A number in [brackets] is filled in by the game: one current total for the ability's rank and his stats. An upgrade is only shown once it is unlocked.
+
+PASSIVE - BLOOD TANTO
+The attacks and abilities of XxTheRealShadowSniperKing2(FirstWasTaken)xX make enemies bleed for [X] damage over 2 seconds, more the lower their health is.
+15 takedowns: double damage, as true damage.
+
+Q - FORBIDDEN TECHNIQUE: DARKNESS STAB
+Passive: gains [X] lethality.
+XxTheRealShadowSniperKing2(FirstWasTaken)xX dashes a fixed distance almost instantly, even across walls, dealing [X] physical damage to everyone he passes through.
+3 takedowns: crits enemies hit from behind.
+
+W - ECLIPSE OF THE BLEEDING SKY
+Passive: gains [X] ability haste.
+XxTheRealShadowSniperKing2(FirstWasTaken)xX sweeps in front of him for [X] physical damage and dashes backward. If he hit a champion, he can recast to drop a long-range circle that deals [X] physical damage and stuns.
+6 takedowns: also breaks shields, cuts healing and slows.
+
+E - THE LONE WOLF
+Passive: gains [X]% move speed out of combat.
+XxTheRealShadowSniperKing2(FirstWasTaken)xX reveals low-health enemy champions in a huge area for 10 seconds and moves much faster toward them. Only usable out of combat.
+9 takedowns: low-health enemies are always revealed, and the active gives [X]% extra move speed.
+
+R - THE DARKNESS IN MY HEART
+Passive: gains [X]% AD.
+XxTheRealShadowSniperKing2(FirstWasTaken)xX turns invisible and gains [X]% move speed. His next attack reaches further, makes him leap to the target and deals triple damage. He can also recast for a short, wide dash that deals [X] physical damage, more to low-health enemies.
+12 takedowns: resets when he kills a champion.

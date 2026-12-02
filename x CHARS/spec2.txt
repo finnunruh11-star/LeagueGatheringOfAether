@@ -1,0 +1,305 @@
+SNIFF, THE UNCHAINED
+
+This file has three parts:
+PART 1 - ENGINE SPEC: the complete ruleset, for whoever builds Sniff in the engine.
+PART 2 - THE DETAILED SHIFT VERSION: the tooltip text players see while holding Shift.
+PART 3 - THE SHORT NO-SHIFT VERSION: the tooltip text players see by default.
+
+
+======================================================================
+PART 1 - ENGINE SPEC
+======================================================================
+This part is the goal. It holds every number, timing and edge case. If a tooltip in part 2 or 3 ever disagrees with it, this part is right.
+
+Role: ranged, can be built AD or AP. Not a tank: barely tankier than Lux. His base stats are modest because his passive gives him so much.
+
+LOOK
+- Sniff is mostly blue, and before he has a color his abilities are blue too.
+- Once he has a color, he and his abilities become a mix of blue and that color, with clearly more of the chosen color than blue.
+- In the game: a slim hooded archer with a long hooded cloak (blue lining), a scarf mask, glowing eyes, a recurve bow with glowing inlays, a quiver on his back and broken shackles with dangling chain links on both wrists ("the Unchained").
+    Base: blue cloak and tunic, silver-blue trim, blue glow.
+    Red: crimson cloak with blue trim and lining, red-orange glow, small lightning crackles flickering around him.
+    Black: near-black cloak with blue trim and lining, violet-blue glow, soft shadow smoke curling up around him. He draws a dagger for his melee attacks.
+
+DESIGN INTENT
+- Base (before he has a color): weaker, but still fine. He should play forward and aggressive even then, because fighting is how he earns stacks.
+- Red: aggressive and fast, and he burns out. Huge, quick damage, especially when R is allowed to build up. Worse at fleeing and defending. More of a hypercarry.
+- Black: safe and supportive. He can easily play long poke fights. Less damage but more consistent, with very strong defensive options, sneaky play and real kill threats. More of a team player.
+
+STATS (level 1 / per level / level 18)
+HP: 590 / +100 / ~2290
+HP regen (per 5s): 6 / +0.6 / ~16
+Mana: 420 / +40 / ~1100
+Mana regen (per 5s): 8 / +0.8 / ~21.6
+AD: 55 / +2.5 / ~98
+Attack speed: 0.6 / +2% / ~0.80 (Red Sniff: ~0.92 at level 18)
+Attack range: 450 (doesn't scale with level)
+    Red 2: -30
+    Black 7: +50
+    Black color bonus: +100
+    Shortest possible: 420. Black Sniff: 550, or 600 with Black 7.
+Basic attacks: Sniff shoots a bow. Black Sniff uses a dagger instead against enemies in melee range (see his color bonus).
+Armor: 23 / +4.8 / ~105
+MR: 30 / +1.3 / ~52
+Move speed: 328 (the slowest champions without a speed passive have 325)
+Size: 65 gameplay radius (normal)
+
+AD scaling: only Q, Red E and Black R scale with AD. Everything else scales with AP only.
+
+
+PASSIVE - UNCERTAIN ARTIFICER
+
+First item
+- The first legendary or mythic item Sniff completes gives him 20% more stats. Any healing that item provides is 20% stronger too.
+- Only the item's flat stats grow. Percent effects stay as they are: Rabadon's +30% AP remains 30%, for example.
+
+Stacks (up to 9)
+Sniff gains 1 stack for each of these:
+- a champion takedown
+- every third level (3, 6, 9, 12, 15, 18)
+- an epic monster takedown
+- a tower kill or assist (he hit it in the last 10s or was within 1200 range when it fell)
+- every 30 CS (his creep score: minions, monsters and pets he last-hit, not minions that died near him)
+Other farming gives no stacks.
+(The mark of his base R can give stacks too, see R.)
+
+Choices
+- Each stack gives him one choice between a Red and a Black bonus. Stack 1 offers choice 1, stack 2 offers choice 2, and so on.
+- He can only make a choice while he is in his base. Stacks he has earned wait until then, so several choices can be open at once.
+- Display: his passive tooltip lists all nine choices. For each one, the side he picked is highlighted and the other side is greyed out. Choices he has not made yet show both sides as open.
+- The same list is on the scoreboard (Tab) for every player, allies and enemies alike, so everyone can check his range, slows and other picks.
+- At the 9th stack, the color he picked more often becomes his color for the rest of the game. With 9 choices there is never a tie.
+- From then on he has that color's bonus (below), and all four abilities change to their Red or Black version.
+- He keeps every bonus he picked, from both colors.
+
+     RED                                              BLACK
+1.   +15 move speed                                   +10 AP and +10 AD
+2.   +15 move speed, -30 attack range                 +5% magic penetration, -100 max HP
+3.   First-hit damage (see below)                     Extra slow (see below)
+4.   +200 gold now                                    -200 gold now (he can go into debt), +600 gold 15 minutes later
+5.   +5% total move speed, +5% total attack speed,    +5% total AP, +5% total AD,
+     -100 max mana                                    all his mana costs +10
+6.   First-hit damage again (stacks with 3)           Extra slow again (stacks with 3)
+7.   Area first-hit damage (see below)                +50 attack range
+8.   +25% crit damage                                 +10% omnivamp
+9.   -100 max mana, his mana regen -90%,              -25 armor, -25 MR,
+     +50% move speed out of combat                    can walk through walls out of combat
+
+- First-hit damage (Red 3 and 6): each attack and each ability deals bonus damage equal to 5% AP + 5% AD to the first enemy it hits, of the same type as the hit. With both picks it is 10% AP + 10% AD.
+- Area first-hit damage (Red 7): the initial hit of each attack and each ability deals bonus damage equal to 5% AP + 5% AD to every enemy it hits, of the same type as the hit. Later ticks and burns don't count. It stacks with Red 3 and 6, so the first enemy hit can take up to 15% AP + 15% AD.
+- Extra slow (Black 3 and 6): all his attacks and abilities slow by 5%. The two picks stack with each other, 10% together, and with every other slow, including item slows such as Rylai's.
+- Black 9 and walls: if a fight starts while he is inside a wall, he has 0.25s left in it and is then pushed out at the closest edge.
+- Red 9 and mana: the 90% cut applies to his own mana regen only, which leaves about 2 per 5s at level 18. It is not a cut to his base regen. Items that give a percentage of base mana regen are calculated from the value before the cut, so they give their normal amount. Red Sniff is meant to have mana problems. It is a real cost, and he can pay gold to counteract it.
+
+When the pick effects apply
+- Stat picks (speed, range, AP and AD, penetration, HP, mana, crit damage, omnivamp, resistances): the moment he makes the pick in base. They are permanent.
+- Gold (choice 4): Red pays out the moment he picks it. Black takes the 200 gold at once and pays the 600 gold exactly 15 minutes after the pick.
+- First-hit damage (Red 3 and 6): at the moment an attack or ability first deals damage, on the first enemy it hits. Once per attack and once per ability cast.
+- Area first-hit damage (Red 7): at that same moment, on every enemy that first hit reaches. Once per attack and once per ability cast.
+- Extra slow (Black 3 and 6): every time one of his attacks or abilities deals damage to an enemy, including each repeated tick. The slow lasts 1s, and every new hit refreshes it.
+- Out of combat (Red 9 speed, Black 9 walls): after 5s without dealing or taking damage. Both end the moment he deals or takes damage.
+- Mana costs (Black 5): on every ability cast from the pick onward.
+
+Color bonus
+Red
+- +20% attack speed.
+- Once per combat, his first damage to a champion deals an extra 100 (+20% AP) magic damage and 20% AD physical damage. It has a 20s cooldown that only runs while he is out of combat.
+
+Black
+- +100 attack range.
+- Dagger: against enemies within 175 range (melee range), Black Sniff attacks with a dagger instead of his bow. Dagger attacks deal 10% more damage at level 1, growing evenly to 30% more at level 18. On-hit effects from items are not increased.
+- Root: if two of his attacks or abilities damage the same enemy (champion, minion or monster) within 2.5s, the second one roots it for 1s. Two basic attacks are enough. The cooldown per enemy is 40s at level 1 and falls evenly to 15s at level 18.
+- Only attacks and abilities count. Item effects, burns and any other damage never count as a hit.
+- One ability can never cause the root alone, however often it deals damage.
+
+Charge stacks
+- Only Red Sniff has them. They come from Red R and also strengthen Red W and Red E.
+
+
+Q - PIERCE (Red: IGNITION / Black: DARKNESS)
+Type: skillshot
+Cost: 60 / 65 / 70 / 75 / 80 mana
+Cooldown: 8 / 7.5 / 7 / 6.5 / 6s
+Cast time: 0.25s
+Range: 950
+Width: 120
+Projectile speed: 1700
+Explosion radius: 280
+Effect: Sniff fires a projectile, like Karma's Q. It bursts on the first enemy it hits and deals 90 / 140 / 190 / 240 / 290 (+35% AP, +45% bonus AD) magic damage to all enemies in the explosion.
+If it hits nothing, it does not burst.
+The burst is not extra damage. It is the area the hit covers, and every enemy in it takes the damage once.
+
+Red - Ignition: everything above, plus
+- Enemies hit burn for 3s, taking 10 / 15 / 20 / 25 / 30 (+8% AP) magic damage per second.
+- Sniff's team has true vision of them for those 3s.
+
+Black - Darkness: everything in the base version, plus
+- Range: 1425 (50% more)
+- Projectile speed: 2550 (50% more), so it reaches its full range in the same time the base version reaches its own.
+- Width: still 120. The projectile is as narrow as Karma's Q.
+- Burst radius: 390 (about 40% more), the same on a hit and at the end of its range.
+- If it hits nothing, it bursts at the end of its range.
+- Either way there is one burst, and each enemy takes the damage once.
+
+
+W - MIND (Red: DISCHARGE / Black: BANE)
+Type: area
+Cost: 70 / 75 / 80 / 85 / 90 mana
+Cooldown: 14 / 13 / 12 / 11 / 10s
+Cast time: 0.25s
+Range: 1100
+Radius: 259
+Effect: Sniff marks a circle that grows over 1.4s and then pops. The cast is quick, the pop is not. Enemies inside when it pops take 50 / 75 / 100 / 125 / 150 (+35% AP) magic damage and are slowed by 30 / 35 / 40 / 45 / 50% for 1.5s.
+
+Red - Discharge: replaces the circle with chain lightning
+- Sniff charges for 0.8s and can move while he does. He then fires a 45 degree cone with 1100 range.
+- First hits: the three enemies in the cone that are closest to Sniff are hit.
+- Targets: minions and monsters count exactly like champions. The lightning never prefers champions. It always takes the closest enemy, and there is no limit to how many it can hit.
+- Chain: from every enemy hit, the lightning looks for one more target. It checks a 135 degree cone with 367 range (a third of the first one), pointing on in the direction the lightning arrived from. It hits the closest enemy in that cone that has not been hit yet. This repeats from every newly hit enemy.
+- The damage only happens once no cone finds a new target. Then everyone hit is struck at the same moment, as one large chain lightning.
+- Each enemy is hit once, for 90 / 135 / 180 / 225 / 270 (+60% AP) magic damage and a 0.5s stun. There is no slow.
+- Charge stacks: every cone, the first one and the chain ones, gets +10 range per charge stack. This is a lot on purpose.
+
+Black - Bane: a larger circle that punishes standing in it
+- Radius: 374. It grows over 1.4s before it pops.
+- While it grows, enemies inside take a total of 20 / 30 / 40 / 50 / 60 (+10% AP) magic damage over the 1.4s.
+- Silence: it starts 0.25s after the circle appears and lasts until the pop. Enemies inside have that quarter second to Flash or dash out. After that they can only walk.
+- The pop deals the base damage and stuns for 0.75s. The stun itself does not silence, and there is no slow.
+- The circle is always visible to enemies, even when Sniff casts it while invisible.
+
+
+E - DODGE (Red: PIERCE MIND VEIL / Black: UMBRIS)
+Type: dash
+Cost: 50 mana
+Cooldown: 24 / 22 / 20 / 18 / 16s
+Range: 375
+Effect: Sniff dashes in the target direction. The dash can cross walls. It is not fast: its speed is 700 plus half of his move speed. It deals no damage.
+
+Red - Pierce Mind Veil: short, fast dashes with a strike after each
+- Dash: 250 range, much faster than the base dash.
+- Strike: after the dash, Sniff strikes one enemy within 350 range (about Urgot's attack range) for 30 / 45 / 60 / 75 / 90 (+35% AD, +20% AP) physical damage. The strike applies on-hit effects. It cannot crit.
+- Target choice, in this order:
+    1. a champion the strike would kill
+    2. the closest champion
+    3. anything else the strike would kill
+    4. the closest thing it can damage
+- Repeat: if the strike hits, Sniff dashes and strikes again, up to 3 strikes in total. The extra dashes happen on their own, go toward the cursor, and follow each other with almost no delay.
+- Final dash: if the third strike hits, Sniff makes one more dash after a short delay (0.4s). It goes half as far and has no strike.
+- If a strike finds no target, the chain ends there.
+- Minions and monsters count: a strike on one of them keeps the dashes going.
+- Charge stacks: every dash goes 3 units further per charge stack.
+- It is strong when all three strikes hit and poor as an escape.
+
+Black - Umbris: a blink with charges
+- Sniff blinks up to 600 range. It is instant and crosses walls. Aimed further away, he blinks the full 600 toward that point (he never walks closer first).
+- 3 charges. Each charge takes 30 / 28 / 26 / 24 / 22s to come back. There are 2s between two blinks.
+- Where he arrives, enemies within 270 range take 40 / 60 / 80 / 100 / 120 (+30% AP) magic damage. This is like Kassadin's ultimate with more range and far less damage.
+
+
+R - COMPLAINTS (Red: I AM LIGHTNING / Black: ASSASSINATE)
+Type: area around Sniff
+Cost: 100 mana
+Cooldown: 100 / 85 / 70s
+Radius: 450
+Effect: Sniff deals 100 / 150 / 200 (+40% AP) magic damage to all enemies around him. This is low damage for an ultimate.
+Mark: enemy champions hit are marked for 1 minute. If a marked champion dies in that time, Sniff gains 1 passive stack, even if he is far away and had no part in it. If he gets the takedown himself, he gains his normal takedown stack on top, so 2 in total. A champion that R itself kills counts as marked too, so that also gives 2.
+The mark only matters while he has fewer than 9 stacks, so in practice it belongs to the base version.
+
+Red - I am Lightning: a dash that starts his charge stacks
+- Sniff dashes 600 units in the target direction and then deals the base damage around himself.
+- He instantly gains 2 charge stacks.
+- Each charge stack gives +3% move speed, +3% attack speed, and +0.5 / 1 / 1.5% AP and AD (by R rank). There is no limit to the number of stacks.
+- While he has charge stacks, his attack speed can go above the normal cap.
+- Gaining more: +1 per attack on an enemy champion. +4 per ability that hits an enemy champion, and +2 more for every additional champion that ability hits.
+- Only champions count. Hits on minions, monsters and structures give no charge stacks and don't keep them alive.
+- All charge stacks are lost once he has gone 6s without gaining one. Until then they stay, however long that is.
+- Charge stacks can only be gained while he already has some, so R always has to start them.
+
+Black - Assassinate: a jump onto one enemy, then stealth
+- Sniff picks one enemy within 900 range and jumps to it almost instantly. It can be anything: a champion, a minion or a monster.
+- On arrival he deals the base damage around himself.
+- The chosen enemy also takes 150 / 250 / 350 (+90% bonus AD) physical damage and (+50% AP) magic damage. Both are increased by up to 25 / 50 / 75%, based on how much health the enemy is missing. The bonus is at its maximum once the enemy is at 33% of its max HP or below.
+- Kill marker: a mark on each enemy's health bar shows the HP at which Assassinate would kill it, like Pyke's or Cho'Gath's ultimate. Only Sniff sees it.
+- Against monsters this damage is capped at 500.
+- Afterwards Sniff is invisible for 3 / 5 / 7s and gains 100% move speed that fades over 3s.
+- Attacking, using an item or casting Q or R ends the invisibility. W and E do not. While he is invisible, enemies see no visuals of his E, but they always see the circle of his W.
+
+
+======================================================================
+PART 2 - THE DETAILED SHIFT VERSION
+======================================================================
+This is the tooltip text players see while holding Shift. It gives every rank and every scaling ratio, plus the rules a player needs to play around. It leaves out what only the engine needs, such as projectile speeds and targeting geometry.
+In the game, only the version Sniff currently has is shown (base, Red or Black).
+
+PASSIVE - UNCERTAIN ARTIFICER
+First item: Sniff's first legendary or mythic item gives 20% more flat stats and 20% more healing.
+Stacks: Sniff gains a stack for every champion takedown, every epic monster takedown, every tower kill or assist, every 30 CS and every third level, up to 9. Each stack lets him choose a Red or a Black bonus. He can only choose in his base.
+Color: at 9 stacks, the color he chose more often becomes his color. His abilities change to that color and he gains its bonus.
+
+The nine choices (picked side highlighted, other side greyed out):
+1. Red: +15 move speed / Black: +10 AP and +10 AD
+2. Red: +15 move speed, -30 attack range / Black: +5% magic penetration, -100 max HP
+3. Red: attacks and abilities deal 5% AP + 5% AD bonus damage to the first enemy hit / Black: attacks and abilities slow by 5% for 1s
+4. Red: +200 gold / Black: -200 gold now, +600 gold after 15 minutes
+5. Red: +5% move speed, +5% attack speed, -100 max mana / Black: +5% AP, +5% AD, mana costs +10
+6. Same as 3. It stacks.
+7. Red: the first hit of attacks and abilities deals 5% AP + 5% AD bonus damage to all enemies hit / Black: +50 attack range
+8. Red: +25% crit damage / Black: +10% omnivamp
+9. Red: -100 max mana, -90% mana regen, +50% move speed out of combat / Black: -25 armor, -25 MR, can walk through walls out of combat
+
+Red bonus: +20% attack speed. Once per combat, Sniff's first damage to a champion deals an extra 100 (+20% AP) magic damage and (+20% AD) physical damage.
+Black bonus: +100 attack range. In melee range Sniff attacks with a dagger for 10 - 30% (by level) more damage. Hitting the same enemy with two attacks or abilities within 2.5s roots it for 1s (40 - 15s cooldown per enemy, by level).
+
+Q - PIERCE
+Cost: 60 / 65 / 70 / 75 / 80 mana. Cooldown: 8 / 7.5 / 7 / 6.5 / 6s. Range: 950.
+Sniff fires a projectile that bursts on the first enemy hit. All enemies within 280 range of the burst take 90 / 140 / 190 / 240 / 290 (+35% AP) (+45% bonus AD) magic damage.
+Red - Ignition: enemies hit also burn for 10 / 15 / 20 / 25 / 30 (+8% AP) magic damage per second for 3s and are revealed for that time.
+Black - Darkness: the range is 1425 and the burst reaches 390. If the projectile hits nothing, it bursts at the end of its range.
+
+W - MIND
+Cost: 70 / 75 / 80 / 85 / 90 mana. Cooldown: 14 / 13 / 12 / 11 / 10s. Range: 1100.
+Sniff marks a circle with 259 radius. It grows for 1.4s and then pops, dealing 50 / 75 / 100 / 125 / 150 (+35% AP) magic damage and slowing enemies inside by 30 / 35 / 40 / 45 / 50% for 1.5s.
+Red - Discharge: Sniff charges for 0.8s and can move while he does. He then fires lightning in a cone with 1100 range. It strikes the 3 closest enemies and keeps jumping from each enemy to the closest one behind it that has not been struck yet. Every enemy struck takes 90 / 135 / 180 / 225 / 270 (+60% AP) magic damage and is stunned for 0.5s. Each charge stack adds 10 range.
+Black - Bane: the circle has 374 radius and grows for 1.4s. While it grows, enemies inside take 20 / 30 / 40 / 50 / 60 (+10% AP) magic damage and are silenced after the first 0.25s. The pop stuns for 0.75s and does not slow.
+
+E - DODGE
+Cost: 50 mana. Cooldown: 24 / 22 / 20 / 18 / 16s.
+Sniff dashes 375 units and can cross walls. The dash is faster the more move speed he has.
+Red - Pierce Mind Veil: Sniff dashes 250 units and strikes an enemy within 350 range for 30 / 45 / 60 / 75 / 90 (+35% AD) (+20% AP) physical damage. The strike applies on-hit effects and cannot crit. It prefers a champion it would kill, then the closest champion. If the strike hits, Sniff dashes toward the cursor and strikes again, up to 3 strikes. After a third hit he makes one last short dash. Each charge stack adds 3 range to every dash.
+Black - Umbris: Sniff blinks up to 600 units, also across walls (aimed further, he blinks the full 600). Enemies within 270 range of where he arrives take 40 / 60 / 80 / 100 / 120 (+30% AP) magic damage. Holds 3 charges. A charge returns after 30 / 28 / 26 / 24 / 22s, and there are 2s between blinks.
+
+R - COMPLAINTS
+Cost: 100 mana. Cooldown: 100 / 85 / 70s.
+Sniff deals 100 / 150 / 200 (+40% AP) magic damage to enemies within 450 range. Champions hit are marked for 1 minute. If a marked champion dies, Sniff gains a passive stack (2 if he gets the takedown, also when R itself kills).
+Red - I am Lightning: Sniff first dashes 600 units, then deals the damage, and gains 2 charge stacks. Each charge stack grants +3% move speed, +3% attack speed and +0.5 / 1 / 1.5% AP and AD. There is no limit, and his attack speed can go above the cap. An attack on a champion adds 1 stack. An ability that hits a champion adds 4, plus 2 for each further champion. All stacks are lost after 6s without gaining one.
+Black - Assassinate: Sniff jumps to an enemy within 900 range and deals the damage around himself. The target also takes 150 / 250 / 350 (+90% bonus AD) physical damage and (+50% AP) magic damage. That damage is increased by up to 25 / 50 / 75% the lower the target's health is, with the full bonus at 33% health or below (at most 500 damage to monsters). Sniff then turns invisible for 3 / 5 / 7s and gains 100% move speed that fades over 3s. Attacks, items, Q and R end the invisibility. W and E do not.
+
+
+======================================================================
+PART 3 - THE SHORT NO-SHIFT VERSION
+======================================================================
+This is the tooltip text players see by default. It only says what the ability does, so it can be read at a glance. It never lists ranks or scaling ratios.
+A number in [brackets] is filled in by the game: one current total for the ability's rank and Sniff's stats. Only the version he currently has is shown (base, Red or Black).
+
+PASSIVE - UNCERTAIN ARTIFICER
+Sniff's first legendary or mythic item is 20% stronger. He earns up to 9 stacks by fighting, taking towers, farming and leveling, and each one lets him pick a Red or a Black bonus in base. At 9 stacks the color he picked more often changes all his abilities.
+
+Q - PIERCE
+Sniff fires a projectile that bursts on the first enemy hit, dealing [X] magic damage in an area.
+Red - Ignition: enemies hit also burn for [X] over 3 seconds and are revealed.
+Black - Darkness: it flies further, bursts in a larger area, and also bursts at the end of its range.
+
+W - MIND
+Sniff marks a circle that grows and then pops, dealing [X] magic damage and slowing enemies inside.
+Red - Discharge: Sniff charges up and fires chain lightning in a cone. It jumps between enemies, deals [X] magic damage and stuns them.
+Black - Bane: the circle is larger. It silences enemies while it grows and stuns them when it pops.
+
+E - DODGE
+Sniff dashes a short distance and can cross walls.
+Red - Pierce Mind Veil: Sniff dashes and strikes a nearby enemy for [X] physical damage. If the strike hits, he does it again, up to 3 times.
+Black - Umbris: Sniff blinks and deals [X] magic damage where he arrives. Holds 3 charges.
+
+R - COMPLAINTS
+Sniff deals [X] magic damage to enemies around him and marks champions hit. If a marked champion dies within a minute, Sniff gains a stack.
+Red - I am Lightning: Sniff dashes first and gains charge stacks. Each stack grants move speed, attack speed, AP and AD. Attacks and abilities add more stacks and keep them going.
+Black - Assassinate: Sniff jumps to an enemy, dealing [X] physical and [X] magic damage to it, more the lower its health. He then turns invisible and gains move speed.
