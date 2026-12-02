@@ -48,12 +48,18 @@ const BUILDS := {
 	# Zeri: crit and attack speed (excess attack speed becomes AD).
 	"zeri": {"start": ["dorans_blade", "health_potion"],
 		"items": ["infinity_edge", "berserkers_greaves", "kraken_slayer", "phantom_dancer", "@antiheal", "lord_dominiks_regards", "bloodthirster"]},
+	# Wynn heals, shields and speeds up her team (W) and locks down one enemy (R): an enchanter build.
+	"wynn": {"start": ["dorans_ring", "health_potion", "health_potion"],
+		"items": ["moonstone_renewer", "ionian_boots_of_lucidity", "redemption", "staff_of_flowing_water", "mikaels_blessing", "zhonyas_hourglass"]},
+	# Lilly's Q and R deal damage over time and slow: Liandry's and Rylai's, then raw AP.
+	"lilly": {"start": ["dorans_ring", "health_potion", "health_potion"],
+		"items": ["liandrys_anguish", "sorcerers_shoes", "rylais_crystal_scepter", "zhonyas_hourglass", "rabadons_deathcap", "void_staff"]},
 }
 ## Each bundled character's class (bots play by it, ItemAdvisor weighs stats by it).
 ## A character.json can set "rules": {"class": "..."} instead.
 const CLASSES := {"ava": "bruiser", "clorinde": "bruiser", "ember": "mage", "g": "bruiser", "gizmo": "marksman",
 	"honk_lord": "bruiser", "mender": "support", "null": "marksman", "prism_gauge": "mage", "shadowsniper": "assassin",
-	"sion": "tank", "sir_bonk": "bruiser", "sniff": "mage", "zeri": "marksman"}
+	"sion": "tank", "sir_bonk": "bruiser", "sniff": "mage", "zeri": "marksman", "wynn": "support", "lilly": "mage"}
 ## Which basic ability to max first (R is always taken when possible).
 const SKILL_ORDER := {
 	"sion": ["q", "w", "e"],
