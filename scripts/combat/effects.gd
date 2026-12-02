@@ -968,6 +968,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 			if scatter > 0.0:
 				center += Vector2.from_angle(randf() * TAU) * sqrt(randf()) * scatter
 			var radius := num(e.get("radius"), ctx, 150.0)
+			if str(e.get("shape", "")) == "cross":
+				radius = num(e.get("arm_length"), ctx, 300.0)
 			var delay := num(e.get("delay"), ctx, 0.0)
 			var col := _color(e, ctx)
 			if delay > 0.0:
@@ -1229,6 +1231,12 @@ static func _vfx(e: Dictionary, ctx: Dictionary) -> void:
 		"blast":
 			w.fx("blast", {"pos": _pos(e.get("at", "target"), ctx), "radius": num(e.get("radius"), ctx, 100.0), "color": col,
 				"angle": 360.0, "dir": Vector2.RIGHT, "vfx": str(e.get("vfx", "")), "team": int(ctx.get("team", 0))})
+		"line_warn":
+			# A line on the ground that both teams (and bots) see for "dur" seconds: from the caster along the
+			# aim, "length" long and "width" wide (e.g. in "start_effects" of a line cast after a channel).
+			var lf := _pos(e.get("from", "caster"), ctx)
+			w.fx("beam_warn", {"from": lf, "to": lf + Vector2(ctx.get("dir", Vector2.RIGHT)) * num(e.get("length"), ctx, num(ctx.get("range"), ctx, 800.0)),
+				"width": num(e.get("width"), ctx, 70.0), "color": col, "dur": num(e.get("dur"), ctx, 0.5), "team": int(ctx.get("team", 0))})
 		"particles":
 			# Particle bursts only: "style" is "sparks", "embers", "debris" or several joined with "+".
 			w.fx("particles", {"pos": _pos(e.get("at", "self"), ctx), "radius": num(e.get("radius"), ctx, 80.0), "color": col,
@@ -1253,9 +1261,16 @@ static func _area_now(e: Dictionary, ctx: Dictionary, center: Vector2, radius: f
 		return
 	var angle := num(e.get("angle"), ctx, 360.0)
 	var dir: Vector2 = ctx.get("dir", Vector2.RIGHT)
+	var cross: bool = str(e.get("shape", "")) == "cross"
 	if bool(e.get("show", true)):
-		w.fx("blast", {"pos": center, "radius": radius, "color": col, "angle": angle, "dir": dir, "vfx": str(e.get("vfx", "")),
-			"team": int(ctx.get("team", 0))})
+		if cross:
+			for k in int(num(e.get("arms"), ctx, 4.0)):
+				var arm: Vector2 = dir.rotated(deg_to_rad(num(e.get("rotation"), ctx, 45.0)) + TAU * k / maxf(num(e.get("arms"), ctx, 4.0), 1.0))
+				w.fx("beam", {"from": center, "to": center + arm * radius, "width": num(e.get("arm_width"), ctx, 120.0) * 0.5, "color": col,
+					"vfx": "", "team": int(ctx.get("team", 0))})
+		else:
+			w.fx("blast", {"pos": center, "radius": radius, "color": col, "angle": angle, "dir": dir, "vfx": str(e.get("vfx", "")),
+				"team": int(ctx.get("team", 0))})
 	var cone := deg_to_rad(angle) * 0.5
 	var filter := str(e.get("filter", ""))
 	var skip = ctx.get("target") if bool(e.get("exclude_target", false)) else null
@@ -1274,6 +1289,8 @@ static func _area_now(e: Dictionary, ctx: Dictionary, center: Vector2, radius: f
 			var to: Vector2 = u.global_position - center
 			if to.length() > u.radius and absf(dir.angle_to(to)) > cone:
 				continue
+		if cross and not _in_cross(u, center, dir, e, ctx):
+			continue
 		match filter:
 			"champions":
 				if not u.is_champion:
@@ -1311,6 +1328,29 @@ static func _area_now(e: Dictionary, ctx: Dictionary, center: Vector2, radius: f
 		targets.resize(max_t)
 	for u in targets:
 		run(e.get("effects"), sub(ctx, {"target": u, "pos": center, "origin": center, "aoe": true}))
+
+
+## "shape": "cross" areas: `arms` (4) arms from the center, turned `rotation` degrees from the aim (45 = an X),
+## each `arm_length` (300) long and `arm_width` (120) wide at the center; with `taper` (default true) they thin
+## out to a point at the tip. A unit is inside when its hitbox touches an arm.
+static func _in_cross(u: Unit, center: Vector2, dir: Vector2, e: Dictionary, ctx: Dictionary) -> bool:
+	var length := num(e.get("arm_length"), ctx, 300.0)
+	var half := num(e.get("arm_width"), ctx, 120.0) * 0.5
+	var arms := maxi(int(num(e.get("arms"), ctx, 4.0)), 1)
+	var rot := deg_to_rad(num(e.get("rotation"), ctx, 45.0))
+	var taper := bool(e.get("taper", true))
+	var to: Vector2 = u.global_position - center
+	if to.length() <= u.radius + half:
+		return true
+	for k in arms:
+		var arm: Vector2 = dir.rotated(rot + TAU * k / arms)
+		var along: float = to.dot(arm)
+		if along < 0.0 or along > length + u.radius:
+			continue
+		var w_here: float = half * (1.0 - clampf(along / maxf(length, 1.0), 0.0, 1.0)) if taper else half
+		if absf(to.cross(arm)) <= w_here + u.radius:
+			return true
+	return false
 
 
 static func _beam_now(e: Dictionary, ctx: Dictionary, start: Vector2, end: Vector2, width: float, col: Color) -> void:
