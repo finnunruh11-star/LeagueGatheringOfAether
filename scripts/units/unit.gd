@@ -1016,7 +1016,8 @@ func _interrupted() -> void:
 
 func cleanse(cc_only := false) -> void:
 	var types: Array = CC_TYPES if cc_only else HARD_CC
-	statuses = statuses.filter(func(s): return not s.type in types)
+	# Suppression (a stun with "suppress") can't be cleansed.
+	statuses = statuses.filter(func(s): return not s.type in types or bool(s.get("suppress", false)))
 	stats_dirty = true
 
 

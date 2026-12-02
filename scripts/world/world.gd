@@ -93,6 +93,9 @@ var _amove_ring := 0.0             # attack-range ring flash after an instant at
 var _steer_sent := Vector2.ZERO    # last WASD direction sent to the host
 var _sion_q_held := false
 var _sion_steer_timer := 0.0
+var _vec_start := Vector2.INF     # first point of a "vector" ability while its key is held (Wynn's Q)
+var _cursor_t := 0.0              # "track_cursor" characters: time until the cursor is sent again
+var _cursor_sent := Vector2.INF
 var _champs_toggle := false        # target-champions-only switched on (its key, a tap of it, or the HUD button)
 var _champs_press_ms := 0
 var pings := PINGS.new()
@@ -1351,6 +1354,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if pressed:
 			var ab = aim_ability(slot)
 			amove_armed = false
+			if _is_vector(slot):
+				# Two points (like Viktor's E): pressing sets the first one, releasing aims and casts.
+				aim_slot = slot
+				_vec_start = _vector_start(slot)
+				return
 			if _casts_on_release(slot) and not channeling(slot):
 				aim_slot = slot
 				return
@@ -1359,7 +1367,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cast(slot)
 				return
 			aim_slot = slot
-		elif aim_slot == slot and (Game.prefs.cast_mode == "indicator" or _casts_on_release(slot)):
+		elif aim_slot == slot and (Game.prefs.cast_mode == "indicator" or _casts_on_release(slot) or _is_vector(slot)):
 			_cast(slot)
 			aim_slot = ""
 		return
@@ -1399,6 +1407,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.toggle_shop()
 		"camera_lock":
 			cam_locked = not cam_locked
+
+
+## True for abilities aimed with two points ("targeting": "vector").
+func _is_vector(slot: String) -> bool:
+	var ab = aim_ability(slot)
+	return ab != null and str(ab.get("targeting", "")) == "vector"
+
+
+## The first point of a vector ability: the cursor, pulled in to the ability's range.
+func _vector_start(slot: String) -> Vector2:
+	var m: Vector2 = test_aim if test_aim != null else get_global_mouse_position()
+	var c := local_champion
+	var ab = aim_ability(slot)
+	if c == null or ab == null:
+		return m
+	var rng := Effects.num(ab.range, {"caster": c, "rank": maxi(int(c.ranks.get(slot, 1)), 1)}, 700.0)
+	var to := m - c.global_position
+	return c.global_position + to.limit_length(rng)
 
 
 func _casts_on_release(slot: String) -> bool:
@@ -1560,7 +1586,13 @@ func _cast(slot: String, at := Vector2.INF) -> void:
 	if c.cooldowns.get(slot, 0.0) <= 0.0 and not c.can_pay(ab):
 		hud.notice("Not enough health" if ab.cost_type == "health" else "Not enough mana")
 		return
-	send_command("cast", [slot, m, tid])
+	if ab.targeting == "vector":
+		# First point from the key press (or the cursor now), second point = the cursor now.
+		var start := _vec_start if aim_slot == slot and _vec_start.is_finite() else _vector_start(slot)
+		_vec_start = Vector2.INF
+		send_command("cast", [slot, start, 0, m])
+	else:
+		send_command("cast", [slot, m, tid])
 	if c.cooldowns.get(slot, 0.0) <= 0.0:
 		_sfx("cast", c.global_position, -14.0)
 
@@ -1587,6 +1619,16 @@ func _process(delta: float) -> void:
 			send_command("sion_steer", [test_aim if test_aim != null else get_global_mouse_position()])
 	else:
 		_sion_steer_timer = 0.0
+	# Characters with "rules": {"track_cursor": true} (Wynn's R drag) keep the host told where the cursor is.
+	if local_champion != null and not ended and local_champion.def.get("rules") is Dictionary \
+			and bool(local_champion.def.rules.get("track_cursor", false)):
+		_cursor_t -= delta
+		if _cursor_t <= 0.0:
+			var cm: Vector2 = test_aim if test_aim != null else get_global_mouse_position()
+			if cm.distance_to(_cursor_sent) > 8.0:
+				_cursor_t = 0.1
+				_cursor_sent = cm
+				send_command("cursor", [cm])
 	_amove_ring = maxf(_amove_ring - delta, 0.0)
 	var focus = entities.get(_cam_focus) if _cam_focus_t > 0.0 else null
 	hud.minimap_dragging = hud.minimap_dragging and not ended and keys_free() and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
@@ -1698,6 +1740,17 @@ func _draw_indicator(n: Node2D) -> void:
 	var end := p + dir * minf(to.length(), rng)
 	if ab.targeting != "self":
 		n.draw_arc(p, rng, 0, TAU, 96, Color(col, 0.35), 2.0, true)
+	if ab.targeting == "vector":
+		# Only the caster sees the two points: the first one, and the line toward the cursor.
+		var st := _vec_start if _vec_start.is_finite() else end
+		var d2 := m - st
+		var vd := d2.normalized() if d2.length() > 10.0 else ((st - p).normalized() if (st - p).length() > 1.0 else dir)
+		var vctx := {"caster": c, "target": c, "rank": maxi(int(c.ranks.get(aim_slot, 1)), 1)}
+		var vlen := Effects.num(ab.get("vector_length", 800.0), vctx, 800.0)
+		var vw := Effects.num(ab.get("vector_width", 100.0), vctx, 100.0)
+		_draw_lane(n, st, vd, vlen, vw, col)
+		_draw_disc(n, st, 24.0, col)
+		return
 	if ab.targeting == "unit" or ab.targeting == "ally":
 		var t := pick_unit(m, local_team, ab.targeting == "unit", 70.0, bool(ab.get("structures", false)))
 		if t != null:

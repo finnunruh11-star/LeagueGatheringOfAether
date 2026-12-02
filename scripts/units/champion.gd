@@ -117,6 +117,7 @@ var slot_offers: Dictionary = {}      # slot -> button text: the HUD shows a but
 var slot_marks: Dictionary = {}       # slot -> Color: the HUD draws a glowing border (e.g. an empowered ability)
 var slot_badges: Dictionary = {}      # slot ("p", "q"...) -> short text drawn in the slot's corner (e.g. passive stacks)
 var choice_buttons: Array = []        # [{text, color, cmd, args, enabled, tip}]: buttons the HUD shows above the ability bar (a kit's choice, e.g. Sniff's Red / Black)
+var cursor_pos := Vector2.INF        # host: the player's cursor, sent by clients with "cursor" while def.rules.track_cursor is on (Wynn's R drag)
 var _cast_serial := 0                 # host: numbers each cast (ctx.cast_id, passed on to its hits as hit.cast)
 var cs := 0                    # minions and summons killed (host)
 var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
@@ -299,6 +300,11 @@ func command(cmd: String, args: Array) -> void:
 					var err := check_buy(args[0])
 					world.fx("notice", {"peer": peer, "text": err if err != "" else "Nothing to buy toward that item"})
 			return
+		"cursor":
+			# Clients of characters with "rules": {"track_cursor": true} send their cursor a few times a second.
+			if args.size() > 0 and args[0] is Vector2 and args[0].is_finite():
+				cursor_pos = args[0]
+			return
 		"steer":
 			if args.size() > 0 and args[0] is Vector2:
 				var d: Vector2 = args[0]
@@ -383,7 +389,9 @@ func command(cmd: String, args: Array) -> void:
 		"cast":
 			if args.size() >= 3 and args[0] is String and args[1] is Vector2 and (args[2] is int or args[2] is float):
 				var queued = pending_cast
-				if cast(args[0], args[1], int(args[2]), true) and is_same(pending_cast, queued):
+				# A 4th argument is the second point of a "vector" ability (it sets the direction).
+				var aim2: Vector2 = args[3] if args.size() > 3 and args[3] is Vector2 and args[3].is_finite() else Vector2.INF
+				if cast(args[0], args[1], int(args[2]), true, aim2) and is_same(pending_cast, queued):
 					pending_cast = null
 		"recall":
 			if world.aram:
@@ -398,7 +406,7 @@ func attackable(t: Unit) -> bool:
 	return not (t.is_structure and t.is_protected())
 
 
-func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
+func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vector2.INF) -> bool:
 	if sion != null:
 		if dead or not aim.is_finite() or not slot in SLOTS:
 			return false
@@ -436,7 +444,7 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 		return false
 	if approach and _needs_approach(ab, aim, tid):
 		return can_pay(ab) and _queue_cast("cast", slot, aim, tid, ab)
-	var ctx := _make_ctx(ab, aim, tid)
+	var ctx := _make_ctx(ab, aim, tid, aim2)
 	if ctx.is_empty():
 		return false
 	# "requires" on an ability: an expression that must be true to cast it (e.g. "not in_combat").
@@ -467,7 +475,9 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 	cancel_attack_windup(over_attacks)
 	if over_attacks:
 		recovery_lock = 0.0
-	if sion == null or sion.action == SionKit.IDLE:
+	# "hide_aim": the caster doesn't turn toward the target spot and no windup arrow points at it (Wynn's E).
+	var hide_aim := bool(ab.get("hide_aim", false))
+	if (sion == null or sion.action == SionKit.IDLE) and not hide_aim:
 		face(ctx.pos)
 	var ct := Effects.num(ab.cast_time, ctx, 0.0)
 	var variant := (ACT_RECAST if is_recast else 1) + SLOTS.find(slot)
@@ -479,7 +489,7 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false) -> bool:
 	if ct > 0.0:
 		casting = {"ab": ab, "ctx": ctx, "time": ct}
 		var marker: Vector2 = ctx.dir * ctx.range if ab.targeting == "direction" else ctx.pos - global_position
-		begin_windup(ANIM_CAST, ct, Vector2.ZERO if ab.targeting == "self" else ctx.dir, marker)
+		begin_windup(ANIM_CAST, ct, Vector2.ZERO if ab.targeting == "self" or hide_aim else ctx.dir, Vector2.ZERO if hide_aim else marker)
 		start_action(ANIM_CAST, variant, ct)
 	else:
 		set_anim_lock(ANIM_CAST, 0.25)
@@ -648,7 +658,7 @@ func _close_recast(slot: String) -> void:
 		cd_total[slot] = maxf(cd, 0.01)
 
 
-func _make_ctx(ab: Dictionary, aim: Vector2, tid: int) -> Dictionary:
+func _make_ctx(ab: Dictionary, aim: Vector2, tid: int, aim2 := Vector2.INF) -> Dictionary:
 	var r := maxi(int(ranks.get(ab.slot, 1)), 1)
 	_cast_serial += 1
 	var ctx := {"caster": self, "team": team, "ability": ab.name, "char": char_id, "color": color,
@@ -674,6 +684,12 @@ func _make_ctx(ab: Dictionary, aim: Vector2, tid: int) -> Dictionary:
 			ctx.targeted = ab.targeting == "unit"
 			if t != self:
 				ctx.dir = (t.global_position - global_position).normalized()
+		"vector":
+			# Two points (like Viktor's E): `aim` is the first point (clamped to range), `aim2` only sets the
+			# direction from it. Without a usable second point the line runs on away from the caster.
+			ctx.pos = global_position + dir * minf(to.length(), rng)
+			var d2: Vector2 = aim2 - Vector2(ctx.pos) if aim2.is_finite() else Vector2.ZERO
+			ctx.dir = d2.normalized() if d2.length() > 10.0 else dir
 		_:
 			ctx.pos = global_position + dir * minf(to.length(), rng)
 	return ctx

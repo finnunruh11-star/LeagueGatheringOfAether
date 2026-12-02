@@ -99,6 +99,11 @@ All stats can be changed temporarily with the `buff` effect.
   "effects": [ ... ]
 }
 ```
+- `vector`: two points, like Viktor's E. Pressing the key sets the first point (the cursor, pulled in to
+  `range`), releasing it sets the second one, which only gives the direction. Effects see the first point as
+  `pos` and the direction as the aim (`dir`); without a second point the line runs on away from the caster.
+  Only the caster's own aiming indicator shows the points: a lane `vector_length` (800) long and `vector_width`
+  (100) wide. See `wynn/` (Q).
 - `direction`: skillshot toward the cursor (aimed further than `range`, it still flies `range`).
   `point`: ground target. `self`: centered on you. `unit`: enemy under the cursor. `ally`: ally
   (or you) under the cursor. `"structures": true` lets `unit`/`ally` target towers too (Teleport).
@@ -130,6 +135,8 @@ More ability keys:
 - `"interrupt_cooldown": 3` - stun, knockback, suppression and the like cancel the cast time;
   the mana stays spent and the ability goes on this cooldown instead of its full one.
 - `"uninterruptible": true` - crowd control doesn't cancel the cast time (only death does).
+- `"hide_aim": true` - the caster doesn't turn toward the target and the cast-time arrow doesn't point at it, so
+  enemies can't tell where it goes (Wynn's E).
 - `"manual_recast": true` - casting doesn't open the `recast` by itself; a character kit opens it.
 - `"cooldown_min": 10` - ability haste (and cooldown cuts like Shojin's) can't take the cooldown below this.
 - `"cooldown_delay": 6` - the cooldown only starts this many seconds after the cast (a buff that has to end
@@ -226,7 +233,7 @@ and math functions, but cannot access object properties or call arbitrary engine
 | `heal` | `amount` 50 (boosted by your `heal_power`); `convert` false = not turned into Bond of Life by `heal_to_bond` |
 | `bond_of_life` | adds Bond of Life: `amount` (HP), or `set` it (e.g. 0 to clear); capped at `max` (default 200% of the target's max HP) |
 | `shield` | `amount` 100, `duration` 3, `damage_type` "all" / "magic" / "physical" (only blocks that type), `decay` (shrinks to 0 over the duration) |
-| `stun`, `root`, `silence` | `duration` 1 (shortened by tenacity) |
+| `stun`, `root`, `silence` | `duration` 1 (shortened by tenacity). A stun with `"suppress": true` is a suppression: tenacity doesn't shorten it and cleanses don't remove it (Wynn's R) |
 | `taunt` | `duration` 0.5 (tenacity): the target must attack you, can't move otherwise or cast |
 | `disarm` | `duration` 1: no basic attacks (moving and casting still work). Give it an `id` to `remove` it early (G.'s R spin) |
 | `guard` | `duration` 1: damage taken (not true damage) loses `flat` before armor/MR, then only `cut` (e.g. 0.33) of the rest gets through; can't attack or cast; slowed by `slow` (0-1) |
@@ -244,11 +251,12 @@ and math functions, but cannot access object properties or call arbitrary engine
 | `remove` | removes your status with `id` from the target (`any_source`: from anyone), or `status`: "slow" (a whole type) |
 | `shield_break` | reduces the target's current shields by `amount` (0.5 = half); with `duration`, shields they gain meanwhile are reduced too |
 | `cleanse` | removes stun/root/slow/silence/dot/grievous (`cc_only`: only stun/root/slow/silence) |
-| `knockback` | `distance` 220, `duration` 0.25, `from` "origin" (center of the blast / projectile) or "self", `over_walls` (carried over terrain, lands on the nearest open ground) |
+| `knockback` | `distance` 220, `duration` 0.25, `from` "origin" (center of the blast / projectile), "self" or "aim" (along the ability's aim, e.g. a projectile's flight direction: Wynn's Q carries enemies with it), `over_walls` (carried over terrain, lands on the nearest open ground) |
 | `pull` | toward you; `distance` (default: all the way), `duration` 0.25 |
 | `swap` | you and the target swap places |
 | `mana` | restore `amount` mana (negative drains) |
 | `reveal` | the target is visible to your team through fog of war (and stealth) for `duration` 2 |
+| `sight` | your team sees a circle of `radius` (1350) around `at` ("pos") for `duration` 2, as if you stood there; nothing is shown to the enemy (Wynn's E) |
 | `level_up` | the target champion gains a level |
 | `xp` | the target champion gains `amount` experience |
 
@@ -528,6 +536,27 @@ Null's visuals (NullKit, `scripts/combat/null_kit.gd`; drawn by `scripts/vfx/nul
   `sounds/` in his folder; `fx/tab.png` is Q's projectile `sprite`. The sprites are rendered by
   `tools/null_sprites/` (null_blender.py, pack.py).
 
+Wynn's kit (`WynnKit`, `scripts/combat/wynn_kit.gd`; any character can use all of it):
+- Effect type `channel`: the caster stands still and channels (Master Yi's W style).
+  `{"type": "channel", "id": "my_channel", "interval": 0.5, "duration": 0, "first_tick": true, "tick_cost": [20, 25, ...],
+  "effects": [...], "on_end": [...], "hold": "status id", "drag": {"speed": 150}, "bot_stop": "<expression>"}`.
+  While it runs the caster has a `busy` status with the channel's `id`, so a `recast` with `"status": id` follows it
+  and the ability's cooldown starts when the channel ends. `effects` run every `interval` with the cast's context;
+  the first tick happens at once (`first_tick`, paid by the ability's own cost), every later one costs `tick_cost`
+  mana, and the channel ends when the mana runs out. `duration` 0 = until stopped, otherwise duration / interval
+  ticks. Any order (move, attack, stop, cast, item, summoner, ward, recall) ends it; casting the channel's own slot
+  only stops it. Stuns (and suppression), silences, taunts, knockbacks, pulls, knockups and death end it too.
+  `hold`: it ends once the target lost the caster's status with that id. `drag`: the target is moved toward the
+  caster's cursor at `speed` units/s, stopped by walls (needs the rule `track_cursor`; bots drag toward themselves).
+  `bot_stop`: bots stop when it is true. `on_end` runs however it ends (`end_reason`).
+- Rule `ally_speed` {range 2000, angle 60, healthy [lvl 1, lvl 18], max [lvl 1, lvl 18], full_at 0.33}: moving toward an
+  allied champion in `range` (within `angle` degrees of the movement) gives move speed, from `healthy` (ally at full
+  health) rising evenly to `max` (ally at `full_at` health or lower); values grow evenly from level 1 to 18 and only the
+  best ally counts. The current bonus (in %) is the counter `ally_speed`.
+- Rule `bot_skip` ["e"]: bots never cast those slots.
+- Rule `track_cursor` true (engine): the player's client sends its cursor to the host (`Champion.cursor_pos`) while the
+  mouse moves, at most 10 times a second.
+
 # Items
 
 Every `.json` file in `items/` (subfolders allowed) is an item; the file name is its id. The host
@@ -755,6 +784,13 @@ a simulation of League's map grid, camera, or per-spell hit and timing rules.
 ```sh
 godot --headless --path . -- --auto=practice --map=bridge --char=prism_gauge --selftest=league_units
 ```
+
+### Scripted tests for Wynn
+`characters/wynn/TEST.md` lists them with the expected numbers. Itemtest steps added for her (any character can use
+them): `vcast:q/DEG` (a `vector` cast: first point on the enemy, direction DEG degrees), `cast_at:e/DX/DY` (cast at a
+point relative to A), `cursor:DX/DY` (A's cursor), `ally_at:DX/DY` and `ahp:F` (move the ally / set its HP),
+`walk:DX/DY/S` (A walks there for S seconds, printing its move speed), `astat` (A's statuses, recasts, cooldowns,
+mana) and `vis:DX/DY` (does A's team see that point).
 
 ### Scripted tests for XxTheRealShadowSniperKing2(FirstWasTaken)xX
 `characters/shadowsniper/TEST.md` lists them with the expected numbers. Itemtest steps added for them (any

@@ -44,6 +44,11 @@ extends Node
 ##   tp:X/Y / etp:X/Y   teleport A / the enemy to map point (X, Y) (e.g. next to a wall)   wall   print whether A stands in a wall
 ##   tips           print A's tooltips as the HUD fills them in (short and Shift versions, recasts too)
 ##   bar_mark       print the HP mark A's kit draws on B's health bar (Sniff's Assassinate kill line)
+##   vcast:q/DEG    A casts a "vector" ability: first point on the enemy, second point toward DEG degrees from it
+##   cast_at:e/DX/DY   A casts at the point A + (DX, DY) (cooldown/mana reset)    cursor:DX/DY   A's cursor = A + (DX, DY)
+##   ally_at:DX/DY  move the ally (spawned with "ally") to A + (DX, DY)     ahp:F   set the ally's HP fraction
+##   walk:DX/DY/S   A walks toward A + (DX, DY) for S seconds, printing its move speed every 0.5 s
+##   astat          print A's statuses, recasts, cooldowns and mana     vis:DX/DY   does A's team see A + (DX, DY)
 
 var world: World
 var a: Champion
@@ -356,6 +361,54 @@ func _ready() -> void:
 						if part is Dictionary:
 							print("[tip] %s %s short: %s" % [sl.to_upper(), part.name, Effects.fill_text(part.short_description, tctx).replace("\n", " / ")])
 							print("[tip] %s %s shift: %s" % [sl.to_upper(), part.name, Effects.fill_text(part.description, tctx).replace("\n", " / ")])
+			"vcast":
+				var vp := arg.split("/")
+				var vs := vp[0]
+				var vang := float(vp[1]) if vp.size() > 1 else 0.0
+				a.cooldowns[vs] = 0.0
+				a.mana = a.stats.max_mana
+				var p2: Vector2 = b.global_position + Vector2.from_angle(deg_to_rad(vang)) * 200.0
+				print("[itemtest] vcast %s from %s toward %.0f deg -> %s" % [vs, str(b.global_position.round()), vang, str(a.cast(vs, b.global_position, 0, false, p2))])
+				await _wait(1.5)
+			"cast_at":
+				var cp := arg.split("/")
+				var cpos: Vector2 = a.global_position + Vector2(float(cp[1]) if cp.size() > 1 else 0.0, float(cp[2]) if cp.size() > 2 else 0.0)
+				a.cooldowns[cp[0]] = 0.0
+				a.mana = a.stats.max_mana
+				print("[itemtest] cast %s at %s -> %s" % [cp[0], str(cpos.round()), str(a.cast(cp[0], cpos, 0))])
+				await _wait(0.05)
+			"cursor":
+				var up := arg.split("/")
+				a.cursor_pos = a.global_position + Vector2(float(up[0]), float(up[1]) if up.size() > 1 else 0.0)
+				print("[itemtest] A cursor at %s" % str(a.cursor_pos.round()))
+			"ally_at":
+				if ally != null:
+					var ap := arg.split("/")
+					ally.teleport(a.global_position + Vector2(float(ap[0]), float(ap[1]) if ap.size() > 1 else 0.0))
+					print("[itemtest] ally at %s" % str(ally.global_position.round()))
+			"ahp":
+				if ally != null:
+					ally.hp = ally.stats.max_hp * v
+					print("[itemtest] ally hp=%d/%d" % [ally.hp, ally.stats.max_hp])
+			"walk":
+				var wp := arg.split("/")
+				var goal: Vector2 = a.global_position + Vector2(float(wp[0]), float(wp[1]) if wp.size() > 1 else 0.0)
+				var secs := float(wp[2]) if wp.size() > 2 else 1.0
+				a.command("move", [goal])
+				var tw := 0.0
+				while tw < secs - 0.01:
+					await _wait(minf(0.5, secs - tw))
+					tw += 0.5
+					print("[itemtest] walking: A at %s ms %.0f (move_speed_bonus %.3f) speed now %.0f" % [str(a.global_position.round()), a.stats.move_speed,
+						a.stats.get("move_speed_bonus", 0.0), a.velocity.length()])
+				a.command("stop", [])
+			"astat":
+				print("[itemtest] A statuses %s busy %s casting %s recast_left %s cooldowns %s mana %.1f" % [str(a.statuses.map(func(x): return "%s%s(%.1fs)" % [x.type, (":" + str(x.id)) if x.has("id") else "", x.time])),
+					str(a.has_status("busy")), str(a.casting != null), str(a.recast_left), str(a.cooldowns), a.mana])
+			"vis":
+				var vv := arg.split("/")
+				var vpt: Vector2 = a.global_position + Vector2(float(vv[0]), float(vv[1]) if vv.size() > 1 else 0.0)
+				print("[itemtest] A's team sees %s: %s" % [str(vpt.round()), str(world.fog.point_visible(vpt, a.team) if world.fog != null else true)])
 			"estat":
 				print("[itemtest] enemy statuses %s hp %.0f/%.0f ms %.0f visible_to_A %s" % [str(b.statuses.map(func(x): return "%s%s(%.1fs)" % [x.type, (":" + str(x.id)) if x.has("id") else "", x.time])),
 					b.hp, b.stats.max_hp, b.stats.move_speed, str(b.visible_to(a.team))])
