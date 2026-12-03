@@ -50,7 +50,8 @@ const BUFFS := {
 const BUFF_IDS := {"blue": "crest_of_insight", "red": "crest_of_cinders", "baron": "hand_of_baron", "elder": "aspect_of_the_elder"}
 
 var world: World
-var camps: Array = []      # {id, kind, def, pos, side, route, next (spawn time, -1 = up), respawn, alive, hits}
+var camps: Array = []      # {id, kind, def, pos, side, route, next (spawn time, -1 = up, INF = unscheduled), respawn, alive, hits}
+var _scuttlers: Array[Dictionary] = []
 var drakes := [[], []]     # team -> elements taken, in order
 var soul := ["", ""]       # team -> Dragon Soul element
 var next_drake := ""
@@ -69,6 +70,8 @@ func _init(w: World) -> void:
 		camps.append({"id": camps.size(), "kind": c.kind, "def": def, "pos": c.pos, "side": c.side, "route": c.path,
 			"next": float(c.first) if float(c.first) >= 0.0 else float(def.first),
 			"respawn": float(c.respawn) if float(c.respawn) >= 0.0 else float(def.respawn), "alive": [], "hits": {}})
+		if c.kind == "scuttle" and bool(w.map.data.get("single_scuttle_respawn", false)):
+			_scuttlers.append(camps.back())
 	next_drake = DRAKES[randi() % DRAKES.size()]
 
 
@@ -90,7 +93,7 @@ func elder_time() -> bool:
 func tick(delta: float) -> void:
 	var changed := false
 	for c in camps:
-		if float(c.next) >= 0.0 and world.time >= float(c.next):
+		if float(c.next) >= 0.0 and world.time + World.CLOCK_EPSILON >= float(c.next):
 			_spawn(c)
 			changed = true
 	_t -= delta
@@ -181,7 +184,13 @@ func on_monster_died(m: Monster, credit) -> void:
 				_epic(m, champ.team)
 	var left: Array = c.alive.filter(func(x): return is_instance_valid(x) and not x.dead)
 	if left.is_empty():
-		c.next = world.time + (ELDER_RESPAWN if c.kind == "dragon" and elder_time() else float(c.respawn))
+		if c.kind == "scuttle" and not _scuttlers.is_empty():
+			c.next = INF
+			if _scuttlers.all(func(crab): return is_inf(float(crab.next))):
+				var next: Dictionary = _scuttlers.pick_random()
+				next.next = world.time + float(next.respawn)
+		else:
+			c.next = world.time + (ELDER_RESPAWN if c.kind == "dragon" and elder_time() else float(c.respawn))
 		world.sync_jungle()
 
 

@@ -662,6 +662,16 @@ func _test_balance() -> void:
 	var inhibitor: Tower
 	var guards: Array[Tower] = []
 	var lane_turrets: Array[Tower] = []
+	var route_cannons: Array[Minion] = []
+	for team in 2:
+		for lane_id in world.map.lane_count():
+			var start: Vector2 = world.map.lane(team, lane_id)[0]
+			route_cannons.append(world.spawn("minion", {"team": team, "lane": lane_id, "type": "siege", "pos": start}))
+	await _frames(105)
+	for c in route_cannons:
+		var along := c.lane[0].direction_to(c.lane[1]).dot(c.global_position - c.lane[0])
+		ok = _check(along > 350.0, "team %d cannon clears the Nexus turret on lane %d" % [c.team, world.map.nearest_lane(c.lane[0])]) and ok
+		world.despawn(c)
 	for s in world.structures:
 		if s.team != 1:
 			continue
@@ -681,10 +691,14 @@ func _test_balance() -> void:
 	var lethal := 50000.0
 	ok = _check(is_zero_approx(inhibitor.take_damage(lethal, null, "true")), "lane turrets protect inhibitor") and ok
 	ok = _check(guards[0].is_protected() and base.is_protected(), "intact inhibitors protect base") and ok
+	var test_time := world.time
 	world.wave_count = 2
-	world._waves(world.wave_timer)
+	world.time = world.map.first_wave + 2.0 * world.map.wave_interval
+	world.next_wave_at = world.time
+	world._waves()
 	world.time += 6.0
 	world._run_scheduled()
+	world.time = test_time
 	var cannons := 0
 	var wave_units := 0
 	for u in world.units:
@@ -1032,6 +1046,11 @@ func _test_match_fixes() -> void:
 	var center := world.map.size * 0.5
 	var shop := world.hud.shop
 	player.gold = 500.0
+	var spawn := player.global_position
+	player.teleport(center)
+	var ok := _check(player.buy("boots") == player.shop_closed_reason() and not player.has_item("boots")
+		and is_equal_approx(player.gold, 500.0), "practice rejects an affordable purchase away from base")
+	player.teleport(spawn)
 	shop.toggle()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -1043,15 +1062,21 @@ func _test_match_fixes() -> void:
 	click.global_position = click.position
 	get_viewport().push_input(click, true)
 	var purchased = player.item_def(0)
-	var ok := _check(purchased != null and purchased.id == "boots" and is_equal_approx(player.gold, 200.0),
-		"right-clicking the build row buys boots exactly once")
+	ok = _check(purchased != null and purchased.id == "boots" and is_equal_approx(player.gold, 200.0),
+		"right-clicking the build row at base buys boots exactly once") and ok
 	click.pressed = false
 	get_viewport().push_input(click, true)
 	shop.toggle()
-	world.hud.show_scores(true)
+	var focus_button := Button.new()
+	world.hud.ui_root.add_child(focus_button)
+	focus_button.grab_focus()
+	var scoreboard_key := Controls.event_from_code(Controls.code_of("scoreboard").get_slice("|", 0))
+	scoreboard_key.pressed = true
+	get_viewport().push_input(scoreboard_key)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var scores := world.hud.scores
+	ok = _check(scores.visible and focus_button.has_focus(), "the scoreboard key opens scores without changing GUI focus") and ok
 	var motion := InputEventMouseMotion.new()
 	motion.position = scores.get_global_transform_with_canvas() * Vector2(486, 72)
 	motion.global_position = motion.position
@@ -1059,7 +1084,25 @@ func _test_match_fixes() -> void:
 	var item_id := scores._get_tooltip(Vector2(486, 72))
 	ok = _check(get_viewport().gui_get_hovered_control() == scores and item_id == "boots"
 		and scores._get_tooltip(Vector2(522, 72)) == "", "scoreboard receives hover and only occupied slots show items") and ok
-	world.hud.show_scores(false)
+	scoreboard_key.pressed = false
+	get_viewport().push_input(scoreboard_key)
+	ok = _check(not scores.visible, "releasing the scoreboard key closes scores") and ok
+	focus_button.queue_free()
+
+	var buff := {"type": "buff", "id": "test_guard", "target": "self", "duration": 3.0, "max_stacks": 3}
+	Effects.run(buff, {"caster": player})
+	Effects.run(buff, {"caster": player})
+	Effects.run({"type": "buff", "id": "test_hidden", "target": "self", "duration": 9.0, "hidden": true}, {"caster": player})
+	var buffs := player.hotbar_buffs()
+	ok = _check(buffs.size() == 1 and buffs[0][0] == "Test Guard" and buffs[0][2] == 2
+		and absf(float(buffs[0][1]) - world.time - 3.0) < 0.01, "only the visible buff appears with its refreshed expiry and stacks") and ok
+	world._rpc_hotbar_buffs(buffs)
+	player.puppet = true
+	ok = _check(player.hotbar_buffs() == buffs, "a guest reads the owner's replicated buff row rather than local statuses") and ok
+	player.puppet = false
+	player._update_statuses(3.1)
+	ok = _check(player.hotbar_buffs().is_empty() and not player.find_status("test_hidden").is_empty(), "expired buffs leave the hotbar") and ok
+	player.remove_status_id("test_hidden")
 
 	for u in world.units.duplicate():
 		if u is Dummy:
@@ -1213,6 +1256,49 @@ func _test_rift() -> void:
 		ok = _check(_reachable(l[0], l[l.size() - 1]), "%s lane connects both bases" % m.lane_name(i)) and ok
 	for c in m.camps:
 		ok = _check(not m.is_wall(c.pos) and _reachable(m.spawn_point(0), c.pos), "%s camp (side %d) is reachable" % [c.kind, c.side]) and ok
+	var alcoves_ok := true
+	for rotate in [false, true]:
+		var pocket := Vector2(1020, 1010)
+		var door_a := Vector2(1290, 3400)
+		var door_b := Vector2(3400, 1290)
+		if rotate:
+			pocket = m.mirror_point(pocket)
+			door_a = m.mirror_point(door_a)
+			door_b = m.mirror_point(door_b)
+		alcoves_ok = alcoves_ok and not m.blocked_at(pocket, 135.0) and m.brush_at(pocket) > 0
+		alcoves_ok = alcoves_ok and not m.blocked_at(door_a, 190.0) and not m.blocked_at(door_b, 190.0)
+		alcoves_ok = alcoves_ok and _reachable(door_a, pocket) and _reachable(pocket, door_b)
+	ok = _check(alcoves_ok, "both alcoves have concealed pockets and two playable exits") and ok
+
+	var first_blue := _camp("blue", 0)
+	var saved_time := world.time
+	var physics_enabled := world.is_physics_processing()
+	world.set_physics_process(false)
+	world.time = 64.999
+	world._waves()
+	ok = _check(world.wave_count == 0, "first wave does not spawn early") and ok
+	world.time = 65.0
+	world._waves()
+	ok = _check(world.wave_count == 1 and world.next_wave_at == 95.0 and world.units.filter(func(u): return u is Minion).size() == 6,
+		"first minion spawns on each route at 1:05 without an extra simulation tick") and ok
+	world.time = 65.792
+	world._run_scheduled()
+	ok = _check(world.units.filter(func(u): return u is Minion).size() == 12, "second minion uses the exact wave-relative spawn time") and ok
+	world.time = 70.0
+	world._run_scheduled()
+	for u in world.units.duplicate():
+		if u is Minion:
+			world.despawn(u)
+	world.time = 90.0
+	world.hud.show_scores(true)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok = _check(world.hud._score_boxes.any(func(b):
+		return b[2][1] == first_blue.pos and str(b[2][2]).ends_with("spawns at 1:30")),
+		"jungle timer does not report a camp as up before the spawn state arrives") and ok
+	world.hud.show_scores(false)
+	world.time = saved_time
+	world.set_physics_process(physics_enabled)
 
 	# ---- brush
 	var usable_brush := true
@@ -1228,10 +1314,9 @@ func _test_rift() -> void:
 			usable_brush = usable_brush and not m.is_wall(inside) and m.brush_at(inside) == brush_id
 	ok = _check(usable_brush, "every brush patch is reachable and has room to maneuver while concealed") and ok
 	var covered_routes := true
-	for p in [Vector2(1050, 3600), Vector2(1500, 2100), Vector2(1480, 5800),
-			Vector2(11200, 13750), Vector2(12700, 13300), Vector2(9300, 13380),
-			Vector2(10250, 13000), Vector2(5650, 6200), Vector2(8000, 9000),
-			Vector2(10800, 11500), Vector2(4500, 6100)]:
+	for p in [Vector2(1030, 3650), Vector2(980, 5300), Vector2(2370, 2080),
+			Vector2(11350, 13855), Vector2(10330, 13200), Vector2(6270, 6550),
+			Vector2(8060, 8530), Vector2(4270, 6340), Vector2(8050, 10500)]:
 		covered_routes = covered_routes and m.brush_at(p) > 0 and m.brush_at(m.size - p) > 0
 	ok = _check(covered_routes, "both sides have brush for lane ambushes, jungle entries and river rotations") and ok
 	var red: Champion = world.spawn("champion", {"peer": 4242, "team": 1, "character": blue.char_id, "name": "Red", "pos": m.size * 0.5})
@@ -1267,7 +1352,7 @@ func _test_rift() -> void:
 	red.flags = red._compute_flags()
 	_vision()
 	ok = _check(world.can_see(red, 0), "a basic attack from brush reveals the attacker") and ok
-	red._update_statuses(World.BRUSH_REVEAL + 0.1)
+	red._update_statuses(World.COMBAT_REVEAL + 0.1)
 	red.flags = red._compute_flags()
 	_vision()
 	ok = _check(not world.can_see(red, 0), "the brush reveal wears off") and ok
@@ -1277,14 +1362,28 @@ func _test_rift() -> void:
 	red.flags = red._compute_flags()
 	_vision()
 	ok = _check(not world.can_see(red, 0), "with fog of war off, stealth still hides champions outside brush") and ok
+	blue.teleport(red.global_position + red.global_position.direction_to(m.size * 0.5) * 350.0)
+	red.perform_attack(blue, 0.0)
+	red.flags = red._compute_flags()
+	_vision()
+	ok = _check(m.brush_at(red.global_position) == 0 and world.can_see(red, blue.team) and red.has_status("stealth"),
+		"a basic attack in the open reveals a stealthed attacker without removing stealth") and ok
+	red._update_statuses(World.COMBAT_REVEAL + 0.1)
+	red.flags = red._compute_flags()
+	_vision()
+	ok = _check(not world.can_see(red, blue.team), "the attacker is hidden again after the reveal wears off") and ok
 	red.statuses.clear()
 	red.flags = red._compute_flags()
 	_vision()
 	ok = _check(world.can_see(red, 0), "with fog of war off, champions outside brush are visible") and ok
 	world.fog.dark = true
 	red.teleport(m.spawn_point(1))
+	ok = _test_rift_plants(blue, red) and ok
 
 	# ---- jungle camps
+	world.time = 89.999
+	jg.tick(0.01)
+	ok = _check(jg.camps.all(func(camp): return camp.alive.is_empty()), "no regular camp or objective spawns before 1:30") and ok
 	world.time = 90.0
 	jg.tick(0.01)
 	var bc := _camp("blue", 0)
@@ -1293,6 +1392,14 @@ func _test_rift() -> void:
 	if sentinel == null:
 		get_tree().quit(1)
 		return
+	var gromp := _camp("gromp", 0)
+	var krugs := _camp("krugs", 0)
+	world.time = 101.999
+	jg.tick(0.01)
+	ok = _check(gromp.alive.is_empty() and krugs.alive.is_empty(), "Gromp and Krugs do not spawn with the other camps") and ok
+	world.time = 102.0
+	jg.tick(0.01)
+	ok = _check(gromp.alive.size() == 1 and krugs.alive.size() == 2, "Gromp and Krugs first spawn at 1:42") and ok
 	blue.teleport(sentinel.home + Vector2(0, 250))
 	sentinel.take_damage(50.0, blue, "physical", {"attack": true})
 	ok = _check(sentinel.attack_target == blue, "a monster fights back when hit") and ok
@@ -1338,9 +1445,17 @@ func _test_rift() -> void:
 	red.teleport(m.spawn_point(1))
 
 	# ---- Rift Scuttler, Drakes, Elder, Baron
-	world.time = 210.0
+	var top_crab := _camp("scuttle", 0)
+	var other_crab := _camp("scuttle", 1)
+	world.time = 194.999
 	jg.tick(0.01)
-	var crab: Monster = _camp("scuttle", 0).alive[0]
+	ok = _check(top_crab.alive.is_empty() and other_crab.alive.is_empty(), "no Scuttlers before 3:15") and ok
+	world.time = 195.0
+	jg.tick(0.01)
+	if not _check(top_crab.alive.size() == 1 and other_crab.alive.size() == 1, "both initial Scuttlers spawn at 3:15"):
+		get_tree().quit(1)
+		return
+	var crab: Monster = top_crab.alive[0]
 	blue.teleport(crab.global_position + Vector2(0, 150))
 	crab.take_damage(1.0e6, blue, "true")
 	var shrine: Summon = null
@@ -1349,6 +1464,16 @@ func _test_rift() -> void:
 			shrine = e
 	shrine.flags = shrine._compute_flags() if shrine != null else 0
 	ok = _check(shrine != null and not shrine.targetable(), "killing the Rift Scuttler leaves an untargetable vision shrine") and ok
+	ok = _check(is_inf(float(top_crab.next)) and float(other_crab.next) < 0.0, "first Scuttler death waits for the other river") and ok
+	world.time = 200.0
+	other_crab.alive[0].take_damage(1.0e6, blue, "true")
+	var next_crab: Array = [top_crab, other_crab].filter(func(c): return is_finite(float(c.next)))
+	ok = _check(next_crab.size() == 1 and float(next_crab[0].next) == 350.0,
+		"only one river is scheduled 2:30 after the second Scuttler dies") and ok
+	var replicated := Jungle.new(world)
+	replicated.apply_state(jg.state())
+	ok = _check(replicated.camps[top_crab.id].next == top_crab.next and replicated.camps[other_crab.id].next == other_crab.next,
+		"guest camp timers preserve the scheduled and unscheduled Scuttler states") and ok
 	world.time = 300.0
 	jg.tick(0.01)
 	var ally: Champion = world.spawn("champion", {"peer": 4243, "team": 0, "character": blue.char_id, "name": "Ally", "pos": m.spawn_point(0)})
@@ -1387,8 +1512,51 @@ func _test_rift() -> void:
 	ok = _check(is_equal_approx(blue.recall_timer, 4.0 + Champion.RECALL_STARTUP), "Hand of Baron empowers recall (4s after the startup)") and ok
 	blue._cancel_recall()
 	var mn: Minion = world.spawn("minion", {"team": 0, "lane": 1, "type": "melee", "pos": blue.global_position + Vector2(80, 0)})
+	ok = _check(is_equal_approx(mn.stats.move_speed, 325.0), "late Rift minions retain the same movement speed as the first wave") and ok
 	jg._auras()
 	ok = _check(mn.statuses.any(func(s): return s.key == "baron_aura"), "Hand of Baron empowers nearby minions") and ok
+	var fountain := m.spawn_point(0)
+	world.time = 1199.999
+	ally.teleport(fountain)
+	ally._tick_homeguard()
+	ally.teleport(fountain + Vector2(m.fountain_radius + 100.0, 0))
+	ally._tick_homeguard()
+	ok = _check(ally.find_status("homeguard").is_empty(), "leaving the fountain before 20:00 grants no Homeguard") and ok
+	world.time = 1200.0
+	ally.teleport(fountain)
+	ally._tick_homeguard()
+	ally.teleport(fountain + Vector2(m.fountain_radius + 100.0, 0))
+	ally._tick_homeguard()
+	ally.recompute_stats()
+	var departure_speed: float = ally.stats.move_speed
+	ally._update_statuses(4.0)
+	ally.recompute_stats()
+	var midway_speed: float = ally.stats.move_speed
+	ally._update_statuses(4.01)
+	ally.recompute_stats()
+	ok = _check(departure_speed > midway_speed and midway_speed > ally.stats.move_speed and ally.find_status("homeguard").is_empty(),
+		"late fountain departure grants Homeguard and it decays to normal") and ok
+
+	var lane_end: Vector2 = m.lane(0, 0)[-1]
+	var base: Tower
+	var remaining_guard: Tower
+	for t: Tower in world.structures:
+		if t.team != 1:
+			continue
+		if t.is_nexus:
+			base = t
+		elif t.is_nexus_turret and (remaining_guard == null or lane_end.distance_squared_to(t.global_position)
+				> lane_end.distance_squared_to(remaining_guard.global_position)):
+			remaining_guard = t
+	for t: Tower in world.structures:
+		if t.team == 1 and t != base and t != remaining_guard:
+			t.die()
+	remaining_guard.set_physics_process(false)
+	var siege: Minion = world.spawn("minion", {"team": 0, "lane": 0, "type": "siege", "pos": lane_end})
+	world.next_wave_at = world.time + m.wave_interval
+	await _frames(220)
+	ok = _check(base.is_protected() and siege.attack_target == remaining_guard and remaining_guard.hp < remaining_guard.stats.max_hp,
+		"minions push beyond the lane endpoint and damage the last standing Nexus turret") and ok
 	print("[rift] ", "passed" if ok else "failed")
 	await get_tree().create_timer(1.0, true, false, true).timeout
 	get_tree().quit(0 if ok else 1)
@@ -1399,6 +1567,87 @@ func _camp(kind: String, side: int) -> Dictionary:
 		if c.kind == kind and (side < 0 or int(c.side) == side):
 			return c
 	return {}
+
+
+func _test_rift_plants(blue: Champion, red: Champion) -> bool:
+	var m := world.map
+	var ok := true
+	var saved_time := world.time
+	var blue_at := blue.global_position
+	var red_at := red.global_position
+	var accessible := m.plants.size() == 12 and m.plants.all(func(p):
+		return not m.blocked_at(p.pos, 120.0) and _reachable(m.spawn_point(0), p.pos))
+	ok = _check(accessible, "all twelve plant sites are accessible") and ok
+	world.time = 74.999
+	world._run_scheduled()
+	ok = _check(not world.units.any(func(u): return u is JunglePlant), "first Blast Cones do not grow before 1:15") and ok
+	world.time = 75.0
+	world._run_scheduled()
+	var cone := _rift_plant("blast_cone")
+	if not _check(cone != null, "first Blast Cone grows at 1:15"):
+		return false
+	var cone_at := cone.global_position
+	blue.teleport(cone_at + Vector2(-130, 0))
+	_vision()
+	ok = _check(cone.take_damage(100.0, blue, "magic", {"spell": true}) == 0.0
+		and world.pick_unit(cone_at, blue.team, true, 14.0, true, false, true) == cone
+		and not world.query(cone_at, 60.0, blue.team).has(cone), "spells ignore a plant but it can be right-clicked") and ok
+	blue.land_attack(cone, 50.0)
+	var launched := blue.forced != null and bool(blue.forced.get("phase", false))
+	if launched:
+		blue._forced_process(0.55)
+		world.time = 75.61
+		world._run_scheduled()
+	ok = _check(cone.dead and launched and blue.global_position.x < 1300.0 and not m.blocked_at(blue.global_position, blue.pathing_radius()),
+		"Blast Cone launches the attacker over the jungle wall and onto the lane") and ok
+	world.time = 180.0
+	world._run_scheduled()
+	var bloom := _rift_plant("scryers_bloom")
+	if not _check(bloom != null, "Scryer's Bloom grows at 3:00"):
+		return false
+	blue.teleport(bloom.global_position + Vector2(-230, 230))
+	red.teleport(bloom.global_position + Vector2(550, -550))
+	blue.land_attack(bloom, 50.0)
+	ok = _check(not red.find_status("scryers_bloom_0").is_empty() and world.fog._sights(blue.team).size() >= 3
+		and world.fog._sights(red.team).is_empty(), "Scryer's Bloom reveals units and terrain only for the attacker team") and ok
+	red.remove_status_id("scryers_bloom_0")
+	world.time = 360.0
+	world._run_scheduled()
+	var honey := _rift_plant("honeyfruit")
+	if not _check(honey != null, "Honeyfruit grows at 6:00"):
+		return false
+	blue.teleport(honey.global_position + Vector2(-180, 0))
+	var old_hp := blue.hp
+	var old_mana := blue.mana
+	blue.hp = blue.stats.max_hp * 0.5
+	blue.mana = 0.0
+	blue.land_attack(honey, 50.0)
+	var fruit := _rift_plant("fruit")
+	ok = _check(fruit != null and world.units.filter(func(u): return u is JunglePlant and u.plant_type == "fruit").size() == 5,
+		"Honeyfruit drops five pickups") and ok
+	if fruit != null:
+		blue.teleport(fruit.global_position)
+		var hp_before := blue.hp
+		fruit._think(0.0)
+		ok = _check(not world.entities.has(fruit.net_id) and blue.hp > hp_before and blue.mana > 0.0 and blue.has_status("slow"),
+			"walking over a fruit restores health and mana, slows, and consumes it") and ok
+	blue.hp = old_hp
+	blue.mana = old_mana
+	world.time = 375.0
+	world._run_scheduled()
+	ok = _check(world.units.any(func(u): return u is JunglePlant and u.plant_type == "blast_cone" and u.global_position == cone_at),
+		"Blast Cone regrows at its configured site and time") and ok
+	world.time = saved_time
+	blue.teleport(blue_at)
+	red.teleport(red_at)
+	return ok
+
+
+func _rift_plant(type: String) -> JunglePlant:
+	for u in world.units:
+		if u is JunglePlant and u.plant_type == type:
+			return u
+	return null
 
 
 func _reachable(a: Vector2, b: Vector2) -> bool:
@@ -1459,10 +1708,12 @@ func _test_feedback() -> void:
 
 	c.teleport(center)
 	c.mana = c.stats.max_mana
-	c.cooldowns.w = 0.0
+	c.cooldowns.w = 0.12
 	var spot := center - Vector2(800, 0)
 	c.command("cast", ["w", spot, 0])
-	checks["a trap aimed beyond its range is not dropped at max range"] = c.pending_cast != null and c.cooldowns.w == 0.0
+	checks["a standard ability buffers a press just before its cooldown ends"] = c.pending_cast == null and c._buffered != null
+	await _frames(12)
+	checks["a buffered trap retains the walk-into-range order"] = c.pending_cast != null and c.cooldowns.w == 0.0
 	await _frames(70)
 	var trap_ok := false
 	for e in world.entities.values():
@@ -1545,8 +1796,8 @@ func _test_feedback() -> void:
 	world.despawn(outer)
 	world.despawn(inner)
 
-	# Minions: League stats, size and damage.
-	var expect := {"melee": [477.0, 12.0, 48.0, 21.0], "ranged": [296.0, 24.0, 48.0, 14.0], "siege": [912.0, 41.0, 65.0, 60.0], "super": [1600.0, 230.0, 65.0, 60.0]}
+	# Minions: raised standard HP; other stats and turret shot fractions are unchanged.
+	var expect := {"melee": [548.55, 12.0, 48.0, 21.0], "ranged": [340.4, 24.0, 48.0, 14.0], "siege": [1048.8, 41.0, 65.0, 60.0], "super": [1600.0, 230.0, 65.0, 60.0]}
 	var stats_ok := true
 	for type in expect:
 		var m: Minion = world.spawn("minion", {"team": 1, "type": type, "pos": Vector2(2400, 1600)})
@@ -1556,9 +1807,12 @@ func _test_feedback() -> void:
 		if type == "melee":
 			checks["minions deal half damage to champions"] = is_equal_approx(m.attack_damage_against(c), 6.0)
 		world.despawn(m)
-	checks["minions have League's health, damage, size, gold and speed"] = stats_ok
+	checks["standard minions have 15% more HP with damage, size, gold, speed and super HP unchanged"] = stats_ok
 	var late: Minion = world.spawn("minion", {"team": 1, "type": "melee", "pos": Vector2(2400, 1600), "upgrades": 5})
-	checks["minions grow every 90 seconds (sixth upgrade: 601.75 HP)"] = is_equal_approx(late.stats.max_hp, 601.75)
+	checks["minions grow every 90 seconds and keep the 15% HP bonus"] = is_equal_approx(late.stats.max_hp, 692.0125)
+	var test_turret: Tower = world.spawn("tower", {"team": 0, "pos": Vector2(2600, 1600)})
+	checks["turret shots still take 45% of a melee minion's health"] = is_equal_approx(test_turret.attack_damage_against(late), late.stats.max_hp * 0.45)
+	world.despawn(test_turret)
 	world.despawn(late)
 
 	# Minion targeting: minions first, unless a champion hurts an allied champion (call for help).
@@ -1594,6 +1848,7 @@ func _test_feedback() -> void:
 	world.time = old_time
 
 	# Quick buy: right-click an item you can't afford to buy the parts that use the most gold.
+	c.teleport(world.map.spawn_point(c.team))
 	for i in Champion.ITEM_SLOTS:
 		c.items[i] = null
 	c._items_changed()
@@ -1617,8 +1872,15 @@ func _test_feedback() -> void:
 
 	# Ward trinket.
 	c.teleport(center)
+	c.trinket_charges = 0
+	c.command("recall", [])
+	c.command("trinket", [center + Vector2(300, 0)])
+	checks["a trinket without a charge does not interrupt recall"] = c.recall_timer > 0.0
+	await _frames(2)
 	c.trinket_charges = 4
-	checks["placing a Stealth Ward uses a charge"] = c.use_trinket(center + Vector2(300, 0)) and c.trinket_charges == 3
+	c.command("trinket", [center + Vector2(300, 0)])
+	checks["placing a Stealth Ward uses a charge and interrupts recall immediately"] = c.trinket_charges == 3 \
+		and c.recall_timer == 0.0 and int(c.net_state()[5]) & Unit.F_RECALL == 0
 	var wards := world.units.filter(func(u): return u is Summon and u.is_ward and u.owner_unit == c)
 	checks["the ward has 3 health and 900 sight"] = wards.size() == 1 and is_equal_approx(wards[0].stats.max_hp, 3.0) and is_equal_approx(wards[0].stats.vision, 900.0)
 	await _frames(70)
@@ -1633,22 +1895,38 @@ func _test_feedback() -> void:
 	await _frames(70)
 	hidden.flags = hidden._compute_flags()
 	var hidden_before := world.can_see(hidden, c.team)
+	c.teleport(world.map.spawn_point(c.team))
 	c.trinket_kind = "ward"
 	checks["swapping to Oracle Lens works in the shop"] = c.swap_trinket("oracle") == "" and c.trinket_kind == "oracle" and c.trinket_max() == 1
+	c.teleport(center)
 	c.trinket_charges = 1
-	checks["Oracle Lens starts a sweep"] = c.use_trinket(c.global_position) and c.trinket_charges == 0 and c.oracle_until > world.time
+	c.command("recall", [])
+	checks["Oracle Lens starts a sweep and interrupts recall"] = c.recall_timer > 0.0 and c.use_trinket(c.global_position) \
+		and c.recall_timer == 0.0 and c.trinket_charges == 0 and c.oracle_until > world.time
 	await _frames(20)
 	hidden.flags = hidden._compute_flags()
 	checks["Oracle Lens reveals and blinds hidden enemy wards"] = not hidden_before and world.can_see(hidden, c.team) and hidden.stats.vision == 0.0
+	c.teleport(world.map.spawn_point(c.team))
 	c.level = 5
 	checks["Farsight Alteration needs level 9"] = c.swap_trinket("farsight") != "" and c.trinket_kind == "oracle"
 	c.level = 9
 	c.swap_trinket("farsight")
 	c.trinket_charges = 1
 	var far_at := c.global_position + Vector2(2500, 0)
-	checks["Farsight places a visible one-hit ward far away"] = c.use_trinket(far_at) and world.units.any(func(u): return u is Summon and not u.dead \
-		and u.display_name == "Farsight Ward" and u.owner_unit == c and is_equal_approx(u.stats.max_hp, 1.0) and not u.has_status("stealth"))
+	c.command("recall", [])
+	checks["Farsight interrupts recall and places a visible one-hit ward far away"] = c.recall_timer > 0.0 \
+		and c.use_trinket(far_at) and c.recall_timer == 0.0 and world.units.any(func(u):
+			return u is Summon and not u.dead and u.global_position.distance_to(far_at) < 50.0 \
+				and u.display_name == "Farsight Ward" and u.owner_unit == c and is_equal_approx(u.stats.max_hp, 1.0) and not u.has_status("stealth"))
 	c.trinket_kind = "ward"
+
+	var ward_slot := c._free_slot()
+	c.items[ward_slot] = c.new_instance("control_ward")
+	c.command("recall", [])
+	checks["placing a Control Ward consumes the item and interrupts recall"] = c.recall_timer > 0.0 \
+		and c.use_item(ward_slot, c.global_position + Vector2(250, 0), 0) and c.recall_timer == 0.0 \
+		and c.items[ward_slot] == null and world.units.any(func(u):
+			return u is Summon and not u.dead and u.owner_unit == c and u.display_name == "Control Ward")
 
 	# Dynamic item suggestions.
 	var sugg := ItemAdvisor.suggest(c, 3)
@@ -2196,6 +2474,13 @@ func _test_link_engine() -> void:
 	await _wait(0.35)
 	checks["buffer: ... and cast as soon as it's ready (%.0f)" % (dm.total_taken - t0)] = is_equal_approx(dm.total_taken - t0, 5.0) \
 		and a._buffered == null
+	_inject(a, "w", {"name": "Buffered Vector", "cooldown": 1, "range": 500, "targeting": "vector", "effects": _true_area(5)})
+	a.cooldowns.w = 0.1
+	var vector_start := a.global_position + Vector2(100, 0)
+	a.command("cast", ["w", vector_start, 0, vector_start + Vector2(0, 150)])
+	await _frames(12)
+	checks["buffer: retries a vector cast with its original direction"] = world.bot_casts.any(func(c):
+		return c.c == a and c.slot == "w" and c.pos.is_equal_approx(vector_start) and c.dir.is_equal_approx(Vector2.DOWN))
 
 	# Projectile interception: a hook that sends everything back.
 	b.teleport(Vector2(1400, 1000))

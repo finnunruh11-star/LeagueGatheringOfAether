@@ -16,7 +16,7 @@ signal suggestion_status_changed(text: String)
 const CharacterSuggestions = preload("res://scripts/character_suggestions.gd")
 const Mayhem = preload("res://scripts/mayhem.gd")
 const ARURF_MAP_ID := "arurf"
-const PROTOCOL := 11
+const PROTOCOL := 12
 const DEFAULT_PORT := 7777
 const MAX_APPROVED_SUGGESTIONS := 8
 const SUGGESTION_INTERVAL_MS := 3000
@@ -92,6 +92,10 @@ func _ready() -> void:
 	if cmdline.has("spells"):
 		prefs.summoners = Array(str(cmdline.spells).split(",", false))
 	Controls.setup(_saved_keys, prefs.move_mode)
+	if DisplayServer.get_name() != "headless":
+		get_window().focus_entered.connect(_sync_fullscreen_mouse)
+		get_window().focus_exited.connect(_sync_fullscreen_mouse)
+		get_window().size_changed.connect(_sync_fullscreen_mouse)
 	apply_window_mode.call_deferred()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
@@ -130,6 +134,13 @@ func apply_window_mode() -> void:
 	var full_now := now == DisplayServer.WINDOW_MODE_FULLSCREEN or now == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 	if full_now != bool(prefs.fullscreen):
 		DisplayServer.window_set_mode(want)
+	_sync_fullscreen_mouse()
+
+
+func _sync_fullscreen_mouse() -> void:
+	var mode := DisplayServer.window_get_mode()
+	var fullscreen := mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	Input.mouse_mode = Input.MOUSE_MODE_CONFINED if fullscreen and get_window().has_focus() else Input.MOUSE_MODE_VISIBLE
 
 
 # ---------------------------------------------------------------- content ---

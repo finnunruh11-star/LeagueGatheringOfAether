@@ -47,11 +47,15 @@ def rnd(poly):
 
 
 # ------------------------------------------------------------------ lanes ---
-TOP = [(1350, 12650), (1220, 11000), (1220, 9500), (1220, 4200), (1400, 2200),
-       (2200, 1400), (4200, 1220), (9500, 1220), (11000, 1220), (12650, 1350)]
+TOP = [(1350, 12650), (1220, 11000), (1220, 4200), (1420, 2900), (1740, 2110),
+       (2110, 1740), (2900, 1420), (4200, 1220), (11000, 1220), (12650, 1350)]
 MID = [(2000, 12800), (3300, 11500), (7400, 7400), (11500, 3300), (12800, 2000)]
 BOT = [R(p) for p in reversed(TOP)]
 LANES = [TOP, MID, BOT]
+SIDE_LANE_HALF = 590
+MID_LANE_HALF = 520
+TOP_ALCOVE = [(1290, 3400), (670, 2700), (660, 1630), (1050, 1050),
+              (1630, 660), (2700, 670), (3400, 1290)]
 
 # ------------------------------------------------------------- structures ---
 SPAWN = (560, 14240)
@@ -90,30 +94,21 @@ RIVER = [river_half()]
 
 # ------------------------------------------------------------------ brush ---
 BRUSH = [
-    ellipse(1050, 3600, 230, 500, 12),           # top lane: river approach
-    ellipse(1500, 2100, 260, 400, 12, 0.65),     # top lane: bend
-    ellipse(1480, 5800, 230, 480, 12),           # top lane: jungle-side ambush
-    ellipse(11200, 13750, 500, 230, 12),         # bot lane: river approach
-    ellipse(12700, 13300, 400, 260, 12, 0.65),   # bot lane: bend
-    ellipse(9300, 13380, 480, 230, 12),          # bot lane: jungle-side ambush
-    [(9950, 12750), (10600, 12750), (10250, 13400)],  # tri-brush at the bot lane jungle mouth
-    ellipse(2250, 9260, 360, 250, 12),           # top-side jungle entrance by the wolves
-    ellipse(11420, 11700, 340, 250, 12, 0.8),    # bot river "pixel" brush
-    ellipse(6250, 7880, 250, 460, 12, 0.785),    # mid lane brush (top side)
-    ellipse(7000, 8560, 250, 460, 12, 0.785),    # mid lane brush (bot side)
-    ellipse(4800, 7000, 360, 240, 12, 0.2),      # by Blue Sentinel (toward mid)
-    ellipse(4550, 8650, 360, 240, 12, 0.3),      # wolves -> mid path
-    ellipse(8650, 9500, 350, 240, 12, 0.785),    # river entrance by the dragon pit
-    ellipse(6380, 11050, 360, 260, 12),          # bot-side junction by the base
-    ellipse(7800, 12850, 350, 240, 12, -0.5),    # krugs -> bot lane
-    ellipse(6450, 9450, 340, 240, 12, -0.6),     # raptors -> mid
-    ellipse(8240, 11800, 350, 240, 12, 0.6),     # red -> krugs
-    ellipse(1950, 7000, 320, 230, 12, 0.6),      # gromp -> top lane
-    ellipse(2350, 4750, 360, 250, 12),           # top lane entrance by the outer turret
-    ellipse(5650, 6200, 400, 250, 12, 0.785),    # river: approach to mid
-    ellipse(8000, 9000, 380, 250, 12, 0.785),    # river: mid -> dragon rotation
-    ellipse(10800, 11500, 400, 250, 12, 0.785),   # river: downstream of the dragon pit
-    ellipse(4500, 6100, 360, 250, 12, -0.7),     # Blue -> river junction
+    ellipse(1030, 3650, 205, 445, 12),          # side lanes: outside edge before the bend
+    ellipse(2370, 2080, 330, 165, 12, -0.72),   # side lanes: inside edge opposite the alcove
+    ellipse(1020, 1010, 175, 270, 12, 0.78),    # alcove pocket
+    ellipse(980, 5300, 195, 445, 12),           # beyond the tower, not on the lane center
+    ellipse(2320, 4700, 335, 195, 12, 0.35),    # top lane jungle entrance
+    [(9950, 12910), (10660, 13080), (10330, 13420)],  # bot lane tri-brush
+    ellipse(9260, 13890, 445, 200, 12),         # bot lane outside edge
+    ellipse(11350, 13855, 410, 195, 12),        # bot lane approach to the river
+    ellipse(10920, 10940, 260, 200, 12, 0.78),  # lower river bend
+    ellipse(8060, 8530, 300, 180, 12, 0.78),    # lower mid river entrance
+    ellipse(6270, 6550, 270, 180, 12, 0.78),    # upper pixel brush
+    ellipse(4270, 6340, 290, 205, 12, -0.78),   # river entrance by Blue Sentinel
+    ellipse(4520, 8580, 300, 210, 12, 0.28),    # wolves to mid
+    ellipse(6460, 9450, 315, 200, 12, 0.32),    # raptors to mid
+    ellipse(8050, 10500, 300, 205, 12, -0.55),  # river entrance by Red Brambleback
 ]
 
 # ------------------------------------------------------------------ walls ---
@@ -145,23 +140,21 @@ RP = (6950, 9650)         # Raptors
 DRAGON = (9860, 10440)
 
 TOP_PATHS = [
-    ([(1500, 4650), (2350, 4750), (3050, 5250), (3500, 5950), B], 240),   # top lane (outer turret) -> Blue
-    ([B, (3000, 6560), G], 270),                                           # Blue -> Gromp
-    ([G, (1950, 7000), (1550, 7300)], 190),                                # Gromp -> top lane (narrow)
-    ([B, (4250, 6250), (4800, 5750)], 250),                                # Blue -> river (top scuttle)
-    ([B, (3450, 7550), WF], 240),                                          # Blue -> Wolves
-    ([WF, (4550, 8650), (5350, 8900)], 240),                               # Wolves -> mid lane
-    ([WF, (2950, 9050), (2100, 9300), (1500, 9350)], 240),                 # Wolves -> top gate
-    ([B, (4850, 7000), (5750, 7250), (6500, 7650)], 240),                  # Blue -> mid lane by the river
+    ([(1500, 4650), (2350, 4750), (3050, 5250), (3500, 5950), B], 380),   # top lane -> Blue
+    ([B, (3000, 6560), G], 385),                                         # Blue -> Gromp
+    ([B, (4250, 6250), (4800, 5750)], 370),                               # Blue -> river
+    ([B, (3450, 7550), WF], 385),                                         # Blue -> Wolves
+    ([WF, (4520, 8580), (5520, 8960)], 365),                              # Wolves -> mid lane
+    ([WF, (3030, 9210), (2320, 9960), (1770, 11000)], 365),               # Wolves -> base
 ]
 TOP_CLEAR = [(G, 400), (B, 470), (WF, 430)]
-BOT_PATHS = [(list(map(D, pts)), hw) for pts, hw in TOP_PATHS[:3] + TOP_PATHS[6:]] + [
-    ([RD, (8250, 10300), (8450, 9650)], 250),                              # Red -> river (north of the dragon pit)
-    ([RD, (7500, 10250), RP], 240),                                        # Red -> Raptors
-    ([RP, (6200, 9350)], 240),                                             # Raptors -> mid lane
-    ([RP, (6650, 10450), D(WF)], 240),                                     # Raptors -> base-side junction
+BOT_PATHS = [(list(map(D, pts)), hw) for pts, hw in TOP_PATHS[:2]] + [
+    ([RD, (8050, 10500), (8470, 9480)], 385),                              # Red -> river
+    ([RD, (7500, 10250), RP], 385),                                        # Red -> Raptors
+    ([RP, (6460, 9450), (6080, 8890)], 365),                               # Raptors -> mid lane
+    ([RP, (6500, 10530), (5580, 11200), (4200, 12900)], 365),              # Raptors -> base
 ]
-BOT_CLEAR = [(RD, 470), (K, 400), (RP, 430), (D(WF), 330)]
+BOT_CLEAR = [(RD, 470), (K, 400), (RP, 430)]
 
 
 def carve():
@@ -169,7 +162,8 @@ def carve():
     half = Polygon([(0, 0), (W2, W2), (0, W2)])
     z1 = Polygon([(0, 0), (3000, 0), (0, 3000)])
     z2 = Rg(z1)
-    lanes = unary_union([path(TOP, 450), path(MID, 430), path(BOT, 450)])
+    lanes = unary_union([path(TOP, SIDE_LANE_HALF), path(MID, MID_LANE_HALF), path(BOT, SIDE_LANE_HALF),
+                         path(TOP_ALCOVE, 365), path([R(p) for p in TOP_ALCOVE], 365)])
     river = unary_union([Polygon(p) for p in RIVER] + [Rg(Polygon(p)) for p in RIVER]).buffer(40)
     base_half = [(0, 10750), (1800, 10850), (2600, 10900), (3300, 11000), (3750, 11050)]
     base = Polygon([(0, W2)] + base_half + [D(p) for p in reversed(base_half[:-1])])
@@ -223,15 +217,23 @@ WALLS, CORNER_WALLS = split_walls(SOLID, CORNERS)
 
 # ------------------------------------------------------------------ camps ---
 CAMPS = [
-    {"kind": "gromp", "pos": G},
+    {"kind": "gromp", "pos": G, "first": 102},
     {"kind": "blue", "pos": B},
     {"kind": "wolves", "pos": WF},
     {"kind": "raptors", "pos": RP},
     {"kind": "red", "pos": RD},
-    {"kind": "krugs", "pos": K},
-    {"kind": "scuttle", "pos": (10410, 9540), "path": [(8500, 8800), (10410, 9540), (11700, 11250)]},
+    {"kind": "krugs", "pos": K, "first": 102},
+    {"kind": "scuttle", "pos": (10410, 9540), "path": [(8500, 8800), (10410, 9540), (11700, 11250)], "first": 195},
     {"kind": "dragon", "pos": DRAGON, "mirror": False},
     {"kind": "baron", "pos": R(DRAGON), "mirror": False},
+]
+PLANTS = [
+    {"plant": "blast_cone", "pos": (2110, 6410), "first": 75, "respawn": 300},
+    {"plant": "blast_cone", "pos": (8390, 12690), "first": 135, "respawn": 300},
+    {"plant": "scryers_bloom", "pos": (4870, 5750), "first": 180, "respawn": 300},
+    {"plant": "scryers_bloom", "pos": (8300, 9800), "first": 180, "respawn": 300},
+    {"plant": "honeyfruit", "pos": (6000, 5710), "first": 360, "respawn": 360},
+    {"plant": "honeyfruit", "pos": (11200, 10820), "first": 360, "respawn": 360},
 ]
 
 
@@ -249,6 +251,9 @@ def validate():
     for t in TOWERS:
         if full.distance(Point(t["pos"])) < 120:
             print("WARN tower %s too close to a wall" % (t["pos"],))
+    for plant in PLANTS:
+        if full.distance(Point(plant["pos"])) < 120:
+            raise SystemExit("plant %s too close to a wall: %s" % (plant["plant"], plant["pos"]))
     verts = sum(len(p) for p in WALLS) * 2 + sum(len(p) for p in CORNER_WALLS)
     print("walls: %d mirrored + %d whole, %d vertices total" % (len(WALLS), len(CORNER_WALLS), verts))
 
@@ -271,6 +276,8 @@ def build_json():
         e = {"kind": c["kind"], "pos": pt(c["pos"])}
         if "path" in c:
             e["path"] = [pt(p) for p in c["path"]]
+        if "first" in c:
+            e["first"] = c["first"]
         if c.get("mirror", True) is False:
             e["mirror"] = False
         camps.append(e)
@@ -283,7 +290,10 @@ def build_json():
         "nexus": pt(NEXUS),
         "shop": pt(SHOP),
         "fountain_radius": 700,
-        "lane_width": 260,
+        "lane_width": 370,
+        "minion_move_speed": 325,
+        "homeguard_start": 1200,
+        "single_scuttle_respawn": True,
         "waves": {"interval": 30, "first": 65, "melee": 3, "ranged": 3, "rift": True},
         "lane_order": [1, 0, 2, -1, 2],
         "lane_names": ["Top", "Mid", "Bot"],
@@ -293,6 +303,7 @@ def build_json():
         "brush": [rnd(p) for p in BRUSH],
         "river": [rnd(p) for p in RIVER],
         "camps": camps,
+        "plants": [{**e, "pos": pt(e["pos"])} for e in PLANTS],
     }
 
 

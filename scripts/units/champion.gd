@@ -8,10 +8,13 @@ const SKILL_POINT_LEVELS := 18
 const SLOTS := ["q", "w", "e", "r"]
 const ITEM_SLOTS := 6
 const SELL_RATIO := 0.7
+const DEFAULT_CAST_BUFFER := 0.25
 ## Events that item/passive effects can't set off again (no infinite proc chains) unless the
 ## trigger has "procs": true.
 const PROC_GUARDED := ["deal_damage", "deal_damage_pre", "heal_ally", "shield_ally", "buff_ally"]
 const JUNGLE_BUFFS := ["crest_of_insight", "crest_of_cinders", "hand_of_baron", "aspect_of_the_elder"]
+const HOMEGUARD_DURATION := 8.0
+const HOMEGUARD_SPEED := 0.5
 ## Every champion's free trinket (League's Stealth Ward): 2 charges, placed up to 600 away.
 const TRINKET := {"name": "Stealth Ward", "slot": "trinket", "targeting": "point", "range": 600.0, "cast_time": 0.0,
 	"cost": 0.0, "cost_type": "mana", "cooldown": 0.0, "approach": true, "effects": [], "indicator": {}, "indicator_radius": 0.0,
@@ -141,11 +144,14 @@ var bank_total := {}           # slot -> {variant: full cooldown of its last use
 var lockout := {}              # slot -> shared lockout left after any variant was used (replicated)
 var lockout_total := {}
 var _prev_selected := {}       # slot -> the variant picked before the current one (a tap of the select key swaps back)
-var _buffered = null           # host: a cast pressed slightly too early {slot, aim, tid, until} (an ability's "buffer")
+var _buffered = null           # host: a cast pressed slightly too early
 var _retrying := false
 var _cast_serial := 0                 # host: numbers each cast (ctx.cast_id, passed on to its hits as hit.cast)
 var cs := 0                    # minions and summons killed (host)
 var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
+var remote_hotbar_buffs: Array = []
+var last_champion_damage_at := -100.0
+var _was_in_home_fountain := false
 var cd_floor_end := {}   # host: slot -> match time before which cooldown cuts stop (abilities with "cooldown_min")
 var gold_gain := 0.0     # rules "gold_gain": extra share of all gold income (Nad's Curse of Greed: 0.33 = +33%)
 var item_stat_mult := 1.0   # rules "item_stats": items give this share of their stats (Nad: 0.9)
@@ -494,8 +500,10 @@ func command(cmd: String, args: Array) -> void:
 				var queued = pending_cast
 				# A 4th argument is the second point of a "vector" ability (it sets the direction).
 				var aim2: Vector2 = args[3] if args.size() > 3 and args[3] is Vector2 and args[3].is_finite() else Vector2.INF
-				if cast(args[0], args[1], int(args[2]), true, aim2) and is_same(pending_cast, queued):
-					pending_cast = null
+				if cast(args[0], args[1], int(args[2]), true, aim2):
+					_buffered = null
+					if is_same(pending_cast, queued):
+						pending_cast = null
 		"recall":
 			if world.aram:
 				world.fx("notice", {"peer": peer, "text": "Recall is disabled in ARAM."})
@@ -548,7 +556,7 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vecto
 	if ab == null or int(ranks.get(slot, 0)) <= 0 or dead:
 		return false
 	if (cooldowns.get(slot, 0.0) > 0.0 and not free) or casting != null:
-		_buffer_cast(ab, slot, aim, tid, free)
+		_buffer_cast(ab, slot, aim, tid, free, approach, aim2)
 		return false
 	if char_id == "zeri" and slot == "e" and has_status("root"):
 		return false
@@ -563,7 +571,7 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vecto
 		pass
 	elif not can_cast(over_attacks, during_dash, while_guarding):
 		if can_cast(true, during_dash, while_guarding):
-			_buffer_cast(ab, slot, aim, tid, free)   # only a basic attack was in the way
+			_buffer_cast(ab, slot, aim, tid, free, approach, aim2)   # only a basic attack was in the way
 		return false
 	if disabled_slots.has(slot):
 		return false
@@ -619,7 +627,7 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vecto
 	var clip := _cast_clip(ab, ctx)
 	world.note_cast(self, slot, is_recast, "", ctx, ct)
 	if ab.targeting == "unit" or ab.targeting == "champion":
-		world.brush_reveal(self, ctx.target)
+		world.combat_reveal(self, ctx.target)
 	if ab.get("start_effects") is Array:
 		Effects.run(ab.start_effects, ctx)
 	if ct > 0.0:
@@ -1031,15 +1039,19 @@ func _cast_clip(ab: Dictionary, ctx: Dictionary) -> String:
 
 ## "buffer": a press up to that many seconds before the ability is ready (its cooldown, a cast or an
 ## attack in the way) is kept and cast as soon as possible.
-func _buffer_cast(ab: Dictionary, slot: String, aim: Vector2, tid: int, free: bool) -> void:
-	if _retrying or not ab.has("buffer"):
+func _buffer_cast(ab: Dictionary, slot: String, aim: Vector2, tid: int, free: bool, approach: bool, aim2: Vector2) -> void:
+	if _retrying:
 		return
-	var b := Effects.num(ab.buffer, {"caster": self, "rank": maxi(int(ranks.get(slot, 1)), 1)}, 0.0)
+	var b := Effects.num(ab.get("buffer", DEFAULT_CAST_BUFFER), {"caster": self, "rank": maxi(int(ranks.get(slot, 1)), 1)}, 0.0)
 	var wait: float = 0.0 if free else float(cooldowns.get(slot, 0.0))
-	if casting != null and not casting.has("summoner"):
+	if casting != null:
 		wait = maxf(wait, float(casting.time))
+	if not bool(ab.get("cancels_attacks", false)):
+		wait = maxf(wait, recovery_lock)
+		if attack_committed():
+			wait = maxf(wait, windup_left)
 	if b > 0.0 and wait <= b:
-		_buffered = {"slot": slot, "aim": aim, "tid": tid, "until": world.time + b}
+		_buffered = {"slot": slot, "aim": aim, "aim2": aim2, "tid": tid, "approach": approach, "until": world.time + b}
 
 
 ## "while_cc" abilities can be used through stuns, roots, pins, silences, taunts and sleep, but not while
@@ -1261,7 +1273,7 @@ func nav_goal() -> Vector2:
 
 
 func _unit_ok(t: Unit, enemy: bool) -> bool:
-	return not t.dead and t.targetable() and not t.is_structure and (t.team != team) == enemy and t.visible_to(team)
+	return not t.dead and not (t is JunglePlant) and t.targetable() and not t.is_structure and (t.team != team) == enemy and t.visible_to(team)
 
 
 ## slot: q/w/e/r, "all" or "basic" (q, w and e). percent: reduce by that fraction of the remaining time.
@@ -1620,7 +1632,7 @@ func can_shop() -> bool:
 		return false
 	if world.aram:
 		return dead or (not aram_shop_locked and in_base_shop_range())
-	if dead or world.map.data.get("shop_anywhere", false) or world.cheats_allowed():
+	if dead or world.map.data.get("shop_anywhere", false):
 		return true
 	return in_base_shop_range()
 
@@ -1835,7 +1847,7 @@ func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
 	world.fx("cast", {"p": global_position, "c": it.color, "v": net_id, "d": Vector2(ctx.dir).angle(), "s": "item"})
 	world.note_cast(self, "item", false, str(inst.id), ctx, 0.0)
 	if ab.targeting == "unit":
-		world.brush_reveal(self, ctx.target)
+		world.combat_reveal(self, ctx.target)
 	Effects.run(ab.effects, ctx)
 	if rune_state != null and (str(inst.id).ends_with("_potion") or str(inst.id).begins_with("elixir_")):
 		rune_state.sustain(0.0, true)
@@ -2000,7 +2012,7 @@ func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
 	if hex:
 		rune_state.proc(8306, 20.0)
 	if ab.targeting == "unit":
-		world.brush_reveal(self, ctx.target)
+		world.combat_reveal(self, ctx.target)
 	_cancel_recall()
 	cancel_attack_windup()
 	if ab.targeting != "self" and casting == null and (sion == null or sion.action == SionKit.IDLE):
@@ -2134,6 +2146,7 @@ func use_trinket(aim: Vector2, approach := false) -> bool:
 		return false
 	if trinket_kind == "oracle":
 		trinket_charges -= 1
+		_cancel_recall()
 		oracle_until = world.time + ORACLE_TIME
 		_oracle_t = 0.0
 		world.fx("oracle", {"s": net_id, "dur": ORACLE_TIME, "r": ORACLE_RADIUS, "team": team, "only_team": team})
@@ -2549,6 +2562,8 @@ func _think(delta: float) -> void:
 		if not surge.is_empty():
 			surge.add.move_speed_bonus = 0.5 * float(surge.time) / 2.5
 			stats_dirty = true
+	else:
+		_tick_homeguard()
 	if rune_state != null:
 		rune_state.tick(delta)
 	for s in SLOTS:
@@ -2602,12 +2617,16 @@ func _think(delta: float) -> void:
 	if _buffered != null:
 		var bc: Dictionary = _buffered
 		_buffered = null
-		if world.time <= float(bc.until):
+		if world.time <= float(bc.until) + 0.00001:
 			_retrying = true
-			if not cast(str(bc.slot), bc.aim, int(bc.tid)) and _buffered == null:
+			var queued = pending_cast
+			if not cast(str(bc.slot), bc.aim, int(bc.tid), bool(bc.approach), bc.aim2):
 				_buffered = bc
-			elif bc.has("release") and charging != null and str(charging.slot) == str(bc.slot):
-				release_charge(bc.release)
+			else:
+				if is_same(pending_cast, queued):
+					pending_cast = null
+				if bc.has("release") and charging != null and str(charging.slot) == str(bc.slot):
+					release_charge(bc.release)
 			_retrying = false
 	if recall_timer > 0.0:
 		recall_timer -= delta
@@ -2703,8 +2722,8 @@ func _swing_ready() -> bool:
 ## WASD steering: an attack command interrupts it for one attack, then you keep walking. With the
 ## Action controls the attack button decides: held = keep attacking, tapped = one attack.
 func perform_attack(t: Unit, elapsed_windup: float) -> void:
-	world.brush_reveal(self, t)
 	if char_id == "zeri":
+		world.combat_reveal(self, t, true)
 		ZeriKit.zap(self, t)
 	else:
 		super.perform_attack(t, elapsed_windup)
@@ -2789,7 +2808,7 @@ func amove_pick(p: Vector2, pad: float) -> Unit:
 	var bd := INF
 	var from := global_position if amove_mode == "champion" else p
 	for u in world.units:
-		if u.team == team or u.dead or u.is_ward or not u.targetable() or not u.visible_to(team) or not attackable(u):
+		if u.team == team or u.dead or u.is_ward or u is JunglePlant or not u.targetable() or not u.visible_to(team) or not attackable(u):
 			continue
 		if global_position.distance_to(u.global_position) > attack_reach(u) + pad:
 			continue
@@ -2816,6 +2835,7 @@ func start_recall() -> void:
 
 func _cancel_recall() -> void:
 	recall_timer = 0.0
+	flags &= ~F_RECALL
 
 
 ## A blink while an ability charges or channels (Flash mid-cast) carries the cast along: it goes
@@ -2912,6 +2932,10 @@ func _update_statuses(delta: float) -> void:
 	var furnace := sion.shield() if sion != null and recasts.has("w") else {}
 	var expiring: bool = not furnace.is_empty() and furnace.amount > 0.0 and furnace.time <= delta
 	super._update_statuses(delta)
+	var homeguard := find_status("homeguard")
+	if not homeguard.is_empty():
+		homeguard.add.move_speed_bonus = HOMEGUARD_SPEED * float(homeguard.time) / HOMEGUARD_DURATION
+		stats_dirty = true
 	if expiring and not dead and furnace.amount > 0.0 and recasts.has("w"):
 		var ab: Dictionary = def.abilities.w.recast
 		sion.detonate(ab, _make_ctx(ab, global_position, 0))
@@ -2920,7 +2944,19 @@ func _update_statuses(delta: float) -> void:
 		_close_recast("w")
 
 
+func _tick_homeguard() -> void:
+	var starts_at := float(world.map.data.get("homeguard_start", INF))
+	if world.time < starts_at:
+		return
+	var inside := global_position.distance_to(world.map.spawn_point(team)) <= world.map.fountain_radius
+	if _was_in_home_fountain and not inside and world.time - maxf(last_champion_hit_time, last_champion_damage_at) >= HOMEGUARD_DURATION:
+		add_status({"type": "buff", "id": "homeguard", "time": HOMEGUARD_DURATION,
+			"add": {"move_speed_bonus": HOMEGUARD_SPEED}, "mult": {}}, self, "homeguard")
+	_was_in_home_fountain = inside
+
+
 func _on_death() -> void:
+	_was_in_home_fountain = false
 	deaths += 1
 	casting = null
 	cancel_charge()
@@ -3110,6 +3146,31 @@ func jungle_buff_times() -> PackedFloat32Array:
 	return out
 
 
+## Compact, owner-only HUD view. Absolute deadlines can be sent only when the list changes.
+func hotbar_buffs() -> Array:
+	if puppet:
+		return remote_hotbar_buffs
+	var out := []
+	for s in statuses:
+		if bool(s.get("hidden", false)) or bool(s.get("persist", false)) or float(s.time) <= 0.0:
+			continue
+		var type: String = s.type
+		if type not in ["buff", "shield", "hot", "stealth", "haste", "unstoppable", "spellshield", "invulnerable", "guard"]:
+			continue
+		var id: String = s.get("id", "")
+		if id in JUNGLE_BUFFS or id.begins_with("drake_") or id == "dragon_soul":
+			continue
+		var label: String = s.get("item", "")
+		if not id.is_empty():
+			label = id
+		if label.is_empty():
+			label = type if type != "hot" else "Regeneration"
+		out.append([label.left(36).capitalize(), snappedf(world.time + float(s.time), 0.01), int(s.get("stacks", 0)), type])
+		if out.size() == 8:
+			break
+	return out
+
+
 ## What an item slot shows: [count or stacks, cooldown, cooldown total]. Items without an
 ## active show their passive's cooldown; items with "display" show that number.
 func item_view(i: int) -> Array:
@@ -3285,11 +3346,11 @@ func _draw_windup() -> void:
 
 
 func bar_width() -> float:
-	return 78.0
+	return 100.0
 
 
 func bar_height() -> float:
-	return 9.0
+	return 12.0
 
 
 func bar_top() -> float:

@@ -151,7 +151,8 @@ More ability keys:
   key sends the `slot_release` command `[slot, cursor position]` to the host. Meant for a kit that runs the slot
   itself (see the `cast_slot` hook): Lilly's W shows two cards on press and picks one on release.
 - `"buffer": 0.3` - a press up to this many seconds before the ability is ready (its cooldown, another cast or
-  an attack in the way) is kept and cast as soon as possible.
+  an attack in the way) is kept and cast as soon as possible. Standard abilities default to 0.25 seconds; set
+  `"buffer": 0` to disable it for an ability.
 - `"while_cc": true` - castable while stunned, rooted, pinned, silenced, taunted or asleep (not airborne, in
   stasis, busy, suppressed or under `no_cast`), e.g. a cleanse (Link's Fairy Bottle).
 - `"during_dash": true` - castable during your own dashes (Link's strikes and Light Arrow in mid-leap).
@@ -757,7 +758,7 @@ Test them with the item test harness: `--summoners=flash,ignite --steps=sum:0,su
 ```
 godot --headless --path . -- --auto=practice --map=arena --itemtest=kraken_slayer,sheen
     [--char=gizmo] [--enemy=sir_bonk] [--ally=mender] [--enemy_items=thornmail] [--level=11]
-    [--steps=attack:4,cast:q,item:0,hurt:300,hurtm:300,enemy_attack:3,lowhp,kill,move:400,buy:boots,wait:2,stats]
+    [--steps=attack:4,cast:q,item:0,hurt:300,hurtm:300,enemy_attack:3,lowhp,kill,move:400,home,buy:boots,wait:2,stats]
 ```
 prints every damage/heal/status/proc with the item that caused it. All steps are listed at the top of
 `scripts/itemtest.gd` (allies, minions, crowd control, assists, levels, HP/mana, fountain...).

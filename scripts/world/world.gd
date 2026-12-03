@@ -6,6 +6,7 @@ extends Node2D
 const SNAP_EVERY := 3
 const SNAP_DT := SNAP_EVERY / 60.0
 const SNAP_CHUNK := 300  # floats per snapshot packet (~1.2 KB, under the usual 1392-byte MTU)
+const CLOCK_EPSILON := 0.00000001
 const XP_RANGE := 1400.0
 const MINION_XP_MULTIPLIER := 0.95          # League: a lane minion gives 95% of its XP to a lone champion
 const SHARED_MINION_XP_MULTIPLIER := 1.24   # ...and 124% split between several nearby champions
@@ -14,7 +15,7 @@ const ASSIST_GOLD := 150.0
 const TOWER_GOLD := 50.0
 const PASSIVE_GOLD := 1.6         # gold per second for every champion (16 per 10 s, ~20% below League's 20.4)
 const PASSIVE_GOLD_START := 110.0 # passive gold starts at 1:50 (maps: "gold_per_second", "gold_start")
-const BRUSH_REVEAL := 2.0       # seconds a champion stays revealed after attacking or casting a targeted spell from brush
+const COMBAT_REVEAL := 2.0
 const RELIC_FIRST := 75.0
 const RELIC_RESPAWN := 90.0
 const RELIC_COLOR := Color("78f5a8")
@@ -45,12 +46,13 @@ var ended := false
 var closing := false
 var winner := -1
 var kills := [0, 0]
-var wave_timer := 0.0
+var next_wave_at := 0.0
 var wave_count := 0
 var _fountain_t := 0.0
 var _trickle_t := 0.0
 var _scheduled: Array = []
 var _pending_fx: Array = []
+var _sent_hotbar_buffs := {}
 var _frame := 0
 var _wait_t := 0.0
 var _sounds := {}
@@ -238,7 +240,9 @@ func begin() -> void:
 		per_team[t] += 1
 	for dpos in map.dummies:
 		spawn("dummy", {"pos": dpos})
-	wave_timer = map.first_wave
+	for plant in map.plants:
+		schedule(float(plant.first), spawn.bind("jungle_plant", plant))
+	next_wave_at = map.first_wave
 	if jungle != null:
 		sync_jungle()
 
@@ -323,6 +327,7 @@ func _create(kind: String, id: int, data: Dictionary) -> Node:
 		"summon": e = Summon.new()
 		"dummy": e = Dummy.new()
 		"monster": e = Monster.new()
+		"jungle_plant": e = JunglePlant.new()
 		"projectile":
 			e = Projectile.new()
 			layer = proj_layer
@@ -400,7 +405,7 @@ func _run_scheduled() -> void:
 	var due := []
 	var keep := []
 	for s in _scheduled:
-		if s[0] <= time:
+		if s[0] <= time + CLOCK_EPSILON:
 			due.append(s)
 		else:
 			keep.append(s)
@@ -435,6 +440,19 @@ func _send_snapshot() -> void:
 		buf.append(st.size())
 		buf.append_array(st)
 	_rpc_snapshot.rpc(buf)
+	for peer in champions:
+		if peer == local_peer or not Game.players.has(peer):
+			continue
+		var buffs: Array = champions[peer].hotbar_buffs()
+		if buffs != _sent_hotbar_buffs.get(peer, []):
+			_sent_hotbar_buffs[peer] = buffs
+			_rpc_hotbar_buffs.rpc_id(peer, buffs)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_hotbar_buffs(buffs: Array) -> void:
+	if not closing and is_instance_valid(local_champion):
+		local_champion.remote_hotbar_buffs = buffs
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -675,10 +693,27 @@ func _receive_team_ping(kind: String, at: Vector2, text := "", who := "") -> voi
 
 
 func _input(event: InputEvent) -> void:
-	if _handle_select_input(event, get_viewport().get_mouse_position()):
+	if _handle_scoreboard_input(event):
+		get_viewport().set_input_as_handled()
+	elif _handle_select_input(event, get_viewport().get_mouse_position()):
 		get_viewport().set_input_as_handled()
 	elif _handle_ping_input(event, get_viewport().get_mouse_position()):
 		get_viewport().set_input_as_handled()
+
+
+func _handle_scoreboard_input(event: InputEvent) -> bool:
+	if hud == null or closing or Controls.action_of(event, Game.prefs.move_mode) != "scoreboard":
+		return false
+	if not event.is_pressed() and hud.scores.visible:
+		hud.show_scores(false)
+		return true
+	if not keys_free():
+		return false
+	if event is InputEventWithModifiers and (event.alt_pressed or event.meta_pressed):
+		return false
+	if event.is_pressed() and not event.is_echo():
+		hud.show_scores(true)
+	return true
 
 
 ## The first ability slot of the local champion with a "select" block (its variants: Link's gadgets).
@@ -791,6 +826,7 @@ func _handle_ping_input(event: InputEvent, mouse: Vector2) -> bool:
 
 
 func on_peer_left(id: int, pname: String) -> void:
+	_sent_hotbar_buffs.erase(id)
 	if not started:
 		check_ready()
 		return
@@ -874,7 +910,7 @@ func _physics_process(delta: float) -> void:
 		return
 	time += delta
 	_run_scheduled()
-	_waves(delta)
+	_waves()
 	_fountain(delta)
 	_trickle(delta)
 	if aram:
@@ -889,20 +925,23 @@ func _physics_process(delta: float) -> void:
 			_pending_fx = []
 
 
-func _waves(delta: float) -> void:
-	if map.lane_count() == 0:
+func _waves() -> void:
+	if map.lane_count() == 0 or time + CLOCK_EPSILON < next_wave_at:
 		return
-	wave_timer -= delta
-	if wave_timer > 0.0:
-		return
-	wave_timer += map.wave_interval
+	var wave_at := next_wave_at
 	wave_count += 1
+	next_wave_at = map.first_wave + wave_count * map.wave_interval
+	var upgrades := floori((wave_count - 1) / 3.0)
 	for team in 2:
 		for li in map.lane_count():
 			var types := _wave_types(team, li)
 			var start: Vector2 = map.lane(team, li)[0]
 			for k in types.size():
-				schedule(k * 0.792, _spawn_minion.bind(team, li, types[k], start, floori((wave_count - 1) / 3.0)))
+				var delay := wave_at + k * 0.792 - time
+				if delay <= CLOCK_EPSILON:
+					_spawn_minion(team, li, types[k], start, upgrades)
+				else:
+					schedule(delay, _spawn_minion.bind(team, li, types[k], start, upgrades))
 
 
 func _wave_types(team: int, lane: int) -> Array[String]:
@@ -1020,7 +1059,7 @@ func _rpc_relic_ready(index: int, ready_at: float) -> void:
 		relic_ready[index] = ready_at
 
 
-## Practice matches normally allow F1-F4 cheats and shopping anywhere.
+## Practice matches normally allow F1-F4 cheats.
 func cheats_allowed() -> bool:
 	return not aram and (not online or bool(map.data.get("cheats", false)))
 
@@ -1184,7 +1223,9 @@ func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> vo
 		fx("hit", {"p": victim.global_position, "v": victim.net_id, "a": amount, "t": dtype, "x": str(hit.get("vfx", "spark")),
 			"c": hit.get("col", Color.WHITE), "r": float(hit.get("dir", randf() * TAU)), "s": src.net_id if src != null else 0,
 			"crit": bool(hit.get("crit", false))})
-	if src != null and src.is_champion and victim.is_champion:
+	if src is Champion and victim.is_champion:
+		if src.team != victim.team:
+			src.last_champion_damage_at = time
 		# hit.by: the unit that physically landed a hit credited to a champion (Lilly's zombies): towers go for it.
 		var body = hit.get("by")
 		var culprit: Unit = body if body is Unit and is_instance_valid(body) and not body.dead else src
@@ -1197,15 +1238,22 @@ func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> vo
 		src.aggro_time = time
 
 
-## Basic attacks and targeted spells used from brush give the user's position away for a moment
-## (skillshots and areas don't). Allied targets (heals, shields) don't count.
-func brush_reveal(src: Unit, target = null) -> void:
-	if not is_server or src == null or not src.is_champion or src.team > 1 or fog == null or not fog.enabled or not fog.in_brush(src):
+## Basic attacks reveal their attacker to the target's team, even outside brush.
+## Champions in brush also give themselves away when attacking neutral units or casting hostile targeted spells.
+func combat_reveal(src: Unit, target: Unit, basic_attack := false) -> void:
+	if not is_server or src.is_structure or (target != null and target.team == src.team):
 		return
-	if target is Unit and target.team == src.team:
+	var from_brush := fog != null and fog.enabled and fog.in_brush(src)
+	var viewer_team: int
+	if basic_attack and target != null and target.team in [0, 1]:
+		viewer_team = target.team
+	elif from_brush and src.is_champion and src.team in [0, 1]:
+		viewer_team = 1 - src.team
+	else:
 		return
-	src.add_status({"type": "reveal", "team": 1 - src.team, "time": float(map.data.get("brush_reveal", BRUSH_REVEAL))},
-		src, "brush_reveal")
+	var duration := float(map.data.get("brush_reveal", COMBAT_REVEAL)) if from_brush else COMBAT_REVEAL
+	if duration > 0.0:
+		src.add_status({"type": "reveal", "team": viewer_team, "time": duration, "keep_longer": true}, src, "combat_reveal_%d" % viewer_team)
 
 
 func on_unit_died(u: Unit, killer) -> void:
@@ -1346,7 +1394,7 @@ static func team_matches(team: int, other: int, affects: String) -> bool:
 func query(center: Vector2, r: float, team: int, affects := "enemies", structs := false, wards := false) -> Array:
 	var out := []
 	for u in units:
-		if u.dead or not u.targetable() or (u.is_structure and not structs) or (u.is_ward and not wards) or not team_matches(team, u.team, affects):
+		if u.dead or u is JunglePlant or not u.targetable() or (u.is_structure and not structs) or (u.is_ward and not wards) or not team_matches(team, u.team, affects):
 			continue
 		if u.global_position.distance_to(center) <= r + u.radius:
 			out.append(u)
@@ -1356,7 +1404,7 @@ func query(center: Vector2, r: float, team: int, affects := "enemies", structs :
 func query_line(a: Vector2, b: Vector2, half_w: float, team: int, affects := "enemies", structs := false, wards := false) -> Array:
 	var out := []
 	for u in units:
-		if u.dead or not u.targetable() or (u.is_structure and not structs) or (u.is_ward and not wards) or not team_matches(team, u.team, affects):
+		if u.dead or u is JunglePlant or not u.targetable() or (u.is_structure and not structs) or (u.is_ward and not wards) or not team_matches(team, u.team, affects):
 			continue
 		if Geometry2D.get_closest_point_to_segment(u.global_position, a, b).distance_to(u.global_position) <= half_w + u.radius:
 			out.append(u)
@@ -1368,7 +1416,7 @@ func nearest_enemy(pos: Vector2, team: int, max_d: float, champs_only := false, 
 	var best: Unit = null
 	var bd := max_d
 	for u in units:
-		if u.team == team or u.dead or not u.targetable() or (u.is_structure and not structs) or (champs_only and not u.is_champion):
+		if u.team == team or u.dead or u is JunglePlant or not u.targetable() or (u.is_structure and not structs) or (champs_only and not u.is_champion):
 			continue
 		if not neutral and u is Monster:
 			continue
@@ -1382,12 +1430,14 @@ func nearest_enemy(pos: Vector2, team: int, max_d: float, champs_only := false, 
 
 
 ## Unit under/near a point. enemy=true picks enemies of `team`, otherwise allies. `attack_only`
-## skips structures that can't be damaged yet (clicks and hovering for attacks).
+## skips protected structures and includes jungle plants (direct basic-attack clicks).
 func pick_unit(pos: Vector2, team: int, enemy: bool, tolerance: float, structs := true, champs_only := false, attack_only := false) -> Unit:
 	var best: Unit = null
 	var bd := INF
 	for u in units:
 		if u.dead or not u.targetable() or (u.is_structure and not structs) or (u.team != team) != enemy or (champs_only and not u.is_champion):
+			continue
+		if u is JunglePlant and not attack_only:
 			continue
 		if enemy and not can_see(u, team):
 			continue
@@ -1590,8 +1640,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			aim_slot = ""
 		return
 	match act:
-		"scoreboard":
-			hud.show_scores(pressed)
 		"camera_center":
 			_cam_hold = pressed
 		"target_champions":
@@ -2069,6 +2117,8 @@ func _stream_aim(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if hud.scores.visible and not keys_free():
+		hud.show_scores(false)
 	pings.tick(delta)
 	if pings.open_action != "" and (not keys_free() or hud.shop_open() or not Input.is_action_pressed(pings.open_action)):
 		pings.cancel()

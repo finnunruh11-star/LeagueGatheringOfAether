@@ -7,6 +7,7 @@ const TURRET_ART := preload("res://assets/structures/turret.svg")
 const NEXUS_ART := preload("res://assets/structures/nexus.svg")
 const CRYSTAL_ART := preload("res://assets/structures/crystal.svg")
 const TURRET_ART_SIZE := Vector2(120, 140)
+const TURRET_ART_SCALE := 1.4
 const NEXUS_ART_SIZE := Vector2(208, 146)
 const NEXUS_CORE_Y := -77.0
 
@@ -75,7 +76,7 @@ func is_protected() -> bool:
 
 
 func muzzle() -> Vector2:
-	return global_position + Vector2(0, -radius * 1.75)
+	return global_position + _turret_core()
 
 
 func _think(delta: float) -> void:
@@ -159,7 +160,7 @@ func bar_width() -> float:
 
 
 func bar_height() -> float:
-	return 9.0
+	return 12.0
 
 
 func bar_top() -> float:
@@ -169,7 +170,11 @@ func bar_top() -> float:
 
 
 func _art_scale() -> float:
-	return radius / (62.0 if is_nexus else 38.0)
+	return radius / 62.0 if is_nexus else TURRET_ART_SCALE * radius / 38.0
+
+
+func _turret_core() -> Vector2:
+	return Vector2(0, -radius * 1.75 * TURRET_ART_SCALE)
 
 
 func _ready() -> void:
@@ -180,7 +185,12 @@ func _ready() -> void:
 	glow.texture = Vfx.glow()
 	glow.material = Vfx.add_material()
 	glow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	glow.position = Vector2(0, NEXUS_CORE_Y * _art_scale()) if is_nexus else Vector2(0, -radius * 1.75)
+	if is_nexus:
+		glow.position = _nexus_core()
+	elif is_inhibitor:
+		glow.position = Vector2(0, -radius * 1.75)
+	else:
+		glow.position = _turret_core()
 	add_child(glow)
 
 
@@ -189,7 +199,8 @@ func _process(delta: float) -> void:
 	glow.visible = not dead
 	var pulse := 0.5 + 0.5 * sin(life * (2.0 if is_nexus else 3.0))
 	glow.modulate = Color(team_color().lightened(0.2), 0.45 + 0.25 * pulse)
-	glow.scale = Vector2.ONE * radius * (3.2 if is_nexus else 1.9) / 64.0 * (0.9 + 0.15 * pulse)
+	var glow_size := 3.2 if is_nexus else (1.9 if is_inhibitor else 1.9 * TURRET_ART_SCALE)
+	glow.scale = Vector2.ONE * radius * glow_size / 64.0 * (0.9 + 0.15 * pulse)
 	if is_nexus:
 		glow.position.y = _nexus_core().y
 
@@ -223,7 +234,7 @@ func _draw_body() -> void:
 
 func _draw_turret_art(c: Color) -> void:
 	var s := _art_scale()
-	var core := Vector2(0, -radius * 1.75)
+	var core := _turret_core()
 	var stone_tint := Color(1.15, 1.15, 1.15) if flash > 0.0 else Color.WHITE
 	draw_texture_rect(TURRET_ART, Rect2(core - Vector2(60, 47) * s, TURRET_ART_SIZE * s), false, stone_tint)
 	var energy := c.lightened(0.35 if target_id != 0 else 0.18)
@@ -282,7 +293,7 @@ func _draw_extra() -> void:
 	var col := Color(1, 0.22, 0.18, 0.55 + 0.4 * pulse) if hot else Color(team_color(), 0.18 + 0.4 * clampf(1.0 - (d - reach) / 350.0, 0.0, 1.0))
 	draw_arc(Vector2.ZERO, reach, 0, TAU, 96, col, 4.0 if hot else 2.0, true)
 	if hot:
-		var from := Vector2(0, -radius * 1.75)
+		var from := _turret_core()
 		var to: Vector2 = lc.global_position - global_position
 		draw_line(from, to, Color(1, 0.2, 0.15, 0.35 + 0.35 * pulse), 6.0)
 		draw_line(from, to, Color(1, 0.75, 0.7, 0.8), 2.0)

@@ -41,7 +41,7 @@
 ## D. Pick characters and start
 
 1. **Host:** Click the dropdown (the small menu that opens when clicked) next to **Map**. For a gentle first game, choose **Training Arena** and skip bots until everyone can move. Choose **Bridge** for a one-lane match with full champion selection. **ARAM (Standard)** and **ARAM Mayhem** each offer two random champion cards per player; only Mayhem has augments.
-2. **Everyone:** Click a character card in the middle of the lobby. Look at the row marked **(you)** to check your choice. When hosting, if you just clicked a bot's name to edit it, click your own name before choosing your own character.
+2. **Everyone:** Click a character card in the middle of the lobby. Scroll down over the cards to see more champions. Hover a card to preview its abilities on the right, and hold **Shift** for details. Look at the row marked **(you)** to check your choice. When hosting, if you just clicked a bot's name to edit it, click your own name before choosing your own character.
 3. **Everyone:** Click **Team** next to your name to switch between the blue and red sides. Use the colored stripe beside each name to see who's on which side. To play together on **Bridge**, pick the same color. The host can add opponents with **+ Blue bot** or **+ Red bot**, on the other color. A **bot** is a computer-controlled player. Choose **Brick** next to a bot for the easiest difficulty.
 4. Leave **Spells** and **Runes** at their defaults for your first match. When everyone is ready, the **host** clicks **START MATCH** at the bottom left. Guests don't have this button.
 

@@ -24,6 +24,9 @@ static func cast(c: Champion, ab: Dictionary, ctx: Dictionary) -> void:
 
 
 static func zap(c: Champion, t: Unit) -> void:
+	if t is JunglePlant:
+		t.activate(c)
+		return
 	var charged := c.zeri_charge >= 100.0
 	var level := mini(c.level, 18)
 	var progress := (level - 1) / 17.0

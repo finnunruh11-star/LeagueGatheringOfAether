@@ -99,18 +99,18 @@ units are gray. The HUD health bar and ground rings use the same palette.
 | D / F | summoner spells (Flash, Ignite... picked in the lobby). Flash works while an ability charges or channels: the ability goes off from where you land. |
 | 1 2 3 5 6 7 | use item actives (aimed ones work like abilities). Drag an item onto another slot to move it - anywhere, not only in the shop. |
 | 4 | Trinket (swap it in the shop). **Stealth Ward** (default): 2 charges, recharging in 210-120 s by average level; wards turn invisible to enemies after 1 second, see 900 around them for 90-120 s and take 3 basic attacks; at most 3 per player. **Oracle Lens**: an 8 s sweep around you that reveals and blinds hidden enemy wards within 600 and shows stealthed enemies as outlines; recharges in 90-60 s. **Farsight Alteration** (level 9+): a visible ward up to 4000 away that sees 500 until killed (1 basic attack), at most 3; recharges in 198-99 s. A swapped-in trinket starts recharging (at most 60 s; ready at once in the first 90 s). Not available in ARAM. |
-| P | shop (in your fountain or while dead; anywhere in Practice). **Undo** (or Ctrl+Z) takes back your last buys/sells while you're still shopping. Click for details; right-click or double-click to buy, including from the build row. Right-click an item you can't afford yet to **quick buy** its parts: the combination of components that uses the most gold. Shift+right-click removes a build entry. |
+| P | shop (buy and sell at your base or while dead, including in Practice). **Undo** (or Ctrl+Z) takes back your last buys/sells while you're still shopping. Click for details; right-click or double-click to buy, including from the build row. Right-click an item you can't afford yet to **quick buy** its parts: the combination of components that uses the most gold. Shift+right-click removes a build entry. |
 | A | arm attack-move, then left-click to issue it. Settings can choose the nearest enemy to you instead of the cursor and bind a separate instant Attack Move Click key. |
 | Backtick (` or ^ on QWERTZ) | target only champions with direct clicks and targeted spells; does not filter attack-move. In the default hold mode, holding it works while held and a quick tap switches it on or off; Settings > Gameplay can make the key a pure toggle or always on. The **Champions only** button above the minimap toggles it too. |
 | S | stop |
-| B | recall to base (a 0.5s startup, then 8s; cancelled by damage or moving) |
+| B | recall to base (a 0.5s startup, then 8s; cancelled by damage, moving, placing a ward, or activating Oracle Lens) |
 | Y or Z | lock/unlock camera (edge-pan or arrow keys when unlocked; speed in Settings), hold Space = center on your champion. A locked camera stays exactly on your champion. |
 | Mouse wheel | zoom |
-| Tab | hold to show the scoreboard (with creep score); hover an item to inspect it |
+| Tab | hold to show the scoreboard (with creep score); release to close it. Hover an item to inspect it. |
 | Tab (jungle timers) | the scoreboard lists every jungle camp's respawn time on maps with a jungle; click one to ping its timer to your team ("Dragon spawns at 12:30"), which also shows in the kill feed |
 | G / V / H | hold G for the tactical ping wheel, V for an immediate retreat ping, hold H for the vision wheel. Flick toward an option and release, or tap for Attention / Enemy Vision. Aim at the battlefield or minimap; only teammates see the markers. Artwork is temporary. |
 | Esc | menu (Resume / **Settings** / leave) |
-| F11 or Alt+Enter | fullscreen on/off anywhere (also Settings > Display; saved) |
+| F11 or Alt+Enter | fullscreen on/off anywhere (also Settings > Display; saved). Fullscreen keeps the cursor on the game screen for edge panning; Alt+Tab releases it. |
 | F1 / F2 / F3 / F4 | Practice only: level up / +1000 gold / reset cooldowns & mana / max ability ranks |
 | Minimap | left-click and drag to look around without changing camera lock; right-click to move there |
 
@@ -124,6 +124,7 @@ scythe and soul, Demolish crystals, Comet, Aery, Glacial ice...).
 
 **Stealth:** you and your allies see a stealthed champion as a see-through violet shimmer with an outline. Enemies
 who reveal it (standing close, a Control Ward, reveal effects, or hitting it) only see a flashing outline.
+Basic attacks reveal the attacker to the target's team for 2 seconds, even from fog or stealth.
 
 **WASD mode** (Settings > Controls): W A S D walk, **left-click directly targets an enemy**
 (one attack, then you keep walking while you hold a direction), right-click still moves/attacks.
@@ -189,34 +190,43 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   that same brush to see in. You still see out. Basic attacks and targeted spells used from brush
   reveal you for 2 seconds; skillshots and area spells don't. Your own team shows faded while in
   brush. Brush works even with fog of war off.
-- **Camps** (from 1:30): Blue Sentinel, Gromp, Murk Wolves (blue's top side), Raptors, Red
-  Brambleback, Krugs (bot side), mirrored for red. Monsters fight whoever hits them (the whole camp),
+- **Camps** (from 1:30, except Gromp and Krugs at 1:42): Blue Sentinel, Gromp, Murk Wolves
+  (blue's top side), Raptors, Red Brambleback and Krugs (bot side), mirrored for red.
+  Monsters fight whoever hits them (the whole camp),
   return home and heal if pulled beyond their leash, grow with the average champion level and give
   gold and experience to the killer's team. Buffs respawn after 5:00, other camps after 2:15.
 - **Buffs:** Blue Sentinel grants Crest of Insight (2 min: ability haste, mana regen), Red Brambleback
   Crest of Cinders (2 min: attacks burn and slow, health regen). Killing a holder takes the buff over.
-- **Rift Scuttler** (river, from 3:30): doesn't fight; killing it leaves a speed shrine with vision.
+- **Rift Scuttler** (river, from 3:15): both sides spawn the first time. After both are killed,
+  one river gets the next Scuttler after 2:30. Killing it leaves a speed shrine with vision.
 - **Dragon** (from 5:00, every 5:00): elemental drakes give the whole team a permanent stacking
   bonus - Infernal (AD/AP), Mountain (armor/MR), Ocean (healing), Cloud (move speed). The 4th drake
   grants that element's Dragon Soul; afterwards the **Elder Dragon** spawns (Aspect of the Elder:
   your damage burns and executes champions below 20% health).
 - **Baron Nashor** (from 20:00, every 6:00): Hand of Baron for the living team (3 min: AD/AP,
   4-second recall, nearby minions empowered). Dragon and Baron telegraph breath / acid attacks.
+- **Jungle plants:** right-click a Blast Cone to launch nearby champions over terrain, a Scryer's
+  Bloom to reveal the area ahead for your team, or Honeyfruit to drop five healing and mana pickups.
 - The minimap shows camps (grey with a countdown while respawning), the top bar the drake count,
-  and your buffs plus your team's drakes are shown above the ability bar.
+  and jungle buffs and your team's drakes are shown above the stats panel. Temporary ability and
+  item buffs, including their remaining time and stacks, appear above the ability bar.
 
 - **Levels & abilities:** XP comes from nearby kills, not elapsed time. The level cap is 21.
   In solo lane, a regular wave plus one melee minion grants level 2. Like League, a lone champion
   gets 95% of a lane minion's XP and nearby allies split 124%.
   You start with one skill point and earn one per level up to 18; levels 19-21 only give stats. Q/W/E go to rank 5, R to rank 3
   (at levels 6/11/16).
-- **Minions** use League's stats (477 HP melee and 296 HP caster minions at the start, upgraded every
-  90 seconds; cannons from 912 HP; 325 movement speed, +25 every 5 minutes from 10:00 to 25:00), sizes
+- **Minions** get upgrades every 90 seconds. Melee, caster and cannon minions have 15% more max HP
+  than the earlier balance (548.55, 340.4 and 1048.8 HP at the start, respectively); supers and the
+  share of minion HP removed by turret shots are unchanged. On Rift, minions have a base speed of 325
+  and waves spawn every 30 seconds from 1:05. Other maps retain their own pacing. Minions use sizes
   (48 melee/caster, 65 cannon/super) and damage rules (half damage to champions, reduced damage to
   structures). They target like League's: the closest enemy minion first, then the closest champion -
   but a champion that hits an allied champion with a basic attack or a targeted spell (not a
   skillshot) draws every nearby minion, and minions also answer enemies attacking their allies.
   They keep a target until something more important shows up, and give up long chases.
+- **Homeguard:** from 20:00 on Aether Rift, leaving your fountain out of champion combat grants
+  a movement speed boost that decays over eight seconds.
 - **Stats & mana:** health, mana (casters only - abilities cost mana), attack damage, ability power,
   attack speed, armor, magic resist, crit, ability haste, penetration, life steal/omnivamp, tenacity,
   move speed... shown in the bottom-left panel.
@@ -352,7 +362,9 @@ godot --path . -- --auto=practice --map=arena --selftest --only=ember
 `maps/*.json`: size, walls, spawn, nexus, lanes (lists of points from blue to red),
 towers (lane + order: 0 = outermost) and minion wave settings. A tower entry can use
 `"kind": "inhibitor"` for a lane inhibitor or `"kind": "nexus_turret"` for a base turret.
-Turrets and the Nexus use larger, team-colored artwork; their collision and combat ranges are unchanged.
+Turrets and the Nexus use team-colored artwork. Turrets are drawn larger for visibility without changing
+their collision or combat range. On Two Lanes, wave routes pass beside the Nexus turrets. At the end
+of a lane, minions will advance on a vulnerable Nexus turret or Nexus even beyond their normal aggro range.
 `"waves": {"rift": true, ...}` enables cannon and super minions. With `"mirror": true` you only
 describe the blue half (copied left-right); `"mirror": "rotate"` copies it rotated 180 degrees
 around the centre (diagonal maps - mirrored turrets join the lane they land on). Optional `"tower_stats"`, `"nexus_stats"` and
@@ -362,19 +374,24 @@ character stats). Also `"fog": false` (no fog of war), `"start_gold"`, `"start_l
 
 Terrain and jungle (see `rift.json`):
 - `"walls"`: rectangles `[x, y, w, h]` or polygons `{"poly": [[x, y], ...]}`. Any wall, brush,
-  river or camp entry can add `"mirror": false` to appear only once (e.g. walls crossing the mirror line).
+  river, camp or plant entry can add `"mirror": false` to appear only once (e.g. walls crossing the mirror line).
 - `"brush"`: polygons `[[x, y], ...]` that hide units inside (`"brush_reveal"`: seconds an attacker
   in brush stays revealed, default 2). `"river"`: water polygons (visual; `"river_color"`).
-  Aether Rift has larger jungle patches, side-lane ambush strips and river approach cover;
-  placements rotate symmetrically for both teams, with the bot tri-brush at the jungle mouth.
+  Aether Rift uses brush along lane edges, at jungle entrances, by the river and in the two side-lane
+  alcoves. The layout rotates symmetrically for both teams.
 - `"camps"`: `{"kind": "blue" | "red" | "gromp" | "wolves" | "raptors" | "krugs" | "scuttle" | "dragon" | "baron",
   "pos": [x, y]}`, optional `"path"` (Scuttler route), `"first"` / `"respawn"` (seconds). Monster stats
   are in `scripts/units/monster.gd`, camp contents and rewards in `scripts/world/jungle.gd`.
+- `"plants"`: `{"plant": "blast_cone" | "scryers_bloom" | "honeyfruit", "pos": [x, y], "first": 75, "respawn": 300}`.
+  The times are in seconds. A missing `first` spawns at match start; a missing `respawn` means it does not regrow.
+- `"minion_move_speed"` overrides the default time-scaled minion speed on that map; individual
+  `"minion_stats"` overrides still take precedence. `"homeguard_start"` enables Homeguard at that
+  match time. `"single_scuttle_respawn": true` makes the Scuttler camps share one respawn.
 - `"shop"`: where the shop stall is drawn (buying works on the fountain platform). `"lane_width"`:
   drawn half width of the lanes. `"lane_order"`: lane per player slot of a team, `-1` = jungle;
   `"lane_names"` for the lanes.
 - `rift.json` is generated by `maps/tools/rift_gen.py` (Python with `shapely` and `pillow`): edit the
-  paths, clearings, brush and camps there and rerun it; it also writes a preview image.
+  paths, clearings, brush, camps and plants there and rerun it; it also writes a preview image.
 
 ### League-scale balance branch
 
@@ -393,10 +410,9 @@ then cancelable recovery. An out-of-range target cancels early windup or makes a
 miss. Spells with a cast time show a charge ring and a direction cue for aimed casts.
 The custom maps keep their own layouts: Two Lanes is 14,400 by 7,800 units,
 Bridge is 7,560 by 2,340, and Training Arena is 2,880 by 1,800. Aether Rift is 14,800 by 14,800 with
-structures, camps and pits at Summoner's Rift positions.
+familiar structure, camp and pit positions, but uses its own terrain geometry.
 
-Benchmarks include League's 477 HP melee minions and 296 HP casters (with League's growth every 90
-seconds), 750-range turrets, 4,000 HP inhibitors,
+Benchmarks include 90-second minion upgrades, 750-range turrets, 4,000 HP inhibitors,
 and a 5,500 HP Nexus. Two Lanes uses the classic 1:05 first wave, a 30-second wave interval, and
 cannons that become more frequent later in the match. The [League of Legends Wiki](https://wiki.leagueoflegends.com/en-us/Minion)
 is a reference for scale, not a patch lock: custom spells, map layouts, minion growth, and the

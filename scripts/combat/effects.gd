@@ -870,8 +870,6 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 					s.max_stacks = int(num(e.max_stacks, ctx, 1.0))
 					s.add_stacks = int(num(e.get("stacks"), ctx, 1.0))
 					s.refresh = bool(e.get("refresh", true))
-				if bool(e.get("hidden", false)):
-					s.hidden = true
 				if e.get("triggers") is Array:
 					s.triggers = e.triggers
 				if e.get("attack") is Dictionary:
@@ -1141,6 +1139,8 @@ static func _champ(ctx: Dictionary) -> Champion:
 static func _add(u: Unit, s: Dictionary, e: Dictionary, ctx: Dictionary) -> void:
 	if e.has("id"):
 		s.id = str(e.id)
+	if bool(e.get("hidden", false)):
+		s.hidden = true
 	if bool(e.get("keep_longer", false)):
 		s.keep_longer = true
 	if str(ctx.get("item", "")) != "":

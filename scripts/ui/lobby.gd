@@ -1,6 +1,8 @@
 extends Control
 ## Lobby (used for practice and online): teams, bots, character select, map.
 
+const CHAMPION_CARD_SIZE := Vector2(150, 160)
+
 var main: Node
 var players_box: VBoxContainer
 var grid: GridContainer
@@ -95,16 +97,23 @@ func _ready() -> void:
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.add_child(mid)
 	_champion_hint = UiKit.label(mid, "")
+	_champion_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var tips := UiKit.label(mid, "Tip: Hover a champion to preview abilities. Hold Shift for details.")
+	tips.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_champion_cards = UiKit.row(mid)
-	var scroll := ScrollContainer.new()
-	_champion_scroll = scroll
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mid.add_child(scroll)
+	_champion_scroll = ScrollContainer.new()
+	# Unlike DISABLED, SHOW_NEVER lets the grid shrink before its columns are recalculated.
+	_champion_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_champion_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	_champion_scroll.follow_focus = true
+	_champion_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid.add_child(_champion_scroll)
 	grid = GridContainer.new()
-	grid.columns = 4
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
-	scroll.add_child(grid)
+	_champion_scroll.add_child(grid)
+	_champion_scroll.resized.connect(_layout_champion_grid)
 	problems = RichTextLabel.new()
 	problems.bbcode_enabled = true
 	problems.fit_content = true
@@ -195,6 +204,12 @@ func _resolve_suggestion(approve: bool) -> void:
 	Game.resolve_character_suggestion(_suggest_list.get_selected_id(), approve)
 
 
+func _layout_champion_grid() -> void:
+	var width := _champion_scroll.size.x - _champion_scroll.get_v_scroll_bar().get_combined_minimum_size().x
+	var gap := grid.get_theme_constant("h_separation")
+	grid.columns = clampi(floori((width + gap) / (CHAMPION_CARD_SIZE.x + gap)), 1, 4)
+
+
 func _rebuild_grid() -> void:
 	for c in grid.get_children():
 		grid.remove_child(c)
@@ -202,13 +217,14 @@ func _rebuild_grid() -> void:
 	for id in Game.sorted_character_ids():
 		var def: Dictionary = Game.characters[id]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(150, 160)
+		b.custom_minimum_size = CHAMPION_CARD_SIZE
 		b.text = def.name
 		b.icon = UiKit.placeholder(def)
 		b.expand_icon = true
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		b.clip_text = true
+		grid.add_child(b)
 		if b.get_theme_font("font").get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, b.get_theme_font_size("font_size")).x > 140.0:
 			# Long names are shown in full: smaller and wrapped instead of cut off.
 			b.clip_text = false
@@ -217,7 +233,6 @@ func _rebuild_grid() -> void:
 			b.tooltip_text = def.name
 		b.pressed.connect(_pick.bind(id))
 		b.mouse_entered.connect(_show_details.bind(id))
-		grid.add_child(b)
 	if Game.content_errors.is_empty():
 		problems.text = ""
 	else:
@@ -257,7 +272,10 @@ func _refresh() -> void:
 		var cname: String = Game.characters[cid].name if Game.characters.has(cid) else "?"
 		var can_edit: bool = pid == me or (Game.is_host() and p.bot)
 		var name_btn := Button.new()
-		name_btn.text = "%s  -  %s%s" % [p.name, cname, "  (you)" if pid == me else ""]
+		name_btn.text = "%s%s  -  %s" % [p.name, "  (you)" if pid == me else "", cname]
+		name_btn.clip_text = true
+		name_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		name_btn.tooltip_text = name_btn.text
 		name_btn.flat = not (editing == pid)
 		name_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		name_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL

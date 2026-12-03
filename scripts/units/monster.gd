@@ -209,11 +209,11 @@ func _on_death() -> void:
 
 
 func bar_width() -> float:
-	return 150.0 if epic else (70.0 if large else 40.0)
+	return 160.0 if epic else (82.0 if large else 50.0)
 
 
 func bar_height() -> float:
-	return 9.0 if epic else 5.0
+	return 12.0 if epic else super.bar_height()
 
 
 func bar_top() -> float:

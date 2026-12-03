@@ -8,10 +8,12 @@ extends Unit
 const CHAMPION_LEASH := 450.0     # a minion stops chasing a champion this far from where the chase began
 const CHAMPION_DROP_RANGE := 700.0
 const RETURN_DISTANCE := 40.0
+const WAYPOINT_DISTANCE := 80.0
 const ACQUIRE_RANGE := 500.0      # targets are picked within this distance (edge to edge)
 const HELP_RANGE := 1000.0        # allied champions this close call for help against champions hurting them
 const AGGRO_MEMORY := 2.0         # seconds a champion's attack or targeted spell keeps calling for help
 const RETARGET_EVERY := 0.25
+const STANDARD_HEALTH_MULTIPLIER := 1.15
 
 const BODY_ART := [
 	{
@@ -86,13 +88,13 @@ func setup(d: Dictionary) -> void:
 	var t: Dictionary = TYPES[minion_type]
 	var upgrades := clampi(int(d.get("upgrades", 0)), 0, 25)
 	var grown := league_stats(minion_type, upgrades)
-	base_stats.max_hp = grown.max_hp
+	base_stats.max_hp = float(grown.max_hp) * (1.0 if minion_type == "super" else STANDARD_HEALTH_MULTIPLIER)
 	base_stats.attack_damage = grown.attack_damage
 	base_stats.armor = grown.armor
 	base_stats.magic_resist = float(t.get("magic_resist", 0.0))
 	base_stats.attack_speed = t.attack_speed
 	base_stats.attack_range = t.attack_range
-	base_stats.move_speed = league_move_speed(world.time)
+	base_stats.move_speed = float(world.map.data.get("minion_move_speed", league_move_speed(world.time)))
 	base_stats.hp_regen = float(t.get("hp_regen", 0.0))
 	var ov = world.map.data.get("minion_stats", {})
 	if ov is Dictionary and ov.get(minion_type) is Dictionary:
@@ -140,7 +142,7 @@ func _think(delta: float) -> void:
 		return
 	while wp < lane.size() - 1:
 		var seg := lane[wp + 1] - lane[wp]
-		if global_position.distance_to(lane[wp]) < 80.0 or (global_position - lane[wp]).dot(seg) > 0.0:
+		if global_position.distance_to(lane[wp]) < WAYPOINT_DISTANCE or (global_position - lane[wp]).dot(seg) > 0.0:
 			wp += 1
 		else:
 			break
@@ -157,6 +159,9 @@ func _retarget() -> void:
 	if cur != null and (cur.is_structure or target_priority(cur) >= 8):
 		return
 	var best := _best_target(target_priority(cur) if cur != null else 0, cur)
+	if best == null and cur == null and _on_final_segment() \
+			and global_position.distance_to(lane[wp]) < WAYPOINT_DISTANCE:
+		best = _base_siege_target()
 	if best == null:
 		return
 	cancel_attack_windup()
@@ -164,6 +169,24 @@ func _retarget() -> void:
 	if best.is_champion and not chasing_champion:
 		chase_start = global_position
 	chasing_champion = best.is_champion
+
+
+func _on_final_segment() -> bool:
+	return lane.size() >= 2 and wp == lane.size() - 1
+
+
+## At the end of the lane, an exposed base target may be beyond normal aggro range.
+func _base_siege_target() -> Tower:
+	var best: Tower
+	var best_dist := INF
+	for t: Tower in world.structures:
+		if not (t.is_nexus or t.is_nexus_turret) or not _hostile(t):
+			continue
+		var dist := global_position.distance_squared_to(t.global_position)
+		if dist < best_dist:
+			best = t
+			best_dist = dist
+	return best
 
 
 ## The target a minion without one would pick right now, or null.
@@ -248,6 +271,8 @@ func _acquirable(u: Unit) -> bool:
 func _keeps(u) -> bool:
 	if not is_instance_valid(u) or not _hostile(u):
 		return false
+	if _on_final_segment() and u is Tower and (u.is_nexus or u.is_nexus_turret):
+		return true
 	var d := global_position.distance_to(u.global_position)
 	if u.is_champion and _champion_victim(u) is Champion:
 		return d <= HELP_RANGE
@@ -318,11 +343,11 @@ func _draw_body() -> void:
 
 
 func bar_width() -> float:
-	return 46.0 if radius < 60.0 else 62.0
+	return 54.0 if radius < 60.0 else 72.0
 
 
 func bar_height() -> float:
-	return 4.0
+	return 7.0
 
 
 func bar_top() -> float:

@@ -1337,6 +1337,26 @@ func _draw_bar(c: Control) -> void:
 	if ch.can_shop():
 		c.draw_string(font, Vector2(gx, 60), "can shop", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 1, 0.6, 0.8))
 	_draw_jungle_pills(c, ch)
+	_draw_hotbar_buffs(c, ch)
+
+
+func _draw_hotbar_buffs(c: Control, ch: Champion) -> void:
+	var x := SLOT_X
+	for buff in ch.hotbar_buffs():
+		var remaining: float = float(buff[1]) - world.time
+		if remaining <= 0.0:
+			continue
+		var tint := Color("9bdaff") if buff[3] == "shield" else Color("aadfa5")
+		var p := Vector2(x, -150)
+		c.draw_rect(Rect2(p, Vector2(86, 33)), Color(0.05, 0.06, 0.08, 0.94))
+		c.draw_rect(Rect2(p, Vector2(86, 33)), tint.darkened(0.24), false, 1.0)
+		c.draw_string(font, p + Vector2(4, 13), buff[0], HORIZONTAL_ALIGNMENT_CENTER, 78, 11, tint)
+		var secs := ceili(remaining)
+		var timer := "%d:%02d" % [secs / 60, secs % 60] if secs >= 60 else "%ds" % secs
+		if int(buff[2]) > 1:
+			timer += "  x%d" % int(buff[2])
+		c.draw_string(font, p + Vector2(4, 27), timer, HORIZONTAL_ALIGNMENT_CENTER, 78, 11, Color.WHITE)
+		x += 91.0
 
 
 const PILLS := [["Blue", Color(0.3, 0.55, 1.0)], ["Red", Color(1.0, 0.4, 0.25)], ["Baron", Color(0.7, 0.4, 1.0)], ["Elder", Color(0.8, 0.75, 1.0)]]
@@ -1975,6 +1995,8 @@ func _draw_minimap_camps(c: Control, sc: float) -> void:
 	var jg := world.jungle
 	for i in jg.camps.size():
 		var cp: Dictionary = jg.camps[i]
+		if is_inf(float(cp.next)):
+			continue
 		var p: Vector2 = cp.pos * sc
 		var epic: bool = cp.def.get("epic", false)
 		var r := 6.0 if epic else 4.0
@@ -1982,11 +2004,12 @@ func _draw_minimap_camps(c: Control, sc: float) -> void:
 		var col: Color = CAMP_COLORS.get(cp.kind, Color(0.95, 0.82, 0.35))
 		if cp.kind == "dragon":
 			col = DRAKE_COLORS.get(jg.next_drake, col) if not jg.elder_time() else Color(0.8, 0.75, 1.0)
-		if wait > 0.0:
+		if float(cp.next) >= 0.0:
 			c.draw_circle(p, r, Color(0.15, 0.15, 0.17, 0.85))
 			c.draw_arc(p, r, 0, TAU, 12, Color(col, 0.5), 1.5)
 			if wait < 600.0 or epic:
-				var txt := str(ceili(wait)) if wait < 100.0 else "%d:%02d" % [int(wait) / 60, int(wait) % 60]
+				var seconds := ceili(wait)
+				var txt := str(seconds) if seconds < 100 else clock_text(seconds)
 				c.draw_string_outline(font, p + Vector2(-20, -r - 2), txt, HORIZONTAL_ALIGNMENT_CENTER, 40, 10, 3, Color.BLACK)
 				c.draw_string(font, p + Vector2(-20, -r - 2), txt, HORIZONTAL_ALIGNMENT_CENTER, 40, 10, Color(0.9, 0.9, 0.9))
 		elif cp.kind != "scuttle":
@@ -2075,18 +2098,18 @@ func _draw_jungle_timers(c: Scoreboard) -> void:
 	for i in jg.camps.size():
 		var cp: Dictionary = jg.camps[i]
 		var name := camp_name(i)
-		var wait := jg.respawn_in(i)
-		var up := wait <= 0.0
-		var txt := "up" if up else "spawns %s" % clock_text(world.time + wait)
+		var spawn_at := float(cp.next)
+		var up := spawn_at < 0.0
+		var unscheduled := is_inf(spawn_at)
+		var spawn_clock := "" if up or unscheduled else clock_text(spawn_at)
+		var txt := "up" if up else ("waiting" if unscheduled else "spawns %s" % spawn_clock)
 		var col: Color = CAMP_COLORS.get(cp.kind, Color(0.95, 0.82, 0.35))
 		var r := Rect2(x - 4, y - 16, 246, 22)
 		c.draw_rect(r, Color(1, 1, 1, 0.04))
 		c.draw_string(font, Vector2(x, y), name, HORIZONTAL_ALIGNMENT_LEFT, 150, 14, col.lightened(0.2))
 		c.draw_string(font, Vector2(x + 150, y), txt, HORIZONTAL_ALIGNMENT_LEFT, 92, 14, Color(0.9, 0.9, 0.9) if not up else Color(0.6, 1.0, 0.6))
-		if wait > 0.0:
-			_score_boxes.append([r, "ping", ["timer", cp.pos, "%s spawns at %s" % [name, clock_text(world.time + wait)]]])
-		elif up:
-			_score_boxes.append([r, "ping", ["timer", cp.pos, "%s is up" % name]])
+		var ping_text := "%s is up" % name if up else ("%s has no scheduled spawn" % name if unscheduled else "%s spawns at %s" % [name, spawn_clock])
+		_score_boxes.append([r, "ping", ["timer", cp.pos, ping_text]])
 		y += 24.0
 		if y > c.size.y - 20.0:
 			break

@@ -604,6 +604,7 @@ func _begin_attack_recovery(elapsed_windup: float) -> void:
 
 
 func perform_attack(t: Unit, _elapsed_windup: float) -> void:
+	world.combat_reveal(self, t, true)
 	var a: Dictionary = attack_def
 	# A character kit can change this one attack ("attack_override" hook: keys to replace, e.g. Sniff's
 	# dagger {"ranged": false, "damage_mult": 1.2} against enemies in melee range).
@@ -673,6 +674,9 @@ func attack_hit_style(a = null) -> String:
 ## `shot_dir`: the direction a projectile was flying when it hit (pierce follows it).
 func land_attack(t, dmg: float, crit := false, a = null, pierce := false, shot_dir := Vector2.ZERO) -> void:
 	if not is_instance_valid(t) or t.dead:
+		return
+	if t is JunglePlant:
+		t.activate(self)
 		return
 	var ad: Dictionary = a if a is Dictionary else attack_def
 	var dir: Vector2 = t.global_position - global_position
@@ -2195,11 +2199,11 @@ func _star(c: Vector2, r: float, col: Color) -> void:
 
 
 func bar_width() -> float:
-	return 44.0
+	return 52.0
 
 
 func bar_height() -> float:
-	return 5.0
+	return 7.0
 
 
 func bar_color() -> Color:
@@ -2234,7 +2238,7 @@ func _draw_overlay(n: Node2D) -> void:
 	var colorblind: bool = Game.prefs.colorblind_mode
 	var col := Color(0.6, 0.6, 0.6) if flags & F_PROTECTED else bar_color()
 	var hw := w * clampf(hp / total, 0.0, 1.0)
-	n.draw_rect(Rect2(x - 2, top - 2, w + 4, h + 4), Color(0.04, 0.04, 0.07, 0.9))
+	n.draw_rect(Rect2(x, top, w, h).grow(2.0), Color(0.04, 0.04, 0.07))
 	n.draw_rect(Rect2(x, top, w, h), COLORBLIND_HP_TRACK if colorblind else Color(0.2, 0.08, 0.08))
 	if hp_ghost > hp:
 		var ghost_color := Color("757580") if colorblind else Color(1.0, 0.88, 0.55, 0.9)
