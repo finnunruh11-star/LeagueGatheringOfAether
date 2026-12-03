@@ -21,6 +21,7 @@ var dtype := "magic"
 var slow := 0.0
 var slow_time := 0.0
 var reveal_time := 0.0
+var execute := 0.0           # a fully drawn Light Arrow: champions it leaves below this health fraction die
 var group := {}              # shards of one shatter share this: target net id -> shards that already hit it
 var age := 0.0
 var _touched := {}           # bombs and pillars this shot already touched
@@ -79,9 +80,11 @@ func _hit_unit(u: Unit) -> bool:
 		world.fx("hitstop", {"v": [u.net_id], "d": 0.1, "p": u.global_position})
 		world.fx("link_vfx", {"k": "arrow_hit", "p": u.global_position, "v": ch.net_id})
 		LinkKit.sfx(ch, "arrow_hit", u.global_position)
+		LinkKit.try_execute(ch, u, execute, ctx)
 	elif shot == "beam":
 		LinkKit.sfx(ch, "beam_hit", u.global_position)
-	return shot != "arrow"
+	# The arrow passes through minions and monsters and stops at the first champion.
+	return shot != "arrow" or u.is_champion
 
 
 func _swept_step(delta: float) -> void:
@@ -115,6 +118,7 @@ func _prism(ch: Champion, p) -> void:
 		n.slow = slow
 		n.slow_time = slow_time
 		n.reveal_time = reveal_time
+		n.execute = execute
 		n._touched = _touched.duplicate()
 		n.hit_ids = hit_ids.duplicate()
 	world.fx("link_vfx", {"k": "prism", "p": p.global_position, "v": ch.net_id})

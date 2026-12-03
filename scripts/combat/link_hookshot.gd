@@ -133,7 +133,7 @@ func _grab(ch: Champion, t, kind: String, at: Vector2) -> bool:
 		"unit":
 			var u: Unit = t
 			if u.is_champion or u is Monster:
-				Effects.run([{"type": "damage", "amount": Effects.num(e.get("amount"), ctx, 30.0), "damage_type": LinkKit.adaptive(ch), "vfx": "spark"},
+				Effects.run([{"type": "damage", "amount": Effects.num(e.get("amount"), ctx, 30.0), "damage_type": "magic", "vfx": "spark"},
 					{"type": "slow", "amount": Effects.num(e.get("slow"), ctx, 0.2), "duration": Effects.num(e.get("slow_time"), ctx, 0.5)}],
 					Effects.sub(ctx, {"target": u, "pos": u.global_position, "origin": ch.global_position}))
 			if u.dead:

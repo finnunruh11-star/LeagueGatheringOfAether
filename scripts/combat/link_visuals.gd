@@ -17,6 +17,7 @@ static var _props := {}        # char id -> {prop name: {tex, fw, fh, frames, fp
 static var _props_src := {}    # char id -> the character definition the table was read from
 
 var fairies: Array = []      # {v (Link net id), until, t0, from (where it left the bottle, from Link)}
+var air_arrows: Array = []   # mid-air Light Arrows: {from (his bow on this screen), to (the ground spot), t0, d}
 var w: World
 
 
@@ -91,6 +92,7 @@ static func node(world: World) -> LinkVisuals:
 func _process(_delta: float) -> void:
 	var now: float = w.time if w != null else 0.0
 	fairies = fairies.filter(func(f): return now < float(f.until))
+	air_arrows = air_arrows.filter(func(a): return now < float(a.t0) + float(a.d) + 0.12)
 	queue_redraw()
 
 
@@ -181,6 +183,30 @@ static func play(world: World, d: Dictionary) -> void:
 			var p := _sock(u, "bow", at + dir * 40.0 + Vector2(0, -40), true)
 			Vfx.flash(lay, p, Color(COL_LIGHT, 1.0), 130.0, 0.25)
 			Vfx.particles(lay, p, COL_LIGHT, 30, 700.0, 0.4, 3.5, Vector2.ZERO, dir, 30.0, true)
+		"air_arrow":
+			# Shot down from his bow (where this screen draws it, high in the air) to the spot on the ground.
+			var base: Vector2 = u.global_position if u is Node2D else at
+			var lifted: Vector2 = base + Vector2(0, -(u.lift if u is Unit else 0.0) - 50.0)
+			var from := _sock(u, "bow", lifted + Vector2.from_angle(ang) * 30.0, true)
+			node(world).air_arrows.append({"from": from, "to": at, "t0": world.time, "d": maxf(float(d.get("d", 0.3)), 0.05)})
+			Vfx.flash(lay, from, Color(COL_LIGHT, 1.0), 120.0, 0.25)
+			Vfx.particles(lay, from, COL_LIGHT, 22, 520.0, 0.35, 3.0, Vector2.ZERO, (at - from).normalized(), 35.0, true)
+		"air_blast":
+			# An Ancient Arrow going off: a white-gold flash, a shock ring, light thrown up and dust.
+			var r := float(d.get("r", 175.0))
+			var full: bool = d.get("full", false)
+			Vfx.flash(lay, at, Color(1.0, 1.0, 0.95, 1.0), r * 0.9, 0.22)
+			Vfx.flash(lay, at, Color(COL_LIGHT, 0.95), r * 1.15, 0.4, Vfx.ring(), 1.5)
+			if full:
+				Vfx.flash(lay, at, Color(COL_GOLD, 0.9), r * 1.5, 0.5, Vfx.ring(), 1.8)
+			Vfx.particles(lay, at, COL_LIGHT, 40, 760.0, 0.55, 4.0, Vector2(0, 500), Vector2.UP, 180.0, true)
+			Vfx.particles(lay, at + Vector2(0, 10), Color(0.6, 0.55, 0.5, 0.8), 22, 300.0, 0.6, 6.0, Vector2(0, -40), Vector2.UP, 180.0)
+			FxPlayer.sprite(world, "wave", at, -PI / 2.0, r / 160.0, Color(1.0, 0.97, 0.85))
+			world.shake_at(at, 12.0 if full else 9.0)
+		"execute":
+			Vfx.flash(lay, at, Color(COL_GOLD, 1.0), 150.0, 0.35)
+			Vfx.flash(lay, at, Color(1.0, 1.0, 0.9, 0.9), 220.0, 0.5, Vfx.ring(), 1.9)
+			Vfx.particles(lay, at, COL_GOLD, 34, 640.0, 0.6, 4.0, Vector2.ZERO, Vector2.UP, 180.0, true)
 		"arrow_hit":
 			Vfx.flash(lay, at, Color(COL_LIGHT, 1.0), 110.0, 0.3)
 			Vfx.flash(lay, at, Color(1.0, 0.9, 0.55, 0.8), 160.0, 0.4, Vfx.ring(), 1.5)
@@ -268,6 +294,21 @@ func _draw() -> void:
 			var side := dir.orthogonal() * (8.0 + 8.0 * k)
 			draw_line(base, tip - dir * 16.0, Color(col, 0.9), 6.0 + 6.0 * k, true)
 			draw_colored_polygon(PackedVector2Array([tip, tip - dir * 26.0 + side * 1.6, tip - dir * 26.0 - side * 1.6]), col)
+	# Mid-air Light Arrows on their way down: a bolt of light with a fading streak behind it.
+	for a in air_arrows:
+		var k := clampf((now - float(a.t0)) / float(a.d), 0.0, 1.0)
+		var from: Vector2 = a.from
+		var to: Vector2 = a.to
+		var head := from.lerp(to, k)
+		var tail := from.lerp(to, maxf(k - 0.45, 0.0))
+		var fade := 1.0 - clampf((now - float(a.t0) - float(a.d)) / 0.12, 0.0, 1.0)
+		var dir := (to - from).normalized()
+		draw_line(tail, head, Color(COL_LIGHT, 0.35 * fade), 16.0, true)
+		draw_line(tail.lerp(head, 0.3), head, Color(1, 1, 1, 0.9 * fade), 3.5, true)
+		if k < 1.0:
+			draw_texture_rect(Vfx.glow(), Rect2(head - Vector2(34, 34), Vector2(68, 68)), false, Color(COL_LIGHT, 0.8))
+			var side := dir.orthogonal() * 9.0
+			draw_colored_polygon(PackedVector2Array([head + dir * 18.0, head + side, head - side]), Color(1, 1, 0.9))
 	# Fairies spiraling around the Link they came out for (dimmer while behind him).
 	for f in fairies:
 		var u = w.entities.get(int(f.v))
@@ -328,7 +369,8 @@ static func draw_link(ch: Champion, n: Node2D) -> void:
 	if ch.charge_slot == "r":
 		var k := ch.charge_amount
 		var rng := 1500.0 + 1500.0 * k
-		if mine or k >= 0.5:
+		# The mid-air shot draws no thread: only his player's aiming circle shows where it goes.
+		if (mine or k >= 0.5) and not v.get("ar", false):
 			var a := (0.18 + 0.3 * k) if mine else 0.12 + 0.2 * (k - 0.5) * 2.0
 			n.draw_line(Vector2(0, -40), face * rng + Vector2(0, -40), Color(COL_LIGHT, a), 3.0 if mine else 2.0, true)
 			if mine:

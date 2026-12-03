@@ -2987,16 +2987,19 @@ func _test_link() -> void:
 	# holds up to 2s (then the arrow flies by itself), and eases back out after the shot; he lands normally.
 	_lk_ready(L)
 	L.teleport(home)
-	_lk_enemy(b, Vector2(2200, 1500))
+	_lk_enemy(b, home + Vector2(800, 0))
 	await _frames(2)
 	_lk_use(L, "bomb", home + Vector2(12, 0))
 	await _wait(0.9)
 	L.cast("e", L.global_position, 0)
 	await _wait(0.1)
-	L.cast("r", home + Vector2(800, 0), 0)
+	L.cast("r", b.global_position, 0)
 	await _wait(0.05)
-	checks["aerial focus: drawing the bow mid-leap starts it (%s, %s, '%s')" % [str(st.focus.get("phase", "")), str(LinkKit.has(L, "link_airbow")), L.anim_set]] = \
-		str(st.focus.get("phase", "")) == "in" and LinkKit.has(L, "link_airbow") and L.anim_set == "airbow"
+	checks["aerial focus: drawing the bow mid-leap starts it, aimed at the ground (%s, %s, '%s', %s)" % [str(st.focus.get("phase", "")),
+		str(LinkKit.has(L, "link_airbow")), L.anim_set, str(L.charging_ability().get("targeting", "")) if L.charging != null else "-"]] = \
+		str(st.focus.get("phase", "")) == "in" and LinkKit.has(L, "link_airbow") and L.anim_set == "airbow" \
+		and L.charging != null and str(L.charging.ab.targeting) == "point"
+	var lift0 := L.lift
 	var fa := L.global_position
 	await _wait(0.1)
 	var v_early := L.global_position.distance_to(fa) / 0.1
@@ -3006,14 +3009,16 @@ func _test_link() -> void:
 	var v_slow := L.global_position.distance_to(fb) / 0.4
 	checks["aerial focus: the leap eases down to a drift, not a stop (%.0f -> %.0f px/s, warp %.2f)" % [v_early, v_slow, L.time_warp]] = \
 		v_early > v_slow * 3.0 and v_slow > 5.0 and L.time_warp < 0.15 and L.forced != null
-	checks["aerial focus: he stays up in the air (lift %.0f) and charges 2.5x as fast (%.2f)" % [L.lift, L.charge_amount]] = \
-		L.lift > 40.0 and L.charge_amount >= 0.999
+	checks["aerial focus: he stays up in the air, drifting slowly up or down too (lift %.0f -> %.0f) and charges 2.5x as fast (%.2f)" \
+		% [lift0, L.lift, L.charge_amount]] = L.lift > 40.0 and absf(L.lift - lift0) < 40.0 and L.charge_amount >= 0.999
 	await _wait(1.2)
 	checks["aerial focus: he can hold the shot for up to 2s"] = L.charging != null and L.forced != null and str(st.focus.get("phase", "")) == "hold"
+	hb = b.hp
 	await _wait(0.35)
-	checks["aerial focus: when the time runs out the arrow flies by itself"] = L.charging == null and _lk_count("arrow", L.net_id) >= 1 \
-		and not LinkKit.has(L, "link_airbow")
-	await _wait(1.0)
+	checks["aerial focus: when the time runs out the arrow flies by itself"] = L.charging == null and not LinkKit.has(L, "link_airbow")
+	await _wait(0.6)
+	checks["aerial focus: it strikes down at the spot and explodes (B -%.0f)" % (hb - b.hp)] = hb - b.hp > 100.0 and _lk_count("arrow", L.net_id) == 0
+	await _wait(0.4)
 	checks["aerial focus: afterwards time speeds back up and he lands (warp %.2f)" % L.time_warp] = L.forced == null \
 		and (st.focus as Dictionary).is_empty() and L.time_warp > 0.99 and not LinkKit.has(L, "link_air")
 	# Released early: the leap speeds up again right after the shot.
@@ -3277,8 +3282,8 @@ func _test_link() -> void:
 	hb = b.hp
 	hm = m.hp
 	await _wait(0.85)
-	checks["light arrow: pierces (M -%.0f) and strikes far (B -%.0f)" % [hm - m.hp, hb - b.hp]] = hm - m.hp > 100.0 and hb - b.hp > 100.0
-	checks["light arrow: slows and reveals"] = b.has_status("slow") and b.flags & (Unit.F_REVEAL0 << L.team) != 0
+	checks["light arrow: stops at the first champion (M -%.0f, B behind it -%.0f)" % [hm - m.hp, hb - b.hp]] = hm - m.hp > 100.0 and hb - b.hp < 1.0
+	checks["light arrow: slows and reveals"] = m.has_status("slow") and m.flags & (Unit.F_REVEAL0 << L.team) != 0
 	checks["light arrow: full cooldown (%.0f)" % L.cooldowns.r] = L.cooldowns.r > 50.0
 	_lk_ready(L)
 	L.cast("r", b.global_position, 0)
@@ -3296,6 +3301,8 @@ func _test_link() -> void:
 	# Prism: through his ice pillar the arrow splits in three. It also sets off his bomb.
 	_lk_ready(L)
 	L.teleport(home)
+	_lk_enemy(b, Vector2(2200, 1700))
+	_lk_enemy(m, Vector2(2400, 1700))
 	await _frames(2)
 	_lk_use(L, "cryonis", home + Vector2(400, 0))
 	await _wait(0.42)
@@ -3313,6 +3320,28 @@ func _test_link() -> void:
 	L.command("charge_release", ["r", home + Vector2(200, 160)])
 	await _wait(0.3)
 	checks["light arrow + bomb: the arrow sets it off"] = LinkKit.bombs_of(L).is_empty()
+	# Fully drawn, the arrow executes a champion it leaves low; a weaker draw doesn't.
+	var x: Champion = world.spawn("champion", {"peer": 6004, "team": 1, "character": "gizmo", "name": "X", "pos": home + Vector2(500, 0)})
+	await _frames(2)
+	_lk_ready(L)
+	L.teleport(home)
+	x.base_stats.max_hp = 6000.0
+	x.recompute_stats()
+	x.hp = 1000.0
+	await _frames(2)
+	L.cast("r", x.global_position, 0)
+	await _wait(0.5)
+	L.command("charge_release", ["r", x.global_position])
+	await _wait(0.5)
+	var hx := x.hp
+	checks["light arrow: a half-drawn arrow doesn't execute (%.0f left)" % hx] = not x.dead and hx > 1.0
+	_lk_ready(L)
+	x.hp = 1000.0
+	L.cast("r", x.global_position, 0)
+	await _wait(1.6)
+	L.command("charge_release", ["r", x.global_position])
+	await _wait(0.5)
+	checks["light arrow: fully drawn, it executes a champion left low"] = x.dead
 
 	# River ice (a test river): a bigger floe Link can step onto.
 	_lk_ready(L, false)

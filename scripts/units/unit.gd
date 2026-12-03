@@ -698,6 +698,13 @@ func start_arc(seconds: float, height: float, from := -1.0) -> void:
 	_arc_from = from
 
 
+## Stretches the jump arc in progress: from here on it takes `k` times as long (same height and shape).
+func stretch_arc(k: float) -> void:
+	if _arc_dur > 0.0 and k > 0.0:
+		_arc_t *= k
+		_arc_dur *= k
+
+
 ## Replays an action animation from an effect: "attack", "cast", "cast_q" ... "cast_r" or "cast_r_recast".
 func play_action(action: String, windup := 0.0) -> void:
 	if action == "attack":

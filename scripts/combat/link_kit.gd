@@ -13,7 +13,8 @@ extends RefCounted
 ##   link_lower                                                                   lowers the shield (Q/E/R casts)
 ##   link_reset                                                                   on death: stops everything in progress
 ##   link_bomb, link_detonate, link_boomerang, link_hookshot, link_cryonis, link_stasis, link_fairy   E gadgets
-##   link_arrow  {amount, min_mult, speed, width, minion_mult, slow, slow_time, reveal}   R: Light Arrow
+##   link_arrow  {amount, min_mult, speed, width, minion_mult, slow, slow_time, reveal, execute, damage_type (physical)}   R: Light Arrow
+##   link_air_arrow  {the same, radius, center}   R from mid-air: shot down at a spot, a blast there (only its center executes)
 ##   link_land   (internal) the end of one of Link's own leaps
 ## Entities: link_bomb (LinkBomb), link_boomerang (LinkBoomerang), link_hookshot (LinkHookshot),
 ## link_pillar (LinkPillar), link_shot (LinkShot: beams, the arrow, ice shards).
@@ -76,6 +77,7 @@ static func register() -> void:
 	Kits.add_effect("link_stasis", func(e: Dictionary, ctx: Dictionary) -> void: stasis_effect(e, ctx))
 	Kits.add_effect("link_fairy", func(_e: Dictionary, ctx: Dictionary) -> void: fairy_effect(ctx))
 	Kits.add_effect("link_arrow", func(e: Dictionary, ctx: Dictionary) -> void: arrow_effect(e, ctx))
+	Kits.add_effect("link_air_arrow", func(e: Dictionary, ctx: Dictionary) -> void: air_arrow_effect(e, ctx))
 	Kits.add_effect("link_land", func(e: Dictionary, ctx: Dictionary) -> void: land_effect(e, ctx))
 	Kits.add_entity("link_bomb", LinkBomb)
 	Kits.add_entity("link_boomerang", LinkBoomerang)
@@ -86,6 +88,8 @@ static func register() -> void:
 	Kits.add_fx("link_vfx", func(w: World, d: Dictionary) -> void: LinkVisuals.play(w, d))
 	Kits.add_fx("link_sfx", func(w: World, d: Dictionary) -> void: play_sfx(w, d))
 	Kits.add_fx("link_stasis", func(w: World, d: Dictionary) -> void: _stasis_fx(w, d))
+	# Aerial Focus: his jump arc in progress lasts "k" times as long from here (same height and shape).
+	Kits.add_fx("link_arc", func(w: World, d: Dictionary) -> void: _arc_fx(w, d))
 
 
 static func install(ch: Champion) -> void:
@@ -158,12 +162,6 @@ static func state(ch: Champion) -> Dictionary:
 			"focus": {}, "focused": false, "perch": 0, "reveal_t": 0.0, "rings": [], "stasis": {}, "flights": [],
 			"full_sent": false, "sent": ""}
 	return _s[ch.net_id]
-
-
-## Damage type of everything Link deals: physical with more bonus AD than AP, else magic.
-static func adaptive(ch: Unit) -> String:
-	var bonus_ad: float = ch.stats.attack_damage - ch.base_stats.attack_damage
-	return "physical" if bonus_ad >= ch.stats.ability_power else "magic"
 
 
 ## Every peer: Link's objects register themselves here (see track()).
@@ -248,7 +246,7 @@ static func spawn_shot(ch: Champion, kind: String, from: Vector2, dir: Vector2, 
 
 static func _send_state(ch: Champion, st: Dictionary) -> void:
 	var d := {"v": ch.net_id, "b": st.beam, "s": st.shield_to, "p": st.parry_to, "pe": int(st.perch) != 0, "a": float(st.arc),
-		"c": has(ch, COUNTER)}
+		"c": has(ch, COUNTER), "ar": air_shot(ch)}
 	var key := str(d)
 	if key != st.sent:
 		st.sent = key
@@ -367,11 +365,24 @@ static func _tick_step(ch: Champion, st: Dictionary, delta: float) -> void:
 
 # ------------------------------------------------------------------ hooks ---
 
-## Bomb selected while his bomb is out: E detonates it.
+## Bomb selected while his bomb is out: E detonates it. In mid-leap (or while drawing that shot) R shoots down at
+## the ground ("air").
 static func ability_variant(ch: Champion, slot: String) -> String:
 	if slot == "e" and str(ch.selected.get("e", "")) == "bomb" and not bombs_of(ch).is_empty():
 		return "detonate"
+	if slot == "r" and air_shot(ch):
+		return "air"
 	return ""
+
+
+## Whether Link's R is his mid-air shot right now: in one of his leaps, or drawing that shot (also after landing).
+## Clients go by the host's word (link_state "ar"), so their aiming circle matches.
+static func air_shot(ch: Champion) -> bool:
+	if ch.world != null and ch.world.is_server:
+		if ch.charging != null and str(ch.charging.slot) == "r":
+			return str(ch.charging.ab.get("targeting", "")) == "point"
+		return has(ch, AIR)
+	return bool(vis.get(ch.net_id, {}).get("ar", false))
 
 
 static func charge_rate(ch: Champion, slot: String) -> float:
@@ -441,15 +452,20 @@ static func _start_focus(ch: Champion, st: Dictionary) -> bool:
 	if rem < 0.1:
 		return false
 	var need := num(ch, "aerial", "leap_time", 0.75)
+	var w := ch.world
 	if rem < need:
 		f.vel = Vector2(f.vel) * (rem / need)
 		f.time = need
+		# His jump arc keeps going (rising or falling, slowed with the leap), just stretched to match.
+		w.fx("link_arc", {"v": ch.net_id, "k": need / rem})
 		rem = need
+	# The leap may now last far longer than its own "in the air" status was set for.
+	var air := ch.find_status(AIR)
+	if not air.is_empty():
+		air.time = maxf(float(air.time), 10.0)
 	st.focus = {"phase": "in", "t": 0.0, "vel": Vector2(f.vel)}
 	st.focused = true
-	var w := ch.world
-	w.fx("arc", {"v": ch.net_id, "d": rem, "h": num(ch, "aerial", "float", 34.0), "from_current": true})
-	w.fx("warp", {"v": ch.net_id, "to": num(ch, "aerial", "min_speed", 0.1), "dur": num(ch, "aerial", "ease_in", 0.35)})
+	w.fx("warp", {"v": ch.net_id, "to": num(ch, "aerial", "min_speed", 0.05), "dur": num(ch, "aerial", "ease_in", 0.35)})
 	ch.add_status({"type": "buff", "id": AIRBOW, "time": 8.0, "add": {}, "mult": {}, "hidden": true, "anim_set": "airbow"}, ch, AIRBOW)
 	# The leap's own clip gives way to the draw (as an action: a running action would swallow the set's enter one-shot).
 	if ch.sprite_info != null:
@@ -459,6 +475,12 @@ static func _start_focus(ch: Champion, st: Dictionary) -> bool:
 				break
 	sfx(ch, "focus_in")
 	return true
+
+
+static func _arc_fx(w: World, d: Dictionary) -> void:
+	var u = w.entities.get(int(d.get("v", 0)))
+	if u is Unit:
+		u.stretch_arc(float(d.get("k", 1.0)))
 
 
 static func _tick_focus(ch: Champion, st: Dictionary, delta: float) -> void:
@@ -602,7 +624,7 @@ static func bash_effect(e: Dictionary, ctx: Dictionary) -> void:
 		{"type": "slow", "amount": Effects.num(e.get("slow"), ctx, 0.3), "duration": Effects.num(e.get("slow_time"), ctx, 1.0)}]
 	var hit := []
 	for u in _cone(ch, ch.global_position, dir, r, Effects.num(e.get("angle"), ctx, 120.0)):
-		_damage(u, amt, adaptive(ch), c, "none", extra, {"impact": "contact_big"})
+		_damage(u, amt, "physical", c, "none", extra, {"impact": "contact_big"})
 		hit.append(u.net_id)
 	lower_shield(ch)
 	sfx(ch, "bash")
@@ -813,7 +835,7 @@ static func strike_effect(e: Dictionary, ctx: Dictionary) -> void:
 	var feel := {"knock": Effects.num(e.get("knock"), ctx, 10.0), "impact": "contact_big" if counter else str(e.get("impact", "contact"))}
 	var hit := [ch.net_id]
 	for u in _cone(ch, ch.global_position, dir, r, Effects.num(e.get("angle"), ctx, 130.0)):
-		_damage(u, amt, adaptive(ch), c, "none", extra, feel)
+		_damage(u, amt, "physical", c, "none", extra, feel)
 		hit.append(u.net_id)
 	if hit.size() > 1:
 		var k := 1.5 if counter else 1.0
@@ -884,7 +906,7 @@ static func _spin_hit(ch: Champion, u: Unit, spin: Dictionary) -> void:
 	if not is_instance_valid(ch) or ch.dead or not is_instance_valid(u) or u.dead \
 			or u.global_position.distance_to(ch.global_position) > float(spin.r) + u.radius + 40.0:
 		return
-	_damage(u, float(spin.amt), adaptive(ch), spin.ctx, "none", spin.extra, spin.feel)
+	_damage(u, float(spin.amt), "physical", spin.ctx, "none", spin.extra, spin.feel)
 	var ids := [u.net_id]
 	if not bool(spin.big) and (u.is_champion or (u is Monster and (u.large or u.epic))):
 		spin.big = true
@@ -1049,7 +1071,7 @@ static func _plunge(ch: Champion, st: Dictionary) -> void:
 	var extra := [{"type": "slow", "amount": num(ch, "plunge", "slow", 0.3), "duration": num(ch, "plunge", "slow_time", 1.0)}]
 	var hit := [ch.net_id]
 	for u in ch.world.query(ch.global_position, r, ch.team):
-		_damage(u, float(p.amount), adaptive(ch), c, "none", extra, {"knock": 10.0, "impact": "contact_big"})
+		_damage(u, float(p.amount), "physical", c, "none", extra, {"knock": 10.0, "impact": "contact_big"})
 		hit.append(u.net_id)
 	if hit.size() > 1:
 		_hitstop(ch, hit, 0.09, Vector2.DOWN, 6.0)
@@ -1198,7 +1220,7 @@ static func bomb_blast(ch: Champion, pos: Vector2, e: Dictionary, ctx: Dictionar
 	var amt := Effects.num(e.get("amount"), ctx, 70.0)
 	var hit := []
 	for u in w.query(pos, r, ch.team):
-		_damage(u, amt, adaptive(ch), c, "burst", extra)
+		_damage(u, amt, "magic", c, "burst", extra)
 		hit.append(u.net_id)
 	if not hit.is_empty():
 		w.fx("hitstop", {"v": hit, "d": 0.06, "p": pos})
@@ -1480,24 +1502,94 @@ static func fairy_effect(ctx: Dictionary) -> void:
 
 # -------------------------------------------------------------- Light Arrow ---
 
-static func arrow_effect(e: Dictionary, ctx: Dictionary) -> void:
-	var ch := _champ(ctx)
-	if ch == null:
-		return
-	var dir: Vector2 = ctx.get("dir", Vector2.RIGHT)
+## The Light Arrow's damage for this draw: `min_mult` at the minimum charge up to the full amount.
+static func _arrow_amount(ch: Champion, e: Dictionary, ctx: Dictionary) -> float:
 	var charge := float(ctx.get("charge", 1.0))
 	var spec = ch.def.abilities.r.get("charge", {})
 	var min_frac := 0.0
 	if spec is Dictionary:
 		min_frac = clampf(float(spec.get("min", 0.4)) / maxf(float(spec.get("max", 1.5)), 0.05), 0.0, 0.99)
 	var k := clampf((charge - min_frac) / (1.0 - min_frac), 0.0, 1.0)
-	var amt := Effects.num(e.get("amount"), ctx, 200.0) * lerpf(Effects.num(e.get("min_mult"), ctx, 0.6), 1.0, k)
+	return Effects.num(e.get("amount"), ctx, 200.0) * lerpf(Effects.num(e.get("min_mult"), ctx, 0.6), 1.0, k)
+
+
+## The health fraction below which a fully drawn arrow executes a champion (0 if not fully drawn).
+static func _arrow_execute(e: Dictionary, ctx: Dictionary) -> float:
+	return Effects.num(e.get("execute"), ctx, 0.0) if float(ctx.get("charge", 0.0)) >= 0.999 else 0.0
+
+
+## A fully drawn Light Arrow: a champion it left below `frac` of its health dies.
+static func try_execute(ch: Champion, u: Unit, frac: float, ctx: Dictionary) -> void:
+	if frac <= 0.0 or not is_instance_valid(u) or u.dead or not u.is_champion or u.hp > u.stats.max_hp * frac:
+		return
+	u.take_damage(u.hp + 1.0, ch, "true", {"raw": true, "ability": "r", "vfx": "none"})
+	ch.world.fx("link_vfx", {"k": "execute", "p": u.global_position, "v": ch.net_id})
+	ch.world.fx("hitstop", {"v": [u.net_id, ch.net_id], "d": 0.16, "p": u.global_position, "s": ch.net_id})
+	sfx(ch, "arrow_hit", u.global_position)
+
+
+static func arrow_effect(e: Dictionary, ctx: Dictionary) -> void:
+	var ch := _champ(ctx)
+	if ch == null:
+		return
+	var dir: Vector2 = ctx.get("dir", Vector2.RIGHT)
+	var k := clampf(float(ctx.get("charge", 1.0)), 0.0, 1.0)
+	var amt := _arrow_amount(ch, e, ctx)
 	var rng := float(ctx.get("range", 1500.0))
-	var a := spawn_shot(ch, "arrow", ch.global_position + dir * 50.0, dir, rng, Effects.num(e.get("speed"), ctx, 3000.0), amt, adaptive(ch), ctx)
+	var a := spawn_shot(ch, "arrow", ch.global_position + dir * 50.0, dir, rng, Effects.num(e.get("speed"), ctx, 3000.0), amt, str(e.get("damage_type", "physical")), ctx)
 	a.minion_mult = Effects.num(e.get("minion_mult"), ctx, 0.4)
 	a.slow = Effects.num(e.get("slow"), ctx, 0.4)
 	a.slow_time = Effects.num(e.get("slow_time"), ctx, 1.25)
 	a.reveal_time = Effects.num(e.get("reveal"), ctx, 3.0)
+	a.execute = _arrow_execute(e, ctx)
 	ch.world.fx("link_vfx", {"k": "arrow_fire", "p": ch.global_position, "a": dir.angle(), "v": ch.net_id})
 	ch.world.fx("screen_flash", {"v": ch.net_id, "color": Color(1.0, 0.98, 0.85, 0.3 + 0.25 * k), "d": 0.15})
 	sfx(ch, "arrow_fire")
+
+
+## The Light Arrow from mid-air (Aerial Focus): shot down at a spot on the ground, where it explodes like an
+## Ancient Arrow. Nobody but Link's player sees where it will land (his aiming circle) until it strikes.
+static func air_arrow_effect(e: Dictionary, ctx: Dictionary) -> void:
+	var ch := _champ(ctx)
+	if ch == null:
+		return
+	var w := ch.world
+	var to: Vector2 = ctx.get("pos", ch.global_position)
+	var k := clampf(float(ctx.get("charge", 1.0)), 0.0, 1.0)
+	var h := ch.lift + 60.0
+	var delay := clampf(sqrt(ch.global_position.distance_squared_to(to) + h * h) / Effects.num(e.get("speed"), ctx, 2600.0), 0.12, 0.6)
+	var blast := {"amt": _arrow_amount(ch, e, ctx), "dt": str(e.get("damage_type", "physical")), "r": Effects.num(e.get("radius"), ctx, 175.0),
+		"center": Effects.num(e.get("center"), ctx, 65.0), "mm": Effects.num(e.get("minion_mult"), ctx, 0.4),
+		"slow": Effects.num(e.get("slow"), ctx, 0.4), "slow_time": Effects.num(e.get("slow_time"), ctx, 1.25),
+		"reveal": Effects.num(e.get("reveal"), ctx, 3.0), "ex": _arrow_execute(e, ctx)}
+	w.fx("link_vfx", {"k": "air_arrow", "p": to, "v": ch.net_id, "d": delay, "a": (to - ch.global_position).angle()})
+	w.fx("screen_flash", {"v": ch.net_id, "color": Color(1.0, 0.98, 0.85, 0.3 + 0.25 * k), "d": 0.15})
+	sfx(ch, "arrow_fire")
+	var cid := ch.net_id
+	w.schedule(delay, func() -> void: _air_blast(w.entities.get(cid), to, blast, ctx))
+
+
+static func _air_blast(ch, at: Vector2, b: Dictionary, ctx: Dictionary) -> void:
+	if not (ch is Champion):
+		return
+	var w: World = ch.world
+	var champs := []
+	for u in w.query(at, float(b.r), ch.team):
+		var extra := []
+		if float(b.slow) > 0.0:
+			extra.append({"type": "slow", "amount": b.slow, "duration": b.slow_time})
+		if float(b.reveal) > 0.0 and u.is_champion:
+			extra.append({"type": "reveal", "duration": b.reveal})
+		_damage(u, float(b.amt) * (1.0 if (u.is_champion or u is Monster) else float(b.mm)), str(b.dt), ctx, "spark", extra)
+		if u.is_champion:
+			champs.append(u.net_id)
+			# Only the very middle of the blast executes.
+			if u.global_position.distance_to(at) <= float(b.center):
+				try_execute(ch, u, float(b.ex), ctx)
+	for bomb in bombs_of(ch):
+		if bomb.global_position.distance_to(at) <= float(b.r) + LinkBomb.RADIUS:
+			bomb.light_touch((bomb.global_position - at).normalized())
+	w.fx("link_vfx", {"k": "air_blast", "p": at, "v": ch.net_id, "r": float(b.r), "full": float(b.ex) > 0.0})
+	if not champs.is_empty():
+		w.fx("hitstop", {"v": champs, "d": 0.1, "p": at})
+	sfx(ch, "arrow_hit", at)

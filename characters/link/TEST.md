@@ -52,9 +52,9 @@ slows down. With a window, `--shot` saves four screenshots (skipped while the wi
   - **E:** selection (default, pick, tap for previous); Bomb (a real wind-up, thrown from his hand in an arc,
     rests, Detonate replaces it while it's out and ignores the lockout, blast damage and knockback, cooldown
     after the blast, wall slam stun, Bomb Jump cost and distance, free and longer Shield Jump, Jump Strike in
-    mid-leap); Aerial Focus (the leap eases down to a slow drift instead of stopping, he stays up and charges
-    2.5x as fast, can hold it 2 s, the arrow then flies by itself, time eases back and he lands; an early shot
-    eases back sooner); Boomerang (a wind-up, hits, slows, reveals, refund on catch, he reaches out and catches
+    mid-leap); Aerial Focus (the leap eases down to a slow drift instead of stopping, his arc slows with it, he
+    charges 2.5x as fast and aims at the ground, can hold it 2 s, the arrow then flies by itself and explodes at
+    the spot, time eases back and he lands; an early shot eases back sooner); Boomerang (a wind-up, hits, slows, reveals, refund on catch, he reaches out and catches
     it, carries the bomb); Hookshot (to an enemy who stays put, to terrain, refund on a miss); Stasis (pin,
     stored hits, launch along them, Hookshot pulls a frozen enemy in); Cryonis (rises, throws the enemy aside,
     blocks paths, ignores ability damage, breaks after 3 basic attacks, at most two, shatters into shards when
@@ -62,9 +62,10 @@ slows down. With a window, `--shot` saves four screenshots (skipped while the wi
     Boomerang ricochet off ice; Bomb + Cryonis shard cone; Hookshot + Bomb vault without self-damage; sword
     bats the bomb, a beam sets it off; Stasis + Bomb launch; Fairy works while stunned, instantly, cleanses
     and heals.
-  - **R:** drawing slows him; an early release waits for the minimum draw; the arrow pierces, hits far,
-    slows and reveals; Stop refunds 75%; a stun interrupts it (25 s cooldown); it splits in three through his
-    ice pillar (Prism) and sets off his bomb.
+  - **R:** drawing slows him; an early release waits for the minimum draw;   the arrow passes through minions and
+      stops at the first champion, slows and reveals; Stop refunds 75%; a stun interrupts it (25 s
+    cooldown); it splits in three through his ice pillar (Prism) and sets off his bomb; fully drawn it executes
+    a champion left low, a half-drawn arrow doesn't.
   - **River:** Cryonis on water makes a bigger floe he can step onto. **Death** stops everything in progress.
 
 ## Balance reference
@@ -133,8 +134,10 @@ Use F1 (levels), F4 (max ranks) and F3 (reset cooldowns). Things automation can'
    a bomb with the Boomerang; bounce the Boomerang off a pillar; set off a bomb next to a pillar for the
    shard cone; fire the Light Arrow through a pillar (Prism).
 11. **Aerial Focus:** Bomb Jump, then hold R in mid-air: time eases down (a vignette, a slight zoom, muffled
-   sound) while he keeps drifting through the air; you have up to 2 s to aim, then the arrow flies by itself.
-   After the shot time eases back up and he lands with a proper landing.
+   sound) while he keeps drifting through the air, rising or falling slowly along his arc; you aim a circle on
+   the ground (up to 1200 away, only you see it) for up to 2 s, then the arrow flies by itself. The arrow
+   leaves his bow up in the air, strikes down at the spot and explodes like an Ancient Arrow (fully drawn:
+   only champions in the very middle are executed). After the shot time eases back up and he lands.
 12. **Light Arrow:** the bow materializes, light gathers while charging, a Triforce flashes at full charge,
     and the shot crosses the map with a bright streak from the bow. From half charge enemies see a faint
     aim line.

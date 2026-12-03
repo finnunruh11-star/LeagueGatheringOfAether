@@ -76,7 +76,6 @@ func init_server(ch: Champion, effect: Dictionary, c: Dictionary, dir: Vector2) 
 	ctx = c
 	max_dist = Effects.num(e.get("range"), c, 800.0)
 	amount = Effects.num(e.get("amount"), c, 50.0)
-	dtype = LinkKit.adaptive(ch)
 	# Left-handed throw: it starts a little to one side and curves back across the aim line.
 	var curve := deg_to_rad(Effects.num(e.get("curve"), c, CURVE))
 	vel = dir.rotated(-curve * 0.5)
