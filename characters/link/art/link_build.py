@@ -23,6 +23,8 @@ import subprocess
 import sys
 import time
 
+sys.dont_write_bytecode = True          # no __pycache__ next to the scripts (review imports link_contact)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHAR = os.path.dirname(HERE)
 BLENDER = os.environ.get("BLENDER", r"C:\Program Files\Blender Foundation\Blender 4.5\blender.exe")

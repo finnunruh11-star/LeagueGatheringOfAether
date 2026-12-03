@@ -1240,9 +1240,10 @@ def stasis():
 
 
 def fairy():
-    """Fairy bottle (18 @30, hit 1; the heal is instant and moving cuts it): the bottle is already up in his hand
-    on 0, uncorked on 1, raised high on 2-3 (the engine draws the fairy spiraling around him), a relieved
-    stretch with the eyes closed, he relaxes and puts it away."""
+    """Fairy bottle (18 @30, hit 1; the heal is instant and moving cuts it): the shield is already slung on his back
+    and the bottle up in his hand on 0 (readable in every row), uncorked on 1, raised high on 2-3 (the engine
+    draws the fairy spiraling around him), a relieved stretch with the eyes closed, he relaxes, puts it away
+    and the shield comes back to his arm."""
     b = STANCE
     hold = pose(b, handR=(0.26, -0.06, 1.3), aimR=(0.0, 0.0, 1.0), elbowR=(-0.3, -1, -0.5), head=(-8, -2, 0), shieldN=norm((0.3, -1, -0.3)))
     pop = pose(hold, aimR=norm((0.25, 0.0, 1.0)), handR=(0.31, -0.04, 1.44), head=(-8, -12, 0), chest=(4, -2, 0))
@@ -1252,8 +1253,9 @@ def fairy():
                    aimL=az(160, 40), elbowL=(0.0, 1, 0.4), shL=(10, 0), shR=(10, 0), footR=(0.12, -0.1, 0.08))
     relax = pose(b, body=(-0.01, 0.0, -0.07), chest=(6, 8, 2), head=(-10, 8, 2), shL=(-4, 0), shR=(-4, 0), handR=(0.1, -0.2, 0.98),
                  aimR=(1.0, 0.0, 0.0))
-    keys = [(0, hold, 0), (1, pop, 0), (2, mix(pop, high, 0.7)), (3, high), (5, mix(high, stretch, 0.7)), (7, stretch, 0.5), (9, stretch, 0.4),
-            (11, relax), (13, relax, 0.5), (15, mix(relax, b, 0.6)), (17, b, 0)]
+    keys = [(0, _sling(hold, 1.0), 0), (1, _sling(pop, 1.0), 0), (2, _sling(mix(pop, high, 0.7), 1.0)), (3, _sling(high, 1.0)),
+            (5, _sling(mix(high, stretch, 0.7), 1.0)), (7, _sling(stretch, 1.0), 0.5), (9, _sling(stretch, 1.0), 0.4), (11, _sling(relax, 1.0)),
+            (13, _sling(relax, 0.8), 0.5), (15, _sling(mix(relax, b, 0.6), 0.3)), (17, b, 0)]
     return Clip("fairy", 18, 30, keys, hit=1, props=[(0, {"bottle": 1, "cork": 1}), (1, {"cork": 0}), (13, {"bottle": 0})],
                 over={1: {"mouth": 0.7}, 6: {"blink": 1.0}, 7: {"blink": 1.0}, 8: {"blink": 1.0}, 9: {"blink": 1.0}, 11: {"mouth": 0.3}})
 
@@ -1405,10 +1407,11 @@ FALL = pose(STANCE, body=(0.0, 0.0, 0.0), hips=(6, 8, 0), spine=(0, 0, 0), chest
 def _fall(f, n=8):
     ph = 2 * math.pi * f / n
     s, c = math.sin(ph), math.cos(ph)
-    return pose(FALL, chest=add(FALL["chest"], (2 * s, -1.5 * c, 0)), head=add(FALL["head"], (0, 2 * c, 0)),
-                handL=add(FALL["handL"], (0.0, 0.015 * s, 0.03 * c)), handR=add(FALL["handR"], (0.0, -0.015 * s, 0.03 * -c)),
-                footR=add(FALL["footR"], (0.03 * s, 0.0, 0.025 * c)), footL=add(FALL["footL"], (-0.03 * s, 0.0, -0.025 * c)),
-                wind=(0.4 * s, 0.3 * c, 5.5 + 0.8 * c))
+    return pose(FALL, body=add(FALL["body"], (0.0, 0.0, 0.012 * c)), hips=add(FALL["hips"], (0, 3 * s, 0)),
+                chest=add(FALL["chest"], (4 * s, -3 * c, 2 * s)), head=add(FALL["head"], (-2 * s, 3 * c, 0)),
+                handL=add(FALL["handL"], (0.03 * c, 0.04 * s, 0.07 * c)), handR=add(FALL["handR"], (-0.03 * c, -0.04 * s, -0.07 * c)),
+                footR=add(FALL["footR"], (0.07 * s, 0.0, 0.05 * c)), footL=add(FALL["footL"], (-0.07 * s, 0.0, -0.05 * c)),
+                toeR=FALL["toeR"] + 10 * c, toeL=FALL["toeL"] - 10 * c, wind=(0.6 * s, 0.4 * c, 5.5 + 1.0 * c))
 
 
 def enter_airbow():

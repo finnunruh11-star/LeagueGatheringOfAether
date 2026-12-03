@@ -610,9 +610,13 @@ func play_clip(clip: String, windup := 0.0, hold := false) -> void:
 		set_anim_lock(ANIM_CAST, windup + 0.05)
 
 
-## Cosmetic hit-stop: the sprite freezes (and shivers) for `seconds`; the simulation keeps running.
-func hit_stop(seconds: float) -> void:
+## Cosmetic hit-stop: the sprite freezes (and shivers) for `seconds`; the simulation keeps running. `striker`: this
+## unit landed the hit - if its action is a moment short of its hit frame (the sprite clock trails the game clock a
+## little), it jumps there first, so the freeze holds the impact pose rather than the swing before it.
+func hit_stop(seconds: float, striker := false) -> void:
 	_stop = maxf(_stop, seconds)
+	if striker and _act_on and anim_windup > 0.0 and _clip_t < anim_windup and anim_windup - _clip_t < 0.12:
+		_clip_t = anim_windup
 
 
 ## Cosmetic lean-in: the sprite (never the unit) moves by `vec` px so that it is fully there `at` seconds into the

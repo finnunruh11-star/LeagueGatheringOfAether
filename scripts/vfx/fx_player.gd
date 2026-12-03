@@ -59,16 +59,18 @@ static func play(w: World, kind: String, d: Dictionary) -> bool:
 
 
 ## Cosmetic hit-stop: the units in "v" (net ids) hold their pose for "d" seconds; the camera kicks a little
-## (more for the local player's own hits). With "pu" (px) and "a" (the hit's direction) the camera of the attacker
-## ("s") is punched along the hit instead of shaken, and the victim's a little.
+## (more for the local player's own hits). "s": the unit that struck (its action jumps to its hit frame first).
+## With "pu" (px) and "a" (the hit's direction) the camera of the attacker is punched along the hit instead of
+## shaken, and the victim's a little.
 static func hitstop(w: World, d: Dictionary) -> void:
 	var dur := float(d.get("d", 0.05))
 	var ids = d.get("v", [])
+	var striker := int(d.get("s", -1))
 	var mine := false
 	for id in (ids if ids is Array else [ids]):
 		var u = w.entities.get(int(id))
 		if u is Unit:
-			u.hit_stop(dur)
+			u.hit_stop(dur, u.net_id == striker)
 			mine = mine or u == w.local_champion
 	var pu := float(d.get("pu", 0.0))
 	if pu > 0.0 and d.has("a"):

@@ -326,6 +326,11 @@ def clip_sockets(R, proj, clip, P):
     """sockets.json entry of one clip: every frame of the bake, plus the dense blade path if the clip has one."""
     frames = bake(R, clip)
     pts = [socket_points(R, fr["M"], fr["shown"], P) for fr in frames]
+    # the Light Arrow leaves `bow` on the release (hit) frame: there it is the nocked arrow's tip of the frame before
+    h, ib = clip.hit, SOCKET_NAMES.index("bow")
+    if h is not None and 0 < h < clip.frames and "arrow" in frames[h - 1]["shown"] and "arrow" not in frames[h]["shown"] \
+            and "bow" in frames[h]["shown"]:
+        pts[h][ib] = pts[h - 1][ib]
     entry = {"frames": clip.frames, "d": [[v for f in pts for p in f for v in proj(d, p)] for d in range(8)]}
     if clip.blade:
         a, b = clip.blade

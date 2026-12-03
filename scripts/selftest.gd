@@ -78,6 +78,9 @@ func _ready() -> void:
 	if Game.cmdline.get("selftest") == "link_show":
 		await _link_show()
 		return
+	if Game.cmdline.get("selftest") == "link_net":
+		await _test_link_net()
+		return
 	for e in world.entities.values():
 		if e is Dummy:
 			world.despawn(e)
@@ -2441,6 +2444,26 @@ func _test_link() -> void:
 	L.hp = L.stats.max_hp
 	await _frames(2)
 	checks["passive: beams come back at 90%"] = bool(st.beam)
+	# Beams still hit a target at point-blank range: the two strikes' steps forward carry Link right onto it (as in the
+	# balance runs). They are drawn from the blade tip but fly from close in front of him. Link on screen, so his
+	# sprite animates every frame like a player's: the beam's path must not depend on where his drawn blade is.
+	_lk_ready(L)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(150, 0))
+	world.cam_locked = false
+	world.edge_pan = false
+	world.camera.global_position = home + Vector2(75, 0)
+	await _frames(2)
+	var beam_hits := [0]
+	b.damage_watchers["lk_beam"] = func(_v: Unit, _src, _dealt: float, dt: String, _hit: Dictionary) -> void: beam_hits[0] += 1 if dt == "magic" else 0
+	L.cast("q", b.global_position, 0)
+	await _wait(0.45)
+	L.cast("q", b.global_position, 0)
+	await _wait(0.5)
+	b.damage_watchers.erase("lk_beam")
+	world.cam_locked = true
+	checks["passive: both strikes' beams hit a target right in front (%d of 2, Link %.0f px from it)" % [beam_hits[0], L.global_position.distance_to(b.global_position)]] = \
+		beam_hits[0] == 2
 	checks["basic attack: sword reach (range %.0f), no slash sprite, a snappy windup (%.2f)" % [L.stats.attack_range, L.attack_windup_ratio()]] = \
 		is_equal_approx(L.stats.attack_range, 60.0) and str(L.attack_def.get("hit_vfx", "")) == "none" \
 		and is_equal_approx(L.attack_windup_ratio(), 0.25) and (L.attack_def.get("lunge", {}) as Dictionary).has("max")
@@ -3211,3 +3234,254 @@ func _snap_burst(label: String, n: int, gap := 2) -> void:
 		await _snap("%s_%s" % [label, "abcdefghij"[i]])
 		for k in gap - 1:
 			await get_tree().process_frame
+
+
+# ---------------------------------------------------------------- Link over the network ---
+
+const LN_HOME := Vector2(1000, 1000)
+const LN_DUMMY := Vector2(0, 150)      # below him: the sword reaches less far up and down, so his attacks lean in
+
+var _ln := {}                          # link_net client: what this screen saw in each phase
+
+
+## Link over the network: a client plays Link with real commands (and the real Q key for the Great Spin's charge)
+## while the host only sets the scene (levels, ranks, a training dummy, cooldowns and health kept topped up). The
+## client checks that the feel reaches its screen: hit-stop, lean-in, the camera punch, blade trails, beams, the
+## growing spin indicator, the catch, the fairy and bullet time (warp, staying up, vignette and zoom, landing). The
+## host checks that its own screen never slows down. With a window and --shot the client also takes screenshots.
+##   host:   godot --headless --path . -- --auto=host --map=arena --char=gizmo --port=7791 --wait_char=link --selftest=link_net
+##   client: godot --path . -- --auto=join --char=link --port=7791 --selftest=link_net [--shot=C:/tmp/net]
+func _test_link_net() -> void:
+	for i in 100:
+		if world.local_champion != null and world.started:
+			break
+		await _wait(0.1)
+	if world.local_champion == null:
+		push_error("[link_net] no local champion")
+		get_tree().quit(1)
+		return
+	if world.is_server:
+		await _link_net_host()
+	else:
+		await _link_net_client()
+
+
+func _link_net_host() -> void:
+	var L: Champion = null
+	for i in 200:
+		for ch: Champion in world.champions.values():
+			if ch.peer > 1 and ch.char_id == "link":
+				L = ch
+		if L != null:
+			break
+		await _wait(0.1)
+	if L == null:
+		push_error("[link_net host] no client playing Link joined")
+		get_tree().quit(1)
+		return
+	for e in world.entities.values():
+		if e is Dummy:
+			world.despawn(e)
+	world.local_champion.teleport(Vector2(300, 1650))
+	for k in 17:
+		L.cheat("level")
+	L.max_ranks()
+	L.teleport(LN_HOME)
+	var dm: Dummy = world.spawn("dummy", {"pos": LN_HOME + LN_DUMMY, "hp": 1000000.0})
+	print("[link_net host] Link (peer %d) is ready" % L.peer)
+	# Until the client is done and leaves: his cooldowns and health stay topped up (beams on), the dummy's too.
+	var slow := 0.0
+	var t := 0.0
+	while not multiplayer.get_peers().is_empty() and t < 120.0:
+		if is_instance_valid(L) and not L.dead:
+			L.cheat("cd")
+			L.hp = L.stats.max_hp
+		if is_instance_valid(dm):
+			dm.hp = dm.stats.max_hp
+		slow = maxf(slow, world.slowmo)
+		await _wait(0.1)
+		t += 0.1
+	var checks := {}
+	checks["the client played it through and left (%.0fs)" % t] = t < 120.0
+	checks["his bullet time never slows the host's own screen (slowmo %.2f)" % slow] = slow < 0.01
+	await _ln_report("link_net host", checks)
+
+
+func _link_net_client() -> void:
+	var c: Champion = world.local_champion
+	if c.char_id != "link":
+		push_error("[link_net client] this client plays %s, not Link" % c.char_id)
+		get_tree().quit(1)
+		return
+	var dm: Unit = null
+	for i in 150:
+		for e in world.entities.values():
+			if e is Dummy and e.global_position.distance_to(LN_HOME + LN_DUMMY) < 40.0:
+				dm = e
+		if dm != null and c.level >= 18 and c.global_position.distance_to(LN_HOME) < 40.0:
+			break
+		await _wait(0.1)
+	if dm == null or c.level < 18:
+		push_error("[link_net client] the host never set the scene (level %d, dummy %s)" % [c.level, str(dm != null)])
+		get_tree().quit(1)
+		return
+	await _wait(0.5)
+	var checks := {}
+	get_tree().process_frame.connect(_ln_sample)
+
+	# Basic attacks: the hit-stop and lean-in fx reach this screen, and its camera is punched along the hit.
+	_ln.phase = "attack"
+	world.send_command("attack", [dm.net_id])
+	await _wait(1.6)
+	world.send_command("stop")
+	await _wait(0.3)
+	var p := _ln_seen("attack")
+	checks["basic attacks: hit-stop, lean-in and a camera punch on this screen (stop %.2f s, lean %.0f px, punch %.0f)" \
+		% [float(p.stop), float(p.lean), float(p.punch)]] = float(p.stop) > 0.02 and float(p.lean) > 8.0 and float(p.punch) > 0.0
+
+	# Hero's Blade: both strikes with blade trails, and their sword beams (full health).
+	_ln.phase = "q"
+	world.send_command("cast", ["q", dm.global_position, 0])
+	await _wait(0.45)
+	world.send_command("cast", ["q", dm.global_position, 0])
+	await _wait(0.15)
+	await _ln_snap("q2")
+	await _wait(0.35)
+	p = _ln_seen("q")
+	checks["Hero's Blade: both strikes with blade trails and beams on this screen (trail %d, beams %d, %s)" \
+		% [int(p.trail), int(p.beams), str((p.clips as Dictionary).keys())]] = (p.clips as Dictionary).has("q1") \
+		and (p.clips as Dictionary).has("q2") and int(p.trail) > 2 and int(p.beams) >= 1
+
+	# The Great Spin, held with the real key: its indicator follows the charge the host sends back.
+	_ln.phase = "spin_hold"
+	_ln_key(KEY_Q, true)
+	await _wait(0.4)
+	var held := world.aim_slot == "q" and world._charge_key == "q" and c.charge_slot == "q"
+	var a1 := c.charge_amount
+	await _wait(0.5)
+	var a2 := c.charge_amount
+	await _ln_snap("spin_charge")
+	_ln.phase = "spin"
+	_ln_key(KEY_Q, false)
+	await _wait(1.0)
+	checks["Great Spin: holding Q shows its indicator, growing with the charge (%.2f -> %.2f)" % [a1, a2]] = \
+		held and a2 > a1 + 0.15 and world.aim_slot == "" and c.charge_slot == ""
+	p = _ln_seen("spin")
+	checks["Great Spin: letting go spins him with circular trails (trail %d, %s)" % [int(p.trail), str((p.clips as Dictionary).keys())]] = \
+		(p.clips as Dictionary).has("spin") and int(p.trail) > 2
+
+	# Boomerang: thrown from his hand and caught again.
+	_ln.phase = "boomerang"
+	world.send_command("select_variant", ["e", "boomerang"])
+	await _wait(0.1)
+	world.send_command("cast", ["e", c.global_position + Vector2(400, 0), 0])
+	await _wait(2.0)
+	p = _ln_seen("boomerang")
+	checks["Boomerang: thrown and caught on this screen (%s)" % str((p.clips as Dictionary).keys())] = \
+		(p.clips as Dictionary).has("boomerang_throw") and ((p.clips as Dictionary).has("boomerang_catch") \
+		or (p.clips as Dictionary).has("boomerang_catch_run"))
+
+	# Fairy: it spirals around him, on its own.
+	_ln.phase = "fairy"
+	world.send_command("select_variant", ["e", "fairy"])
+	await _wait(0.1)
+	world.send_command("cast", ["e", c.global_position, 0])
+	await _wait(0.35)
+	await _ln_snap("fairy")
+	checks["Fairy: it spirals around Link on this screen"] = \
+		LinkVisuals.node(world).fairies.any(func(f: Dictionary) -> bool: return int(f.v) == c.net_id)
+	await _wait(0.6)
+
+	# Aerial Focus: a bomb launches him, the bow eases his leap into bullet time, the shot eases it back out.
+	_ln.phase = "focus_in"
+	world.send_command("select_variant", ["e", "bomb"])
+	await _wait(0.1)
+	world.send_command("cast", ["e", c.global_position + Vector2(12, 0), 0])
+	await _wait(0.9)
+	world.send_command("cast", ["e", c.global_position, 0])
+	await _wait(0.1)
+	var aim := c.global_position + Vector2(800, 0)
+	world.send_command("cast", ["r", aim, 0])
+	await _wait(0.8)
+	_ln.phase = "focus_hold"
+	await _wait(0.4)
+	await _ln_snap("focus")
+	var pin := _ln_seen("focus_in")
+	p = _ln_seen("focus_hold")
+	checks["Aerial Focus: his leap eases into a drift on this screen and he stays up (warp %.2f, lift %.0f-%.0f, %s)" \
+		% [float(p.warp), float(p.lift_min), float(p.lift_max), str((pin.clips as Dictionary).keys())]] = float(p.warp) < 0.15 \
+		and float(p.lift_min) > 40.0 and ((pin.clips as Dictionary).has("enter@airbow") or (pin.clips as Dictionary).has("idle@airbow"))
+	checks["Aerial Focus: his player's screen slows down with him (slowmo %.2f, zoom x%.3f)" % [float(p.slowmo), float(p.zoom)]] = \
+		float(p.slowmo) > 0.6 and float(p.zoom) > 1.03
+	_ln.phase = "focus_out"
+	world.send_command("charge_release", ["r", aim])
+	await _wait(1.8)
+	p = _ln_seen("focus_out")
+	checks["Aerial Focus: after the shot time speeds back up and he lands (warp %.2f, slowmo %.2f, lift %.0f, %s)" \
+		% [c.time_warp, world.slowmo, c.lift, str((p.clips as Dictionary).keys())]] = c.time_warp > 0.99 and world.slowmo < 0.05 \
+		and c.lift < 2.0 and (p.clips as Dictionary).has("bow_fire_air") and (p.clips as Dictionary).has("land")
+
+	get_tree().process_frame.disconnect(_ln_sample)
+	await _ln_report("link_net client", checks, true)
+
+
+## Every frame of the client's run: the strongest feel effects this screen showed in the current phase.
+func _ln_sample() -> void:
+	var c: Champion = world.local_champion if world != null else null
+	var ph := str(_ln.get("phase", ""))
+	if c == null or not is_instance_valid(c) or ph == "":
+		return
+	var p := _ln_seen(ph)
+	p.stop = maxf(float(p.stop), c._stop)
+	p.lean = maxf(float(p.lean), c.lean.length())
+	p.trail = maxi(int(p.trail), c._trail.size())
+	p.punch = maxf(float(p.punch), world._punch.length() + world._punch_v.length())
+	if c.shown_clip is Dictionary:
+		(p.clips as Dictionary)[str(c.shown_clip.get("name", ""))] = true
+	p.warp = minf(float(p.warp), c.time_warp)
+	p.slowmo = maxf(float(p.slowmo), world.slowmo)
+	p.zoom = maxf(float(p.zoom), world.camera.zoom.x / maxf(world.cam_zoom, 0.01))
+	p.lift_min = minf(float(p.lift_min), c.lift)
+	p.lift_max = maxf(float(p.lift_max), c.lift)
+	var beams := 0
+	for e in world.entities.values():
+		if e is LinkShot and e.shot == "beam" and e.owner_id == c.net_id:
+			beams += 1
+	p.beams = maxi(int(p.beams), beams)
+
+
+func _ln_seen(phase: String) -> Dictionary:
+	if not _ln.has(phase):
+		_ln[phase] = {"stop": 0.0, "lean": 0.0, "trail": 0, "punch": 0.0, "clips": {}, "warp": 1.0, "slowmo": 0.0, "zoom": 0.0,
+			"lift_min": 1.0e9, "lift_max": 0.0, "beams": 0}
+	return _ln[phase]
+
+
+func _ln_key(code: Key, pressed: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = pressed
+	Input.parse_input_event(e)
+
+
+func _ln_snap(label: String) -> void:
+	# A minimized window never draws, so its frame would never come: no screenshot then.
+	if Game.cmdline.has("shot") and DisplayServer.get_name() != "headless" and DisplayServer.window_can_draw():
+		await _snap("net_" + label)
+
+
+func _ln_report(prefix: String, checks: Dictionary, leave := false) -> void:
+	var passed := true
+	for label in checks:
+		if checks[label]:
+			print("[%s] OK: %s" % [prefix, label])
+		else:
+			push_error("[%s] %s" % [prefix, label])
+			passed = false
+	print("[%s] %s" % [prefix, "passed" if passed else "failed"])
+	if leave:
+		# Leave properly, so the host sees this client go right away.
+		Game.leave(false)
+	await _wait(0.3)
+	get_tree().quit(0 if passed else 1)

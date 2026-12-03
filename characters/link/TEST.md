@@ -14,6 +14,19 @@ With a window (not `--headless`), `--selftest=link_show --shot=C:/tmp/show` stag
 beam, Great Spin, parry, gadgets, Hookshot onto the ice, Vantage, bomb blast, full bow, Light Arrow hit, pouch
 wheel, fairy) and saves a screenshot of each, for checking the visuals by eye.
 
+Over the network (two processes; start the host first):
+```
+godot --headless --path . -- --auto=host --map=arena --char=gizmo --port=7791 --wait_char=link --selftest=link_net
+godot --path . -- --auto=join --char=link --port=7791 --selftest=link_net --shot=C:/tmp/net
+```
+The client plays Link with real commands (and the real Q key for the Great Spin's charge) while the host only
+sets the scene. `--wait_char=link` holds the host's start until the guest picked Link, which it can only do once
+the host's character packs have downloaded. The client checks that the feel reaches its screen: hit-stop,
+lean-in and the camera punch, blade trails and beams, the Great Spin indicator growing with the charge, the
+boomerang thrown and caught, the fairy, and Aerial Focus (the leap eases into a drift while he stays up, his
+screen slows down with him, then time speeds back up and he lands). The host checks that its own screen never
+slows down. With a window, `--shot` saves four screenshots (skipped while the window is minimized).
+
 - `link_engine` checks the generic engine features Link introduced, on stock characters (so it doesn't
   depend on his numbers): recast chains, charged abilities (minimum, auto-release, Stop refund, interrupt
   cooldown), selectable variants (own cooldowns, shared lockout, cooldown cuts, `@next` / `@prev`), the `pin`
@@ -24,8 +37,9 @@ wheel, fairy) and saves a screenshot of each, for checking the visuals by eye.
   (the sprite leans, the unit doesn't move) and `knock`, sockets and their fallbacks, blade trails, visual
   turning, casts that don't skate, `while_moving` clips, and the `warp` clock with the slow-motion look.
 - `link` (level 18, all ranks) covers his kit end to end:
-  - **Passive:** beams at 90% health or more (and only then), back after healing. The basic attack is
-    sword-sized (range 60, no slash sprite, a snappy windup, lean-in).
+  - **Passive:** beams at 90% health or more (and only then), back after healing; they still hit a target the
+    strikes' steps carried him right onto. The basic attack is sword-sized (range 60, no slash sprite, a snappy
+    windup, lean-in).
   - **Q:** each strike steps forward and hits harder than the last; the Reverse Slash slows; a tapped third
     strike spins at once (also when the tap is pressed a little early and buffered); holding charges a Great
     Spin whose area grows to 130% over 1.5 s, then it sparkles and goes off by itself, much stronger, knocking
@@ -62,17 +76,24 @@ four abilities plus 2 s of attacks; Ember is a mage reference with the same AP i
 
 | Level | Link AD | G. (AD) | Clorinde (AD) | Link AP | Ember (AP) |
 |---|---:|---:|---:|---:|---:|
-| 6 (no items) | 1455 | 1216 | 1095 | - | - |
-| 11 (2 items) | 2110 | 2043 | 1330 | 2313 | 3319 |
-| 16 (4 items) | 2675 | 2719 | 1521 | 3499 | 5043 |
+| 6 (no items) | 1540 | 1216 | 1095 | - | - |
+| 11 (2 items) | 2235 | 2043 | 1330 | 2442 | 3319-3574 |
+| 16 (4 items) | 2828 | 2719 | 1521 | 3734 | 5043-5963 |
 
 AD: Divine Sunderer, Black Cleaver (+ Sterak's Gage, Death's Dance). AP: Riftmaker, Lich Bane (+ Rod of Ages,
 Rabadon's Deathcap). The AP build trades the AD build's durability for more burst (its magic damage also meets
 Sir Bonk's lower magic resist); a real mage still deals far more. Link's early lead comes from sword beams,
-which stop as soon as he drops below 90% health. Rerun one row with, for example:
+which stop as soon as he drops below 90% health. Ember's Meteor Shower scatters at random, so her totals vary
+between runs (both measured runs are shown).
+
+The feel pass shrank the sword's hit areas to the blade's real reach (basic attack range 150 -> 60, Hero's Blade
+and the Great Spin sized from the measured blade) and raised the three strikes' damage by about 18.5% to make up
+for it. Against a target that stands still, like Sir Bonk here, that makes the rotation about 6% stronger than
+before (1455 / 2110 / 2675 AD, 2313 / 3499 AP); in a real fight the smaller areas and the longer gadget wind-ups
+miss more often. Rerun one row with, for example:
 ```
 godot --headless --path . -- --auto=practice --map=arena --itemtest=divine_sunderer,black_cleaver --char=link --level=11
-    --steps=cast_now:r,wait:3.4,ehp:1,etp:1050/750,cast_beyond:e=200,wait:0.7,cast_now:e,wait:0.5,ehp:1,etp:1050/750,cmdarg:select_variant=e/boomerang,cast_now:e,wait:1.4,ehp:1,etp:1050/750,cast_now:q,wait:0.45,cast_now:q,wait:0.5,cast_now:q,wait:1.9,ehp:1,etp:1050/750,attack:2,stats
+    --steps=cast_now:r,wait:3.4,ehp:1,etp:1050/750,cast_beyond:e=200,wait:0.85,cast_now:e,wait:0.5,ehp:1,etp:1050/750,cmdarg:select_variant=e/boomerang,cast_now:e,wait:1.6,ehp:1,etp:1050/750,cast_now:q,wait:0.45,cast_now:q,wait:0.5,cast_now:q,wait:2.4,ehp:1,etp:1050/750,attack:2,stats
 ```
 
 ## Hands-on checklist (Practice, Training Arena)

@@ -288,7 +288,9 @@ the render camera (`world_to_camera_view`), exactly like `anchor_px`.
   `item_tip` = the functional point of the shown right-hand item (hookshot muzzle/claw, Slate screen centre, bottle mouth,
   boomerang centre, bomb centre); `hand_item` when nothing is held;
   `shield` = centre of the shield's face (on the arm or on the back); `bow` = the nocked arrow's tip when an arrow is
-  shown, else the bow's grip, else `hand_item`; `head` = centre of the head; `chest` = sternum.
+  shown, else the bow's grip, else `hand_item` — **(v2)** except on the release (`hit`) frame of `bow_fire` /
+  `bow_fire_air`, where it is the arrow tip of the frame before (the Light Arrow starts there);
+  `head` = centre of the head; `chest` = sternum.
 - **`blade`** block (dense blade path for trails and sweep timing): required on every clip with a `trail` key and on the
   three `attack` clips. `sub` samples per frame between `from` and `to` (inclusive): sample `i` is at frame time
   `from + i / sub`, `i = 0 .. (to - from) * sub`; each sample is `[tip x, y, z, base x, y, z]`. Sample the pose with

@@ -595,8 +595,9 @@ More hooks any kit can install (all optional, champions without them pay nothing
 - `unit.damage_watchers[key] = Callable(unit, src, dealt, dtype, hit)`: told about every hit a unit takes,
   whoever deals it (Link's Stasis stores them as momentum). Remove the key when done.
 - Visual-only tools: `unit.play_clip("name", windup, hold)` plays any sprite clip; fx events `hitstop` {"v": [net
-  ids], "d": seconds, "p": where (camera shake), optional "a": angle + "pu": px + "s": attacker net id (a directional
-  camera punch instead of the shake)}, `arc` {"v", "d", "h", "from_current"} (a jump arc), `lift` {"v", "h"} (rest
+  ids], "d": seconds, "p": where (camera shake), "s": the striker's net id (if its action is a moment short of its
+  hit frame it jumps there, so the freeze holds the impact pose), optional "a": angle + "pu": px (a directional camera
+  punch instead of the shake)}, `arc` {"v", "d", "h", "from_current"} (a jump arc), `lift` {"v", "h"} (rest
   at a height, e.g. standing on something; `"hold": true` keeps the current height), `screen_flash` {"v", "color",
   "d"} (only that champion's player sees it), `lunge` {"v", "x", "y", "at", "r", "h", "b", "q"} (the sprite leans by
   (x, y) px, fully there `at` s after action `q` (its `anim_seq`) starts on that peer, easing in over the last `r`

@@ -228,12 +228,12 @@ static func _damage(u: Unit, amount: float, dtype: String, ctx: Dictionary, vfx 
 	Effects.run(list, Effects.sub(ctx, {"target": u, "pos": u.global_position}))
 
 
-## Hit-stop for Link and the units in `ids`; with `punch` px the camera of Link's player (and a little, a hit
-## player's) is kicked along `dir` instead of shaken.
+## Hit-stop for Link and the units in `ids` (Link's sprite freezes on its impact pose); with `punch` px the camera of
+## Link's player (and a little, a hit player's) is kicked along `dir` instead of shaken.
 static func _hitstop(ch: Champion, ids: Array, dur: float, dir := Vector2.ZERO, punch := 0.0) -> void:
-	var d := {"v": ids, "d": dur, "p": ch.global_position}
+	var d := {"v": ids, "d": dur, "p": ch.global_position, "s": ch.net_id}
 	if punch > 0.0 and dir != Vector2.ZERO:
-		d.merge({"a": dir.angle(), "s": ch.net_id, "pu": punch})
+		d.merge({"a": dir.angle(), "pu": punch})
 	ch.world.fx("hitstop", d)
 
 
@@ -854,12 +854,16 @@ static func spin_effect(e: Dictionary, ctx: Dictionary) -> void:
 		"stop": Effects.num(e.get("hitstop"), ctx, 0.07), "big": false}
 	var clip = _spin_clip(ch, full)
 	var row := ch.sprite_row(ch.face_angle)
-	for u in ch.world.query(ch.global_position, r, ch.team):
+	var w := ch.world
+	var cid := ch.net_id
+	for u in w.query(ch.global_position, r, ch.team):
 		var delay := _blade_pass(ch, clip, row, (u.global_position - ch.global_position).angle())
 		if delay <= 0.02:
 			_spin_hit(ch, u, spin)
 		else:
-			ch.world.schedule(delay, func() -> void: _spin_hit(ch, u, spin))
+			# By net id: the enemy (a minion...) may be gone by then.
+			var uid: int = u.net_id
+			w.schedule(delay, func() -> void: _spin_hit(w.entities.get(cid), w.entities.get(uid), spin))
 	for b in bombs_of(ch):
 		var to: Vector2 = b.global_position - ch.global_position
 		if to.length() <= r + 40.0:
@@ -885,7 +889,7 @@ static func _spin_hit(ch: Champion, u: Unit, spin: Dictionary) -> void:
 	if not bool(spin.big) and (u.is_champion or (u is Monster and (u.large or u.epic))):
 		spin.big = true
 		ids.append(ch.net_id)
-	ch.world.fx("hitstop", {"v": ids, "d": float(spin.stop), "p": u.global_position})
+	ch.world.fx("hitstop", {"v": ids, "d": float(spin.stop), "p": u.global_position, "s": ch.net_id})
 	sfx(ch, "slash_hit", u.global_position)
 
 
@@ -952,15 +956,13 @@ static func beam_amount(ch: Champion) -> float:
 	return num(ch, "beam", "amount", 40.0, "q")
 
 
-## The Master Sword beam: a crescent of light that flies on from the blade tip and stops at the first enemy.
+## The Master Sword beam: a crescent of light that flies on and stops at the first enemy. It is drawn leaving the
+## blade tip (LinkShot eases from there); its path starts close in front of him, so a target right in front of
+## the blade (after the strikes' steps) is still hit.
 static func fire_beam(ch: Champion, dir: Vector2) -> void:
 	var ctx := _ctx(ch, "q", "Master Sword")
 	ctx.dir = dir
-	var ahead := 50.0
-	var tip := ch.weapon_tip()
-	if tip.is_finite():
-		ahead = clampf((tip - ch.global_position).dot(dir), 20.0, 140.0)
-	spawn_shot(ch, "beam", ch.global_position + dir * ahead, dir, num(ch, "beam", "range", 650.0), num(ch, "beam", "speed", 1700.0),
+	spawn_shot(ch, "beam", ch.global_position + dir * 50.0, dir, num(ch, "beam", "range", 650.0), num(ch, "beam", "speed", 1700.0),
 		beam_amount(ch), "magic", ctx)
 	sfx(ch, "beam")
 
@@ -1350,8 +1352,10 @@ static func stasis_effect(e: Dictionary, ctx: Dictionary) -> void:
 		return
 	if best is LinkPillar:
 		best.frozen_until = w.time + obj
-		w.fx("link_stasis", {"t": best.net_id, "u": w.time + obj, "x": 0.0, "y": 0.0, "n": 0.0})
-		w.schedule(obj, func(): if is_instance_valid(best): w.fx("link_stasis", {"t": best.net_id, "e": true}))
+		var pid: int = best.net_id
+		w.fx("link_stasis", {"t": pid, "u": w.time + obj, "x": 0.0, "y": 0.0, "n": 0.0})
+		# By id: the pillar may be gone by then (a lambda holding a freed object makes Godot complain).
+		w.schedule(obj, func(): if w.entities.has(pid): w.fx("link_stasis", {"t": pid, "e": true}))
 		return
 	var u: Unit = best
 	var dur := Effects.num(e.get("duration"), ctx, 1.25)
