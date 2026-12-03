@@ -1,34 +1,38 @@
 {
   "name": "XxTheRealShadowSniperKing2(FirstWasTaken)xX",
   "title": "The Shadow Sniper King",
-  "description": "Melee assassin. XxTheRealShadowSniperKing2(FirstWasTaken)xX has bad base stats on purpose and gets his strength from levels and from the passive parts of his abilities. Every ability has a passive stat, an active, and an upgrade he unlocks with champion takedowns (3 / 6 / 9 / 12 / 15).",
+  "description": "Melee assassin. Every ability has a passive stat, an active, and an upgrade unlocked at 2 / 4 / 6 / 8 / 10 champion takedowns.",
   "color": "#c0102a",
   "gameplay_radius": 65,
   "sprite": {
     "directions": 8,
-    "scale": 1.25,
+    "scale": 2.5,
     "offset": [0, 30],
-    "top": 147,
+    "top": 73.5,
     "filter": "linear",
     "blend": 0.12,
     "animations": {
-      "idle": {"sheet": "sprites/idle.webp", "frame_width": 318, "frame_height": 320, "frames": 16, "fps": 10},
-      "fidget": {"sheet": "sprites/fidget.webp", "frame_width": 318, "frame_height": 320, "frames": 18, "fps": 10},
-      "walk": {"sheet": "sprites/walk.webp", "frame_width": 318, "frame_height": 320, "frames": 16, "fps": 14, "speed": 200},
-      "run": {"sheet": "sprites/run.webp", "frame_width": 318, "frame_height": 320, "frames": 14, "fps": 20, "speed": 380},
-      "attack": [{"sheet": "sprites/attack.webp", "frame_width": 318, "frame_height": 320, "frames": 14, "fps": 22, "hit": 7}, {"sheet": "sprites/attack2.webp", "frame_width": 318, "frame_height": 320, "frames": 14, "fps": 22, "hit": 7}],
-      "attack_finisher": {"sheet": "sprites/attack_finisher.webp", "frame_width": 320, "frame_height": 320, "frames": 16, "fps": 22, "hit": 8},
-      "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 318, "frame_height": 320, "frames": 14, "fps": 24, "hit": 5},
-      "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 320, "frame_height": 320, "frames": 18, "fps": 22, "hit": 7},
-      "cast_w_recast": {"sheet": "sprites/cast_w_recast.webp", "frame_width": 318, "frame_height": 320, "frames": 12, "fps": 18, "hit": 6},
-      "cast_e": {"sheet": "sprites/cast_e.webp", "frame_width": 318, "frame_height": 320, "frames": 16, "fps": 16, "hit": 7},
-      "cast_r": {"sheet": "sprites/cast_r.webp", "frame_width": 318, "frame_height": 320, "frames": 16, "fps": 16, "hit": 9},
-      "cast_r_recast": {"sheet": "sprites/cast_r_recast.webp", "frame_width": 318, "frame_height": 320, "frames": 16, "fps": 20, "hit": 3},
-      "hurt": {"sheet": "sprites/hurt.webp", "frame_width": 318, "frame_height": 320, "frames": 12, "fps": 28},
-      "stun": {"sheet": "sprites/stun.webp", "frame_width": 318, "frame_height": 320, "frames": 12, "fps": 18, "loop_from": 5, "loop_fps": 9},
-      "recall": {"sheet": "sprites/recall.webp", "frame_width": 318, "frame_height": 320, "frames": 16, "fps": 14, "loop_from": 5, "loop_fps": 7},
-      "spawn": {"sheet": "sprites/spawn.webp", "frame_width": 318, "frame_height": 320, "frames": 16, "fps": 16},
-      "death": {"sheet": "sprites/death.webp", "frame_width": 320, "frame_height": 320, "frames": 16, "fps": 14}
+      "idle": {"sheet": "sprites/idle.webp", "frame_width": 159, "frame_height": 160, "frames": 16, "fps": 10},
+      "fidget": {"sheet": "sprites/fidget.webp", "frame_width": 159, "frame_height": 160, "frames": 18, "fps": 10},
+      "walk": {"sheet": "sprites/walk.webp", "frame_width": 159, "frame_height": 160, "frames": 16, "fps": 14, "speed": 200},
+      "run": {"sheet": "sprites/run.webp", "frame_width": 159, "frame_height": 160, "frames": 14, "fps": 20, "speed": 380},
+      "attack": [{"sheet": "sprites/attack.webp", "frame_width": 159, "frame_height": 160, "frames": 14, "fps": 22, "hit": 7}, {"sheet": "sprites/attack2.webp", "frame_width": 159, "frame_height": 160, "frames": 14, "fps": 22, "hit": 7}],
+      "attack_finisher": {"sheet": "sprites/attack_finisher.webp", "frame_width": 192, "frame_height": 224, "frames": 24, "fps": 24, "hit": 12},
+      "strike_draw": {"sheet": "sprites/attack_finisher.webp", "frame_width": 192, "frame_height": 224, "start": 0, "frames": 6, "fps": 24, "hit": 5, "ignore_cc": true},
+      "strike_flight": {"sheet": "sprites/attack_finisher.webp", "frame_width": 192, "frame_height": 224, "start": 6, "frames": 2, "fps": 24, "hit": 0, "land": 2, "ignore_cc": true},
+      "strike_tear": {"sheet": "sprites/attack_finisher.webp", "frame_width": 192, "frame_height": 224, "start": 8, "frames": 8, "fps": 24, "hit": 4, "ignore_cc": true},
+      "strike_sheath": {"sheet": "sprites/attack_finisher.webp", "frame_width": 192, "frame_height": 224, "start": 16, "frames": 8, "fps": 24, "hit": 0, "ignore_cc": true},
+      "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 159, "frame_height": 160, "frames": 14, "fps": 24, "hit": 5, "land": 10},
+      "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 160, "frame_height": 192, "frames": 18, "fps": 22, "hit": 4, "land": 12},
+      "cast_w_recast": {"sheet": "sprites/cast_w_recast.webp", "frame_width": 159, "frame_height": 160, "frames": 12, "fps": 18, "hit": 6},
+      "cast_e": {"sheet": "sprites/cast_e.webp", "frame_width": 159, "frame_height": 160, "frames": 16, "fps": 16, "hit": 7},
+      "cast_r": {"sheet": "sprites/cast_r.webp", "frame_width": 159, "frame_height": 160, "frames": 16, "fps": 16, "hit": 9},
+      "cast_r_recast": {"sheet": "sprites/cast_r_recast.webp", "frame_width": 159, "frame_height": 160, "frames": 16, "fps": 20, "hit": 3},
+      "hurt": {"sheet": "sprites/hurt.webp", "frame_width": 159, "frame_height": 160, "frames": 12, "fps": 28},
+      "stun": {"sheet": "sprites/stun.webp", "frame_width": 159, "frame_height": 160, "frames": 12, "fps": 18, "loop_from": 5, "loop_fps": 9},
+      "recall": {"sheet": "sprites/recall.webp", "frame_width": 159, "frame_height": 160, "frames": 16, "fps": 14, "loop_from": 5, "loop_fps": 7},
+      "spawn": {"sheet": "sprites/spawn.webp", "frame_width": 159, "frame_height": 160, "frames": 16, "fps": 16},
+      "death": {"sheet": "sprites/death.webp", "frame_width": 160, "frame_height": 160, "frames": 16, "fps": 14}
     }
   },
   "rules": {
@@ -36,11 +40,11 @@
     "takedown_upgrades": {
       "counter": "ssk_takedowns",
       "unlocks": {
-        "q": 3,
-        "w": 6,
-        "e": 9,
-        "r": 12,
-        "p": 15
+        "q": 2,
+        "w": 4,
+        "e": 6,
+        "r": 8,
+        "p": 10
       },
       "color": "#ff1a2e"
     },
@@ -109,12 +113,12 @@
         1.0
       ],
       "angle": 60,
-      "permanent": "counter('ssk_takedowns') >= 9",
+      "permanent": "counter('ssk_takedowns') >= 6",
       "color": "#ff1a2e"
     },
     "kill_reset": {
       "slot": "r",
-      "if": "counter('ssk_takedowns') >= 12"
+      "if": "counter('ssk_takedowns') >= 8"
     },
     "name_tag": {
       "color": "#ff1428",
@@ -123,7 +127,7 @@
     "visuals": {
       "finisher_status": "ssk_r_attack",
       "bleed": "ssk_bleed",
-      "true_bleed_at": 15
+      "true_bleed_at": 10
     }
   },
   "stats": {
@@ -134,7 +138,7 @@
     "attack_damage": 70,
     "ability_power": 0,
     "attack_speed": 0.6,
-    "attack_range": 125,
+    "attack_range": 112.5,
     "armor": 24,
     "magic_resist": 26,
     "move_speed": 350
@@ -156,8 +160,8 @@
   },
   "passive": {
     "name": "Blood Tanto",
-    "short_description": "The attacks and abilities of XxTheRealShadowSniperKing2(FirstWasTaken)xX make enemies bleed for {(5.0 + 35.0 * (min(level, 18.0) - 1.0) / 17.0 + 0.3 * ad) * (2.0 if counter('ssk_takedowns') >= 15 else 1.0)} damage over 2 seconds, more the lower their health is.{?counter('ssk_takedowns') >= 15}\n15 takedowns: double damage, as true damage.{/?}",
-    "description": "The attacks and abilities of XxTheRealShadowSniperKing2(FirstWasTaken)xX make enemies bleed for 2s. The bleed deals 5 - 40 (by level) (+30% AD) physical damage in total (now {5.0 + 35.0 * (min(level, 18.0) - 1.0) / 17.0 + 0.3 * ad}). It deals more the lower the enemy's health is, up to 4x at 10% health.\nHitting the enemy again refreshes the bleed; it doesn't stack. Works on champions, minions and monsters, not on structures.\n{?counter('ssk_takedowns') < 15}[locked: {counter('ssk_takedowns')}/15 takedowns] {/?}15 takedowns: the bleed deals double damage as true damage.\n\nTakedowns: {counter('ssk_takedowns')}. Upgrades at 3 (Q), 6 (W), 9 (E), 12 (R) and 15 (passive).",
+    "short_description": "Attacks and abilities bleed enemies for {(10.0 + 20.0 * (clamp(level, 1.0, 18.0) - 1.0) / 17.0 + 0.25 * ad + 0.6 * ap) * (2.0 if counter('ssk_takedowns') >= 10 else 1.0)} damage over 2s, up to 3x against low-health enemies. Bleeding non-champions/non-epics are executed below max(5% max HP, {10 + 12 * (clamp(level, 1, 21) - 1)} HP).",
+    "description": "Attacks and abilities refresh a non-stacking 2s bleed: 10-30 (levels 1-18) (+25% total AD) (+60% AP) physical damage, increasing with missing health up to 3x at 10% HP. Against minions and monsters, it deals 50% less damage at level 1, falling linearly to no penalty at level 18.\nA bleed tick executes non-champion, non-epic enemies below the higher of 5% max HP or 10-250 HP (levels 1-21, +12 HP/level). Structures and wards are excluded.\n10 takedowns: double bleed damage as true damage.\nUpgrades: 2 Q / 4 W / 6 E / 8 R / 10 passive.",
     "triggers": [
       {
         "on": "takedown",
@@ -180,10 +184,25 @@
             "interval": 0.25,
             "live": true,
             "color": "#8a0012",
-            "damage_type": "'true' if counter('ssk_takedowns') >= 15 else 'physical'",
-            "amount": "(5.0 + 35.0 * (min(level, 18.0) - 1.0) / 17.0 + 0.3 * ad) / 2.0 * (1.0 + 3.0 * clamp((1.0 - t_hp / max(t_max_hp, 1.0)) / 0.9, 0.0, 1.0)) * (2.0 if counter('ssk_takedowns') >= 15 else 1.0)"
+            "damage_type": "'true' if counter('ssk_takedowns') >= 10 else 'physical'",
+            "amount": "(10.0 + 20.0 * (clamp(level, 1.0, 18.0) - 1.0) / 17.0 + 0.25 * ad + 0.6 * ap) / 2.0 * (1.0 + 2.0 * clamp((1.0 - t_hp / max(t_max_hp, 1.0)) / 0.9, 0.0, 1.0)) * (2.0 if counter('ssk_takedowns') >= 10 else 1.0) * (0.5 + 0.5 * (clamp(level, 1.0, 18.0) - 1.0) / 17.0 if t_minion or t_monster else 1.0)"
           }
         ]
+      },
+      {
+        "on": "deal_damage_pre",
+        "procs": true,
+        "if": "has('ssk_q_strike') and not is_dot",
+        "effects": [{"type": "ssk_q_damage"}]
+      },
+      {
+        "on": "attack",
+        "if": "has('ssk_q_strike')",
+        "effects": [{"type": "ssk_spend_charge"}]
+      },
+      {
+        "on": "death",
+        "effects": [{"type": "ssk_cancel_howl"}, {"type": "ssk_cancel_strike"}]
       },
       {
         "on": "attack_launch",
@@ -253,14 +272,14 @@
   "abilities": {
     "q": {
       "name": "Forbidden Technique: Darkness Stab",
-      "short_description": "Passive: gains {[5, 8, 11, 14, 17][rank - 1]} lethality.\nXxTheRealShadowSniperKing2(FirstWasTaken)xX dashes through a target enemy and a fixed distance past it, almost instantly and even across walls, dealing {[60, 90, 120, 150, 180][rank - 1] + 0.9 * bonus_ad} physical damage to everyone he passes through.{?counter('ssk_takedowns') >= 3}\n3 takedowns: crits enemies hit from behind.{/?}",
-      "description": "Passive: +5 / 8 / 11 / 14 / 17 lethality.\nActive: XxTheRealShadowSniperKing2(FirstWasTaken)xX targets an enemy (champion, minion or monster) and dashes exactly 425 units through and past it, almost instantly and across walls. Every enemy he passes through takes 60 / 90 / 120 / 150 / 180 (+90% bonus AD) physical damage.\n{?counter('ssk_takedowns') < 3}[locked: {counter('ssk_takedowns')}/3 takedowns] {/?}3 takedowns: this crits enemies hit from behind.",
+      "short_description": "Passive: {[5, 8, 11, 14, 17][rank - 1]} lethality. Dash through an enemy for {[50, 75, 100, 125, 150][rank - 1] + 0.75 * bonus_ad} physical damage, then recover for 0.2s.\n2 takedowns: store a 5s empowered attack: +50% damage including on-hits, +25 range and a committed leap. Can crit; R takes priority without consuming Q.",
+      "description": "Passive: +5/8/11/14/17 lethality. Dash 425 units through the target at 3000 speed, dealing 50/75/100/125/150 (+75% bonus AD) physical damage, then recover for 0.2s.\n2 takedowns: store one empowered attack for 5s: 150% damage including on-hits, +25 range and a homing leap at 1600 speed. Can crit. After arriving, embed the back sword, tear it out for damage after 0.18s, follow through for 0.12s and resheathe for 0.35s.\nOnce started, ordinary CC and commands cannot cancel the attack. Suppression, pins, displacement, death or a target over 2000 away cancel it. Stealth cannot evade it; an untargetable target is followed but takes no damage while untargetable. Another Q refreshes the held charge. R takes priority without stacking; Q's timer keeps ticking.",
       "cost": [
         20,
-        40,
-        60,
-        80,
-        100
+        35,
+        50,
+        65,
+        80
       ],
       "cooldown": [
         10,
@@ -286,22 +305,20 @@
           "type": "dash",
           "to": "direction",
           "distance": 425,
-          "speed": 4250,
+          "speed": 3000,
           "phase_terrain": true,
           "hit_radius": 80,
           "on_hit": [
             {
               "type": "damage",
               "damage_type": "physical",
-              "amount": "[60, 90, 120, 150, 180][rank - 1] + 0.9 * bonus_ad",
-              "force_crit": "counter('ssk_takedowns') >= 3 and t_facing_away()",
+              "amount": "[50, 75, 100, 125, 150][rank - 1] + 0.75 * bonus_ad",
               "color": "#ff1a2e"
             },
             {
               "type": "ssk_vfx",
               "fx": "q_hit",
-              "at": "target",
-              "x": "counter('ssk_takedowns') >= 3 and t_facing_away()"
+              "at": "target"
             }
           ],
           "on_end": [
@@ -309,15 +326,17 @@
               "type": "ssk_vfx",
               "fx": "feathers",
               "n": 14
-            }
+            },
+            {"type": "ssk_recover", "duration": 0.2}
           ]
-        }
+        },
+        {"type": "ssk_charge", "if": "counter('ssk_takedowns') >= 2"}
       ]
     },
     "w": {
       "name": "Eclipse of the Bleeding Sky",
-      "short_description": "Passive: gains {[5, 10, 15, 20, 25][rank - 1]} ability haste.\nXxTheRealShadowSniperKing2(FirstWasTaken)xX sweeps a crescent at the target spot, near or far, for {[70, 105, 140, 175, 210][rank - 1] + 0.7 * bonus_ad} physical damage and dashes backward. If he hit a champion, he can recast to drop a long-range circle that deals {[80, 120, 160, 200, 240][rank - 1] + 0.8 * bonus_ad} physical damage and stuns.{?counter('ssk_takedowns') >= 6}\n6 takedowns: also breaks shields, cuts healing and slows.{/?}",
-      "description": "Passive: +5 / 10 / 15 / 20 / 25 ability haste.\nActive: after a 0.35s channel, XxTheRealShadowSniperKing2(FirstWasTaken)xX sweeps a crescent centered on the target spot like Fiddlesticks' E (the same size and shape wherever it lands, up to 500 range away; he walks into range first) for 70 / 105 / 140 / 175 / 210 (+70% bonus AD) physical damage and dashes 400 units backward, across walls.\nRecast: if the sweep hit a champion, he can recast within 6s for free. He marks a circle up to 900 units away. After 0.6s it deals 80 / 120 / 160 / 200 / 240 (+80% bonus AD) physical damage and stuns for 1s.\n{?counter('ssk_takedowns') < 6}[locked: {counter('ssk_takedowns')}/6 takedowns] {/?}6 takedowns: both hits also break shields, cut healing by 40% for 3s and slow by 25% for 3s.",
+      "short_description": "Passive: {[5, 10, 15, 20, 25][rank - 1]} ability haste. Sweep for {[70, 105, 140, 175, 210][rank - 1] + 0.7 * bonus_ad + 0.6 * ap} physical damage and backflip away. A champion hit unlocks a recast: {[80, 120, 160, 200, 240][rank - 1] + 0.8 * bonus_ad + ap} physical damage and a stun. Both hits break shields, cut healing and slow.\n4 takedowns: double initial cast range; the sweep silences for 0.7s and slows by 90%, decaying to 25% over 1s.",
+      "description": "Passive: +5/10/15/20/25 ability haste. Begin a 400-unit backward flip after 0.2s; the fixed crescent still sweeps at 0.35s for 70/105/140/175/210 (+70% bonus AD) (+60% AP) physical damage. Recover in a landing crouch for 0.25s afterward.\nA champion hit enables a free recast within 6s: a 200-radius circle up to 900 away, hitting after 0.6s for 80/120/160/200/240 (+80% bonus AD) (+100% AP) physical damage and a 1s stun.\nBoth hits always break shields, reduce healing by 40% and slow by 25% for 3s.\n4 takedowns: initial cast range becomes 1000 (crescent size unchanged). Its sweep also silences for 0.7s and slows by 90%, decaying to 25% over 1s, then remaining at 25% for 2s.",
       "cost": [
         60,
         65,
@@ -326,15 +345,16 @@
         80
       ],
       "cooldown": [
+        17,
         16,
         15,
         14,
-        13,
-        12
+        13
       ],
       "targeting": "point",
-      "range": 500,
-      "cast_time": 0.35,
+      "range": "1000 if counter('ssk_takedowns') >= 4 else 500",
+      "indicator": {"shape": "cone", "radius": 370, "inner": 230, "angle": 95.5, "back": 300, "at": "pos"},
+      "cast_time": 0.2,
       "start_effects": [
         {
           "type": "ssk_shift",
@@ -359,6 +379,14 @@
       ],
       "effects": [
         {
+          "type": "dash", "to": "back", "distance": 400, "speed": 1100, "phase_terrain": true,
+          "on_end": [
+            {"type": "ssk_vfx", "fx": "feathers", "n": 10},
+            {"type": "ssk_recover", "duration": 0.25}
+          ]
+        },
+        {"type": "delay", "time": 0.15, "effects": [
+        {
           "type": "ssk_shift",
           "back": 300,
           "effects": [
@@ -382,38 +410,36 @@
                   "type": "ssk_vfx",
                   "fx": "glass",
                   "at": "target",
-                  "if": "counter('ssk_takedowns') >= 6 and t_shield > 0"
+                  "if": "t_shield > 0"
                 },
                 {
                   "type": "shield_break",
-                  "if": "counter('ssk_takedowns') >= 6",
                   "amount": 1
                 },
                 {
                   "type": "damage",
                   "damage_type": "physical",
-                  "amount": "[70, 105, 140, 175, 210][rank - 1] + 0.7 * bonus_ad"
+                  "amount": "[70, 105, 140, 175, 210][rank - 1] + 0.7 * bonus_ad + 0.6 * ap"
                 },
                 {
                   "type": "grievous",
-                  "if": "counter('ssk_takedowns') >= 6",
                   "id": "ssk_w_grievous",
                   "amount": 0.4,
                   "duration": 3
                 },
                 {
                   "type": "slow",
-                  "if": "counter('ssk_takedowns') >= 6",
                   "id": "ssk_w_slow",
                   "amount": 0.25,
                   "duration": 3
                 },
+                {"type": "slow", "if": "counter('ssk_takedowns') >= 4", "id": "ssk_w_decay", "amount": 0.9, "decay_to": 0.25, "decay": true, "duration": 1},
+                {"type": "silence", "if": "counter('ssk_takedowns') >= 4", "duration": 0.7},
                 {
                   "type": "ssk_vfx",
                   "fx": "thorns",
                   "at": "target",
-                  "dur": 3,
-                  "if": "counter('ssk_takedowns') >= 6"
+                  "dur": 3
                 },
                 {
                   "type": "buff",
@@ -423,31 +449,19 @@
                   "duration": 6,
                   "hidden": true,
                   "add": {}
-                }
+                },
+                {"type": "ssk_w_followup", "if": "t_champion"}
               ],
               "show": false
             }
           ]
-        },
-        {
-          "type": "dash",
-          "to": "back",
-          "distance": 400,
-          "speed": 1100,
-          "phase_terrain": true,
-          "on_end": [
-            {
-              "type": "ssk_vfx",
-              "fx": "feathers",
-              "n": 10
-            }
-          ]
         }
+        ]}
       ],
       "recast": {
         "name": "Eclipse",
-        "short_description": "Drop a circle up to 900 units away. After 0.6 seconds it deals {[80, 120, 160, 200, 240][rank - 1] + 0.8 * bonus_ad} physical damage and stuns.{?counter('ssk_takedowns') >= 6}\n6 takedowns: also breaks shields, cuts healing and slows.{/?}",
-        "description": "Free. Marks a circle (200 radius) up to 900 units away. After 0.6s it deals 80 / 120 / 160 / 200 / 240 (+80% bonus AD) physical damage and stuns for 1s.\n{?counter('ssk_takedowns') < 6}[locked: {counter('ssk_takedowns')}/6 takedowns] {/?}6 takedowns: also breaks shields, cuts healing by 40% for 3s and slows by 25% for 3s.",
+        "short_description": "After 0.6s, deals {[80, 120, 160, 200, 240][rank - 1] + 0.8 * bonus_ad + ap} physical damage and stuns for 1s. Always breaks shields, cuts healing by 40% and slows by 25% for 3s.",
+        "description": "Free. A 200-radius circle up to 900 away hits after 0.6s for 80/120/160/200/240 (+80% bonus AD) (+100% AP) physical damage and a 1s stun. Always breaks shields, reduces healing by 40% and slows by 25% for 3s.",
         "status": "ssk_w_recast",
         "cost": 0,
         "cooldown": 0.25,
@@ -472,7 +486,7 @@
             "fx": "w_circ",
             "at": "pos",
             "r": 200,
-            "up": "counter('ssk_takedowns') >= 6",
+            "up": true,
             "always": true
           },
           {
@@ -499,17 +513,16 @@
                 "type": "ssk_vfx",
                 "fx": "glass",
                 "at": "target",
-                "if": "counter('ssk_takedowns') >= 6 and t_shield > 0"
+                "if": "t_shield > 0"
               },
               {
                 "type": "shield_break",
-                "if": "counter('ssk_takedowns') >= 6",
                 "amount": 1
               },
               {
                 "type": "damage",
                 "damage_type": "physical",
-                "amount": "[80, 120, 160, 200, 240][rank - 1] + 0.8 * bonus_ad"
+                "amount": "[80, 120, 160, 200, 240][rank - 1] + 0.8 * bonus_ad + ap"
               },
               {
                 "type": "stun",
@@ -523,14 +536,12 @@
               },
               {
                 "type": "grievous",
-                "if": "counter('ssk_takedowns') >= 6",
                 "id": "ssk_w_grievous",
                 "amount": 0.4,
                 "duration": 3
               },
               {
                 "type": "slow",
-                "if": "counter('ssk_takedowns') >= 6",
                 "id": "ssk_w_slow",
                 "amount": 0.25,
                 "duration": 3
@@ -539,8 +550,7 @@
                 "type": "ssk_vfx",
                 "fx": "thorns",
                 "at": "target",
-                "dur": 3,
-                "if": "counter('ssk_takedowns') >= 6"
+                "dur": 3
               }
             ],
             "show": false
@@ -551,15 +561,15 @@
     },
     "e": {
       "name": "The Lone Wolf",
-      "short_description": "Passive: gains {round(100 * [0.08, 0.11, 0.14, 0.17, 0.2][rank - 1])}% move speed out of combat.\nXxTheRealShadowSniperKing2(FirstWasTaken)xX reveals low-health enemy champions in a huge area for 10 seconds and moves much faster toward them. Only usable out of combat.{?counter('ssk_takedowns') >= 9}\n9 takedowns: low-health enemies are always revealed, and the active gives {round(100 * [0.3, 0.375, 0.45, 0.525, 0.6][rank - 1])}% extra move speed.{/?}",
-      "description": "Passive: +8 / 11 / 14 / 17 / 20% move speed out of combat.\nActive: only out of combat. After a 1s channel, during which he is slowed by 30%, every enemy champion in range below 30 / 42.5 / 55 / 67.5 / 80% health is marked for 10s. XxTheRealShadowSniperKing2(FirstWasTaken)xX has true vision of marked champions and moves 20 / 40 / 60 / 80 / 100% faster toward them. Marked champions see the mark. A champion that heals above the threshold loses it.\nRange: 4000 / 5750 / 7500 / 9250 / 11000.\n{?counter('ssk_takedowns') < 9}[locked: {counter('ssk_takedowns')}/9 takedowns] {/?}9 takedowns: the marks are permanent for every champion in range below the threshold, without a cast. The active gives +30 / 37.5 / 45 / 52.5 / 60% move speed for 10s on top.",
+      "short_description": "Passive: {round(100 * [0.08, 0.11, 0.14, 0.17, 0.2][rank - 1])}% out-of-combat move speed. The HUD lists eligible hunt targets even before casting.\nChannel invisibly for 2s at 70% speed, usable in combat. Eligible enemies are warned immediately; completion marks them for 10s. Recast E, attack, cast, Stop or interruption cancels without refunding cooldown.\n6 takedowns: permanent automatic hunts; completion also grants bonus move speed.",
+      "description": "Passive: +8/11/14/17/20% out-of-combat move speed. The HUD lists enemies that would be marked, without revealing their position.\nActive: usable in combat. Channel for 2s, invisible and moving at 70% speed. Enemies below 30/42.5/55/67.5/80% HP within 4000/5750/7500/9250/11000 are warned immediately. On completion, warned enemies still eligible are revealed and marked for 10s; gain 20/40/60/80/100% speed toward marked enemies. Healing above the threshold removes the mark.\nRecast E, attacking, casting another ability/item/summoner, Stop, recall, hard interruption or loss of the casting stealth cancels the channel. The full cooldown is kept, with no mark/rush from an incomplete cast.\n6 takedowns: low-health enemies in range are automatically hunted; completing E additionally grants +30/37.5/45/52.5/60% move speed for 10s.",
       "cost": 40,
       "cooldown": [
-        40,
-        36,
-        32,
-        28,
-        24
+        45,
+        41,
+        37,
+        33,
+        29
       ],
       "targeting": "self",
       "range": [
@@ -569,96 +579,14 @@
         9250,
         11000
       ],
-      "requires": "not in_combat",
       "effects": [
-        {
-          "type": "buff",
-          "target": "self",
-          "id": "ssk_e_channel",
-          "duration": 1,
-          "hidden": true,
-          "multiply": {
-            "move_speed": 0.7
-          }
-        },
-        {
-          "type": "ssk_vfx",
-          "fx": "howl",
-          "always": true
-        },
-        {
-          "type": "text",
-          "text": "AWOOOOOOO",
-          "color": "#ff1a2e",
-          "size": 26,
-          "at": "self"
-        },
-        {
-          "type": "delay",
-          "time": 1,
-          "effects": [
-            {
-              "type": "area",
-              "if": "hp > 0",
-              "at": "self",
-              "radius": [
-                4000,
-                5750,
-                7500,
-                9250,
-                11000
-              ],
-              "filter": "champions",
-              "show": false,
-              "effects": [
-                {
-                  "type": "buff",
-                  "if": "t_hp < [0.3, 0.425, 0.55, 0.675, 0.8][rank - 1] * t_max_hp",
-                  "id": "ssk_hunt",
-                  "duration": 10,
-                  "keep_longer": true,
-                  "add": {}
-                },
-                {
-                  "type": "reveal",
-                  "if": "t_hp < [0.3, 0.425, 0.55, 0.675, 0.8][rank - 1] * t_max_hp",
-                  "id": "ssk_hunt",
-                  "duration": 10,
-                  "keep_longer": true
-                },
-                {
-                  "type": "text",
-                  "if": "t_hp < [0.3, 0.425, 0.55, 0.675, 0.8][rank - 1] * t_max_hp",
-                  "text": "HUNTED",
-                  "color": "#ff1a2e",
-                  "size": 18
-                }
-              ]
-            },
-            {
-              "type": "buff",
-              "if": "hp > 0 and counter('ssk_takedowns') >= 9",
-              "target": "self",
-              "id": "ssk_e_rush",
-              "duration": 10,
-              "add": {
-                "move_speed_bonus": [
-                  0.3,
-                  0.375,
-                  0.45,
-                  0.525,
-                  0.6
-                ]
-              }
-            }
-          ]
-        }
+        {"type": "ssk_howl"}
       ]
     },
     "r": {
       "name": "The Darkness in my Heart",
-      "short_description": "Passive: gains {[8, 14, 20][rank - 1]}% AD.\nXxTheRealShadowSniperKing2(FirstWasTaken)xX turns invisible and gains {[60, 80, 100][rank - 1]}% move speed. His next attack reaches further, makes him leap to the target and deals triple damage. He can also recast for a short, wide dash that deals {[150, 275, 400][rank - 1] + 1.1 * bonus_ad} physical damage, more to low-health enemies.{?counter('ssk_takedowns') >= 12}\n12 takedowns: resets when he kills a champion.{/?}",
-      "description": "Passive: +8 / 14 / 20% AD.\nActive: XxTheRealShadowSniperKing2(FirstWasTaken)xX gains three separate buffs.\nStealth: he is invisible for 6s and gains 60 / 80 / 100% move speed. Attacks, abilities and hostile actions end it.\nEmpowered attack: his next attack within 6.5s has 400 range, makes him leap to the target and deals 3x damage. It can crit.\nRecast: within 6.5s he can make a short, very wide dash that deals 150 / 275 / 400 (+110% bonus AD) physical damage, increased by up to 75% the lower the enemy's health is.\n{?counter('ssk_takedowns') < 12}[locked: {counter('ssk_takedowns')}/12 takedowns] {/?}12 takedowns: the cooldown resets when he kills a champion.",
+      "short_description": "Passive: {[8, 14, 20][rank - 1]}% AD. After a 0.4s fade, gain stealth and speed. A committed 400-range leaping attack deals 150% AD and can crit. Draw the back sword for 0.5s without ending stealth; reveal only on takeoff, then embed, tear and resheathe. R takes priority over Q.\nRecast: after 0.35s, dash 360 units for {[150, 275, 400][rank - 1] + 0.75 * bonus_ad} physical damage, up to 75% more against low-health enemies. 8 takedowns: kill reset.",
+      "description": "Passive: +8/14/20% AD. After a 0.4s fade, become invisible for 6s and gain 60/80/100% move speed.\nNext attack within 6.5s: 400 range, 150% total AD, can crit. Draw for 0.5s while remaining stealthed, then reveal and home toward the target at 1600 speed. After arriving, embed the back sword for 0.18s, tear it out for damage, follow through for 0.12s and resheathe for 0.35s.\nOnce committed, only suppression, pins, displacement, death or a target over 2000 away cancel the strike. It follows stealth and untargetability, but cannot damage an untargetable target. R takes priority without consuming Q; Q's held timer continues.\nRecast: 0.35s startup, 360-unit dash at 1200 speed, 480-wide path and 480-wide/300-deep landing hitbox, then 0.3s recovery. Damage: (150/275/400 +75% bonus AD) x (1 + 0.75 x missing-health fraction).\n8 takedowns: champion kills reset R.",
       "cost": 100,
       "cooldown": [
         120,
@@ -667,6 +595,7 @@
       ],
       "targeting": "self",
       "range": 400,
+      "cast_time": 0.4,
       "effects": [
         {
           "type": "ssk_vfx",
@@ -701,40 +630,26 @@
           "target": "self",
           "id": "ssk_r_attack",
           "duration": 6.5,
-          "add": {
-            "attack_range": 275
-          },
+          "add": {},
           "attack": {
             "leap": true,
             "leap_speed": 2200,
-            "damage": "3 * ad",
+            "damage": "1.5 * ad",
             "hit_vfx": "slash2_c2"
-          },
-          "triggers": [
-            {
-              "on": "attack",
-              "consume": true,
-              "effects": [
-                {
-                  "type": "ssk_vfx",
-                  "fx": "r_hit",
-                  "at": "target"
-                }
-              ]
-            }
-          ]
+          }
         }
       ],
       "recast": {
         "name": "Black Wings",
-        "short_description": "A short, very wide dash that deals {[150, 275, 400][rank - 1] + 1.1 * bonus_ad} physical damage, more to low-health enemies.",
-        "description": "Within 6.5s of the cast, once: a 300 unit dash across walls with a very wide hitbox (400 wide along the dash, plus an area 400 wide and 250 deep in front of where he stops). Enemies hit take 150 / 275 / 400 (+110% bonus AD) physical damage, increased by up to 75% the lower their health is. Ends the stealth.",
+        "short_description": "After 0.35s, dash 360 units at 1200 speed for {[150, 275, 400][rank - 1] + 0.75 * bonus_ad} physical damage, up to 75% more based on missing health, then recover for 0.3s.",
+        "description": "Within 6.5s: 0.35s startup, 360-unit dash across walls at 1200 speed, 480-wide path and a 480-wide/300-deep landing hitbox, then 0.3s recovery. Hits once per target for (150/275/400 + 75% bonus AD) x (1 + 0.75 x target missing-health fraction). Ends stealth.",
         "window": 6.5,
         "charges": 1,
         "cost": 0,
         "cooldown": 0.25,
         "targeting": "direction",
-        "range": 550,
+        "range": 660,
+        "cast_time": 0.35,
         "effects": [
           {
             "type": "remove",
@@ -749,20 +664,20 @@
           {
             "type": "ssk_vfx",
             "fx": "wings",
-            "span": 400
+            "span": 480
           },
           {
             "type": "dash",
             "to": "direction",
-            "distance": 300,
-            "speed": 1500,
+            "distance": 360,
+            "speed": 1200,
             "phase_terrain": true,
-            "hit_radius": 200,
+            "hit_radius": 240,
             "on_hit": [
               {
                 "type": "damage",
                 "damage_type": "physical",
-                "amount": "([150, 275, 400][rank - 1] + 1.1 * bonus_ad) * (1.0 + 0.75 * t_missing_hp / max(t_max_hp, 1.0))",
+                "amount": "([150, 275, 400][rank - 1] + 0.75 * bonus_ad) * (1.0 + 0.75 * t_missing_hp / max(t_max_hp, 1.0))",
                 "color": "#ff1a2e",
                 "vfx": "slash2_c2"
               },
@@ -776,20 +691,20 @@
               {
                 "type": "ssk_vfx",
                 "fx": "wave",
-                "w": 400,
-                "len": 250
+                "w": 480,
+                "len": 300
               },
               {
                 "type": "beam",
-                "length": 250,
-                "width": 400,
+                "length": 300,
+                "width": 480,
                 "color": "#ff1a2e",
                 "effects": [
                   {
                     "type": "damage",
                     "if": "not t_has('ssk_r2_hit')",
                     "damage_type": "physical",
-                    "amount": "([150, 275, 400][rank - 1] + 1.1 * bonus_ad) * (1.0 + 0.75 * t_missing_hp / max(t_max_hp, 1.0))",
+                    "amount": "([150, 275, 400][rank - 1] + 0.75 * bonus_ad) * (1.0 + 0.75 * t_missing_hp / max(t_max_hp, 1.0))",
                     "color": "#ff1a2e",
                     "vfx": "slash2_c2"
                   },
@@ -799,7 +714,8 @@
                     "duration": 1.5
                   }
                 ]
-              }
+              },
+              {"type": "ssk_recover", "duration": 0.3}
             ]
           }
         ]

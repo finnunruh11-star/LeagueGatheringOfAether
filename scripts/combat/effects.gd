@@ -827,6 +827,7 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				var sl := {"type": "slow", "amount": clampf(num(e.get("amount"), ctx, 0.3), 0.0, 1.0), "time": _cc_time(u, e, ctx, 2.0)}
 				if bool(e.get("decay", false)):
 					sl.decay_from = sl.amount
+					sl.decay_to = clampf(num(e.get("decay_to"), ctx, 0.0), 0.0, 1.0)
 					sl.total = maxf(sl.time, 0.05)
 				if bool(e.get("additive", false)):
 					sl.additive = true

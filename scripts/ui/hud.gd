@@ -1347,6 +1347,8 @@ func _draw_bar(c: Control) -> void:
 	if ch.can_shop():
 		c.draw_string(font, Vector2(gx, 60), "can shop", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 1, 0.6, 0.8))
 	_draw_jungle_pills(c, ch)
+	if ch.hooks.has("hud"):
+		ch.hooks.hud.call(ch, c)
 	_draw_hotbar_buffs(c, ch)
 
 

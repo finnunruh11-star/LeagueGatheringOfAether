@@ -1,5 +1,27 @@
 # XxTheRealShadowSniperKing2(FirstWasTaken)xX: scripted tests with expected values
 
+## Current rework regression
+
+Run `godot --headless --path . res://tests/shadowsniper_rework.tscn`.
+This checks real Q/R attack priority and crit/on-hit damage, the five-second Q expiry and
+25 extra range, Q's leap, delayed R stealth and stab/recast timing, both W AP ratios,
+base debuffs and upgraded decaying slow, E's pre-cast target list/immediate warnings,
+combat casting, channel cancellation/full cooldown retention and delayed completion,
+the new upgrade thresholds, live passive damage and execute exclusions/thresholds.
+Committed strikes are tested through movement, Stop, ordinary stun, stealth and untargetability,
+including no initiation while stunned/against an untargetable enemy, no damage/on-hits into
+untargetability, the 2000-unit cutoff and suppression/knockup/knockback cancellation.
+Damage waits for the tear-out; resheathing recovery remains after a kill. The flight clip
+continues through stun, R stays stealthed until takeoff, and W moves before its delayed sweep
+without losing its champion-hit recast.
+
+Current balance values and channel behavior are documented in the root README's
+**Shadowsniper rework** section.
+
+## Historical tests (before the rework)
+
+The numbers, thresholds and behavior below describe the original kit, not the current build.
+
 Run from the game folder (Godot 4.7.2 on PATH). Every hit, status and kit event is printed (`[dmg]`,
 `[status]`, `[kit]`, `[itemtest]`, `[tip]` lines). All runs use `--level=11` (test 1: 18) against the default
 enemy Sir Bonk. The item test gives every ability its max rank (Q/W/E 5, R 3) at any level, no items, the

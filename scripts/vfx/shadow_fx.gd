@@ -53,6 +53,11 @@ static func state(w: World, d: Dictionary) -> void:
 	overlay(w).states[int(d.get("c", 0))] = d
 
 
+static func feedback(w: World, id: int) -> Dictionary:
+	var o = _overlays.get(w.get_instance_id())
+	return o.states.get(id, {}) if is_instance_valid(o) else {}
+
+
 static func overlay(w: World) -> Overlay:
 	var id := w.get_instance_id()
 	var o = _overlays.get(id)
@@ -103,7 +108,7 @@ func setup(_w: World, data: Dictionary) -> void:
 				_gore(c + Vector2(0, -60), c.y, 22)
 				_mist(c + Vector2(0, -60), 14)
 				var dov := overlay(_w)
-				for i in 6:
+				for i in 2:
 					dov.add_splat(c + Vector2(rng.randf_range(-60, 60), rng.randf_range(-24, 24)), rng.randf_range(26, 48))
 			for i in n:
 				var a := rng.randf() * TAU
@@ -117,7 +122,7 @@ func setup(_w: World, data: Dictionary) -> void:
 			var qa: Vector2 = d.get("a", Vector2.ZERO)
 			var qb: Vector2 = d.get("b", qa)
 			var ov := overlay(_w)
-			for i in 14:
+			for i in 4:
 				ov.add_splat(qa.lerp(qb, rng.randf()) + Vector2(rng.randf_range(-40, 40), rng.randf_range(-20, 20)), rng.randf_range(5, 13))
 		"q_hit":
 			# Overkill: the cut lands a beat late and the target erupts.
@@ -142,7 +147,7 @@ func setup(_w: World, data: Dictionary) -> void:
 			var wd: Vector2 = d.get("dir", Vector2.RIGHT)
 			var ww := float(d.get("w", 400.0)) * 0.5
 			var wl := float(d.get("len", 250.0))
-			for i in 90:
+			for i in 18:
 				var g := wc + wd * rng.randf_range(20.0, wl) + wd.orthogonal() * rng.randf_range(-ww, ww)
 				parts.append({"p": g + Vector2(rng.randf_range(-10, 10), -rng.randf_range(160, 420)), "v": Vector2(rng.randf_range(-30, 30), rng.randf_range(80, 260)),
 					"life": 3.0, "age": 0.0, "kind": "blood", "s": rng.randf_range(2.5, 6.0), "delay": rng.randf_range(0.0, 0.5), "fy": g.y, "black": false})
@@ -164,7 +169,7 @@ func setup(_w: World, data: Dictionary) -> void:
 ## Blood: `n` drops flung from `at` (centered on `dir`, +-`spread` radians, `lo`-`hi` px/s, plus `up` px/s
 ## upward), falling to `gy` (the ground under the victim) where each one splats into a pool.
 func _blood(at: Vector2, gy: float, n: int, dir: Vector2, spread: float, lo: float, hi: float, up: float, delay := 0.0, black := false) -> void:
-	for i in n:
+	for i in mini(n, 16):
 		var a := dir.angle() + rng.randf_range(-spread, spread)
 		parts.append({"p": at + Vector2(rng.randf_range(-10, 10), rng.randf_range(-12, 12)),
 			"v": Vector2.from_angle(a) * rng.randf_range(lo, hi) + Vector2(0, -rng.randf_range(0.3, 1.0) * up),
@@ -174,14 +179,14 @@ func _blood(at: Vector2, gy: float, n: int, dir: Vector2, spread: float, lo: flo
 
 ## Gore: dark, irregular chunks that tumble and splat bigger.
 func _gore(at: Vector2, gy: float, n: int, delay := 0.0) -> void:
-	for i in n:
+	for i in mini(n, 3):
 		var a := -PI * 0.5 + rng.randf_range(-1.4, 1.4)
 		parts.append({"p": at, "v": Vector2.from_angle(a) * rng.randf_range(220, 520), "life": 3.0, "age": 0.0, "kind": "gore",
 			"s": rng.randf_range(6.0, 12.0), "r": rng.randf() * TAU, "w": rng.randf_range(-12, 12), "delay": delay, "fy": gy + rng.randf_range(-24, 24)})
 
 
 func _mist(at: Vector2, n: int, delay := 0.0) -> void:
-	for i in n:
+	for i in mini(n, 4):
 		parts.append({"p": at + Vector2(rng.randf_range(-30, 30), rng.randf_range(-30, 20)), "v": Vector2(rng.randf_range(-60, 60), rng.randf_range(-70, -10)),
 			"life": rng.randf_range(0.6, 1.2), "age": 0.0, "kind": "mist", "s": rng.randf_range(20, 40), "delay": delay})
 
@@ -205,9 +210,8 @@ func _sound(w: World) -> void:
 	var global := false
 	match k:
 		"howl":
-			file = "sounds/howl.wav"
-			vol = -4.0
-			global = true      # the howl is heard across the whole map
+			w._sfx("ssk_howl", null, -18.0)
+			return
 		"heart", "reform":
 			file = "sounds/heart.wav"
 			vol = -3.0
@@ -847,7 +851,7 @@ func _draw_r_hit(f: float, add: bool) -> void:
 			draw_set_transform(e, 0.0, Vector2(0.35, 1.0))
 			draw_circle(Vector2.ZERO, eh * 0.95, Color(0, 0, 0, open))
 			draw_set_transform(Vector2.ZERO)
-	# Three red slashes for the triple damage.
+	# Crossed red slashes for the empowered stab.
 	for i in 3:
 		var st := 0.12 + 0.07 * i
 		var g := clampf((t - st) / 0.12, 0.0, 1.0)
@@ -946,8 +950,8 @@ class Overlay extends Node2D:
 
 	## A pool of blood on the ground (fades after a few seconds). Everything that splashes calls this.
 	func add_splat(at: Vector2, r: float, black := false) -> void:
-		splats.append({"p": at, "r": r, "age": 0.0, "life": randf_range(6.0, 10.0), "black": black, "seed": randi()})
-		if splats.size() > 340:
+		splats.append({"p": at, "r": r, "age": 0.0, "life": randf_range(2.0, 3.0), "black": black, "seed": randi()})
+		if splats.size() > 64:
 			splats.pop_front()
 
 	func _ready() -> void:
@@ -975,7 +979,9 @@ class Overlay extends Node2D:
 			ground.queue_free()
 
 	func _drop(at: Vector2, v: Vector2, size: float, black: bool, gy: float) -> void:
-		drops.append({"p": at, "v": v, "age": 0.0, "life": 3.0, "s": size, "black": black, "fy": gy + randf_range(-26, 22)})
+		if drops.size() >= 120:
+			return
+		drops.append({"p": at, "v": v, "age": 0.0, "life": 1.2, "s": size, "black": black, "fy": gy + randf_range(-26, 22)})
 
 	## Rough screen positions of his hands (left and right of the body at chest height).
 	func _hand_points(u: Unit) -> Array:
@@ -995,17 +1001,20 @@ class Overlay extends Node2D:
 		var w = Game.world
 		if w == null:
 			return
-		# Bleeding enemies: absolutely overkill. Constant pouring, arterial spurts in pulses, a fountain near death,
-		# and everything pools on the ground. The lower their health, the worse it gets.
+		# Emission is time-based and budgeted, even when several hunters bleed the same target.
+		var emitted := {}
 		for pair in _states_of("b"):
 			var u := ShadowFx.unit(pair[0])
-			if not ShadowFx.shown(u):
+			if not ShadowFx.shown(u) or emitted.has(pair[0]):
+				continue
+			emitted[pair[0]] = true
+			if w.camera != null and u.global_position.distance_to(w.camera.global_position) > 1600.0 / w.cam_zoom:
 				continue
 			var miss: float = clampf(1.0 - u.hp / maxf(u.stats.max_hp, 1.0), 0.0, 1.0)
 			var black := bool(pair[1].get("tb", false))
 			var top := u.bar_top()
 			var gy := u.global_position.y
-			var rate: float = 24.0 + 150.0 * miss * miss
+			var rate: float = 4.0 + 12.0 * miss * miss
 			var n := int(rate * delta) + (1 if randf() < fmod(rate * delta, 1.0) else 0)
 			for i in n:
 				_drop(u.global_position + Vector2(randf_range(-u.radius * 0.5, u.radius * 0.5), top * randf_range(0.2, 0.75)),
@@ -1015,26 +1024,22 @@ class Overlay extends Node2D:
 				# An arterial spurt: a jet in a pulse, sideways and up.
 				var dir := Vector2.from_angle(randf_range(-PI * 0.95, -PI * 0.05))
 				var wound := u.global_position + Vector2(randf_range(-14, 14), top * randf_range(0.35, 0.6))
-				for i in int(12 + 22 * miss):
+				for i in int(2 + 4 * miss):
 					_drop(wound, dir.rotated(randf_range(-0.18, 0.18)) * randf_range(260, 520 + 300 * miss), randf_range(2.5, 5.5), black, gy)
-				sp = randf_range(0.25, 0.8) * (1.0 - 0.6 * miss)
+				sp = randf_range(1.0, 1.6)
 			_spurt[pair[0]] = sp
-			if miss > 0.75:
-				# A fountain from the top of the head.
-				for i in 3:
-					_drop(u.global_position + Vector2(randf_range(-6, 6), top * 0.85), Vector2(randf_range(-110, 110), randf_range(-620, -380)),
-						randf_range(3.0, 6.0), black, gy)
+		for id in _spurt.keys():
+			if not emitted.has(id):
+				_spurt.erase(id)
 		for dp in drops:
 			dp.age += delta
 			dp.v.y += 1100.0 * delta
 			dp.p += dp.v * delta
 			if dp.p.y >= dp.fy and dp.v.y > 0.0:
-				if randf() < 0.55:
+				if randf() < 0.2:
 					add_splat(dp.p, dp.s * randf_range(1.4, 2.6), dp.black)
 				dp.age = dp.life
 		drops = drops.filter(func(x): return x.age < x.life)
-		if drops.size() > 900:
-			drops = drops.slice(drops.size() - 900)
 		for sp2 in splats:
 			sp2.age += delta
 		splats = splats.filter(func(x): return x.age < x.life)
@@ -1134,8 +1139,8 @@ class Overlay extends Node2D:
 			var ch := ShadowFx.unit(c)
 			if not ShadowFx.shown(ch):
 				continue
-			# 9 takedowns: a wolf shadow on the ground far too big for him.
-			if int(s.get("td", 0)) >= 9:
+			# 6 takedowns: a wolf shadow on the ground far too big for him.
+			if int(s.get("td", 0)) >= 6:
 				var moving: bool = ch.global_position.distance_to(_last.get(c, ch.global_position)) > 0.5
 				var flip: bool = ch.facing < 0
 				var fr := int(now * 14.0) % 10 if moving else 0
@@ -1183,6 +1188,18 @@ class Overlay extends Node2D:
 				var beat := pow(maxf(sin(now * 7.5), 0.0), 6.0)
 				var hp2 := ShadowFx.heart_poly(ShadowFx.chest(ch), 7.0 + 3.0 * beat)
 				draw_colored_polygon(hp2, Color(ShadowFx.RED, 0.5 + 0.5 * beat))
+		for c in states:
+			var source := ShadowFx.unit(c)
+			var status: Dictionary = states[c]
+			if source == null or source.dead or float(status.get("e_end", 0.0)) <= w.time:
+				continue
+			for id in status.get("warn", []):
+				var target := ShadowFx.unit(id)
+				if not ShadowFx.shown(target):
+					continue
+				var at := target.global_position + Vector2(0, target.bar_top() - 65.0)
+				draw_string_outline(ThemeDB.fallback_font, at - Vector2(55, 0), "HUNT INCOMING", HORIZONTAL_ALIGNMENT_CENTER, 110, 13, 4, Color.BLACK)
+				draw_string(ThemeDB.fallback_font, at - Vector2(55, 0), "HUNT INCOMING", HORIZONTAL_ALIGNMENT_CENTER, 110, 13, ShadowFx.RED)
 		# Hunted champions: a red wolf eye above the head; everyone sees it.
 		for pair in _states_of("h"):
 			var u := ShadowFx.unit(pair[0])
@@ -1201,10 +1218,10 @@ class Overlay extends Node2D:
 			draw_set_transform(e, 0.0, Vector2(0.3, 1.0))
 			draw_circle(Vector2.ZERO, 8.0 * pulse, Color(0, 0, 0, 1))
 			draw_set_transform(Vector2.ZERO)
-		# 15 takedowns: Blood Tanto burns with black flames.
+		# 10 takedowns: Blood Tanto burns with black flames.
 		for c in states:
 			var ch2 := ShadowFx.unit(c)
-			if not ShadowFx.shown(ch2) or int(states[c].get("td", 0)) < 15:
+			if not ShadowFx.shown(ch2) or int(states[c].get("td", 0)) < 10:
 				continue
 			var hand := ch2.global_position + Vector2(28.0 * ch2.facing, ch2.bar_top() * 0.4)
 			for i in 7:
@@ -1251,7 +1268,7 @@ class Overlay extends Node2D:
 				_skull(glow, u2.global_position + Vector2(0, u2.bar_top() - 52.0), bool(pair[1].get("tb", false)), 1.7)
 		for dp in drops:
 			if dp.black and dp.v != Vector2.ZERO and randf() < 0.3:
-				# 15 takedowns: crimson lightning in the black blood.
+				# 10 takedowns: crimson lightning in the black blood.
 				var p0: Vector2 = dp.p
 				glow.draw_polyline(PackedVector2Array([p0, p0 + Vector2(randf_range(-8, 8), -8), p0 + Vector2(randf_range(-8, 8), -16)]),
 					Color(ShadowFx.RED, 0.9), 1.5, true)
@@ -1260,7 +1277,7 @@ class Overlay extends Node2D:
 			var ch := ShadowFx.unit(c)
 			if not ShadowFx.shown(ch):
 				continue
-			if int(s.get("td", 0)) >= 9:
+			if int(s.get("td", 0)) >= 6:
 				# ...and a small blood moon behind his head.
 				var m := ShadowFx.head(ch) + Vector2(16.0 * -ch.facing, -26.0)
 				ShadowFx.soft(glow, m, 36.0, ShadowFx.CRIMSON, 0.9)
@@ -1270,7 +1287,7 @@ class Overlay extends Node2D:
 				glow.draw_circle(hd + Vector2(-6, 0), 3.0, Color(ShadowFx.RED, 1.0))
 				glow.draw_circle(hd + Vector2(6, 0), 3.0, Color(ShadowFx.RED, 1.0))
 				ShadowFx.soft(glow, hd, 22.0, ShadowFx.RED, 0.8)
-			if int(s.get("td", 0)) >= 15:
+			if int(s.get("td", 0)) >= 10:
 				var hand := ch.global_position + Vector2(28.0 * ch.facing, ch.bar_top() * 0.4)
 				ShadowFx.soft(glow, hand + Vector2(0, -16), 30.0, ShadowFx.CRIMSON, 0.7 + 0.3 * sin(now * 11.0))
 

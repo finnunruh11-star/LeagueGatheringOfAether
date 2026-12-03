@@ -1,16 +1,16 @@
 """Packs the frames rendered by shadow_blender.py (and wolf_blender.py) for characters/shadowsniper.
 
-  python tools/shadow_sprites/pack.py [render dir] [fx render dir]
+  python tools/shadow_sprites/pack.py [render dir] [fx render dir] [sheet names...]
       (needs Pillow; defaults: %TEMP%/shadow_render and %TEMP%/shadow_fxr)
 
-Full-resolution cells cropped to the smallest box symmetric around the cell center (the root stays centered),
-high-quality WebP into characters/shadowsniper/sprites/. Writes the "sprite" block into character.json, the
-portrait, and the ghost wolf strips into characters/shadowsniper/fx/ (one row each, facing right).
+Preserves existing character.json geometry and timing. Crops original renders
+around their center (including expanded flip/sword canvases) and downsamples each cell independently into quality-80
+WebP with 32 alpha levels. Named clip aliases share one packed sheet. An optional sheet-name filter skips the
+portrait and ghost-wolf strips; otherwise those are packed when present.
 """
 import glob
 import json
 import os
-import re
 import sys
 from PIL import Image
 
@@ -18,61 +18,39 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TMP = os.environ.get("TEMP", "/tmp")
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(TMP, "shadow_render")
 FXSRC = sys.argv[2] if len(sys.argv) > 2 else os.path.join(TMP, "shadow_fxr")
+ONLY = set(sys.argv[3:])
 CHAR = os.path.join(HERE, "..", "..", "characters", "shadowsniper")
 OUT = os.path.join(CHAR, "sprites")
 DIRS = 8
 CELL = 320
-SCALE = 1.25
-# anim: extra keys for character.json (fps, hit frame, loops).
-ANIMS = {
-    "idle": {"fps": 10}, "fidget": {"fps": 10}, "walk": {"fps": 14, "speed": 200}, "run": {"fps": 20, "speed": 380},
-    "attack": {"fps": 22, "hit": 7}, "attack2": {"fps": 22, "hit": 7}, "attack_finisher": {"fps": 22, "hit": 8},
-    "cast_q": {"fps": 24, "hit": 5}, "cast_w": {"fps": 22, "hit": 7}, "cast_w_recast": {"fps": 18, "hit": 6},
-    "cast_e": {"fps": 16, "hit": 7}, "cast_r": {"fps": 16, "hit": 9}, "cast_r_recast": {"fps": 20, "hit": 3},
-    "hurt": {"fps": 28}, "stun": {"fps": 18, "loop_from": 5, "loop_fps": 9}, "recall": {"fps": 14, "loop_from": 5, "loop_fps": 7},
-    "spawn": {"fps": 16}, "death": {"fps": 14},
-}
-LISTS = {"attack": ["attack", "attack2"]}      # clips that take turns
 
 
-def pack(anim):
+def pack(anim, spec):
     rows = []
     for d in range(DIRS):
         fs = sorted(glob.glob(os.path.join(SRC, "base", anim, "d%d_f*.png" % d)))
         if not fs:
-            return None
+            raise ValueError(f"{anim}: missing direction {d}")
+        if len(fs) != spec["frames"]:
+            raise ValueError(f"{anim}: expected {spec['frames']} frames, found {len(fs)}")
         rows.append([Image.open(f).convert("RGBA") for f in fs])
-    c = CELL // 2
-    hx = hy = 1
-    for row in rows:
-        for im in row:
-            b = im.getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox()
-            if b:
-                hx = max(hx, c - b[0], b[2] - c)
-                hy = max(hy, c - b[1], b[3] - c)
-    w, h, n = hx * 2, hy * 2, len(rows[0])
+    w, h, n = spec["frame_width"], spec["frame_height"], spec["frames"]
+    source_size = (max(CELL, w * 2), max(CELL, h * 2))
+    # Metadata describes half-resolution cells; crop before resizing to preserve world scale.
+    hx, hy = w, h
     sheet = Image.new("RGBA", (w * n, h * DIRS), (0, 0, 0, 0))
     for r, row in enumerate(rows):
         for i, im in enumerate(row):
-            sheet.paste(im.crop((c - hx, c - hy, c + hx, c + hy)), (i * w, r * h))
-    b = rows[2][0].getchannel("A").point(lambda a: 255 if a > 100 else 0).getbbox()
-    top = c - b[1] if b else 0
+            if im.size != source_size:
+                raise ValueError(f"{anim}: expected {source_size} original render, found {im.size}")
+            cx, cy = im.width // 2, im.height // 2
+            frame = im.crop((cx - hx, cy - hy, cx + hx, cy + hy)).resize((w, h), Image.Resampling.LANCZOS)
+            sheet.paste(frame, (i * w, r * h))
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, anim + ".webp")
-    sheet.save(path, "WEBP", quality=94, alpha_quality=100, method=4)
-    print("%-18s %dx%d x %d   top %d   (%d KB)" % (anim, w, h, n, top, os.path.getsize(path) // 1024))
-    spec = {"sheet": "sprites/%s.webp" % anim, "frame_width": w, "frame_height": h, "frames": n}
-    spec.update(ANIMS[anim])
-    return spec, top
-
-
-def block_text(anims, top):
-    out = ['  "sprite": {', '    "directions": 8,', '    "scale": %s,' % SCALE, '    "offset": [0, 30],',
-           '    "top": %d,' % top, '    "filter": "linear",', '    "blend": 0.12,', '    "animations": {']
-    out.append(",\n".join('      "%s": %s' % (k, json.dumps(v)) for k, v in anims.items()))
-    out.append("    }")
-    out.append("  },")
-    return "\n".join(out)
+    sheet.putalpha(sheet.getchannel("A").point([round(round(i * 31 / 255) * 255 / 31) for i in range(256)]))
+    sheet.save(path, "WEBP", quality=80, method=5)
+    print("%-18s %dx%d x %d (%d KB)" % (anim, w, h, n, os.path.getsize(path) // 1024))
 
 
 def pack_strip(name):
@@ -96,35 +74,27 @@ def pack_strip(name):
 
 
 def main():
-    anims, top = {}, 0
-    for a in ANIMS:
-        r = pack(a)
-        if r is None:
-            continue
-        spec, t = r
-        anims[a] = spec
-        if a == "idle":
-            top = t
-    for k, names in LISTS.items():
-        if all(n in anims for n in names):
-            lst = [anims.pop(n) for n in names]
-            anims[k] = lst
-    order = list(ANIMS.keys())
-    anims = {k: anims[k] for k in order if k in anims}
     path = os.path.join(CHAR, "character.json")
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
-    block = block_text(anims, top)
-    if '\n  "sprite": {' in text:
-        text = re.sub(r'\n  "sprite": \{.*?\n  \},', lambda m: "\n" + block, text, count=1, flags=re.S)
-    else:
-        text = text.replace('  "gameplay_radius": 65,\n', '  "gameplay_radius": 65,\n' + block + "\n", 1)
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
-    json.loads(text)
-    print("character.json sprite block updated")
+    with open(path, encoding="utf-8") as source:
+        sprite = json.load(source)["sprite"]
+    jobs = {}
+    for clips in sprite["animations"].values():
+        for clip in clips if isinstance(clips, list) else [clips]:
+            name = os.path.splitext(os.path.basename(clip["sheet"]))[0]
+            count = clip.get("start", 0) + clip["frames"]
+            if name not in jobs:
+                jobs[name] = dict(clip, frames=count)
+            else:
+                if any(jobs[name][key] != clip[key] for key in ("frame_width", "frame_height")):
+                    raise ValueError(f"{name}: clip aliases must share frame geometry")
+                jobs[name]["frames"] = max(jobs[name]["frames"], count)
+    if ONLY - jobs.keys():
+        raise ValueError(f"Unknown sheets: {sorted(ONLY - jobs.keys())}")
+    for name, spec in jobs.items():
+        if not ONLY or name in ONLY:
+            pack(name, spec)
     p = os.path.join(SRC, "base", "portrait.png")
-    if os.path.exists(p):
+    if not ONLY and os.path.exists(p):
         im = Image.open(p).convert("RGBA").resize((96, 96), Image.LANCZOS)
         bg = Image.new("RGBA", (96, 96))
         px = bg.load()
@@ -136,8 +106,9 @@ def main():
         bg.alpha_composite(im)
         bg.save(os.path.join(CHAR, "portrait.png"), optimize=True)
         print("portrait.png")
-    for name in ("wolf_howl", "wolf_run"):
-        pack_strip(name)
+    if not ONLY:
+        for name in ("wolf_howl", "wolf_run"):
+            pack_strip(name)
 
 
 if __name__ == "__main__":

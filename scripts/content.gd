@@ -947,6 +947,7 @@ static func _clip_info(key: String, a: Dictionary, fw: int, fh: int, n: int, loo
 		"name": key, "frames": n, "fps": fps, "loop": bool(a.get("loop", loops)),
 		"loop_from": clampi(int(a.get("loop_from", 0)), 0, n - 1), "loop_fps": maxf(float(a.get("loop_fps", fps)), 0.1),
 		"pingpong": bool(a.get("pingpong", false)),
+		"ignore_cc": bool(a.get("ignore_cc", false)),
 		"hit": hit, "land": mini(int(a.get("land", -1)), n),
 		# "strike": first frame of the fast part of the action (see Unit._windup_frame).
 		"strike": strike if strike > 0 and strike < hit else -1,

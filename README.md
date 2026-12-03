@@ -25,6 +25,41 @@ new kit scripts have not been registered yet.
 **Practice** starts an offline lobby: add bots to either team, pick a map, start.
 The *Training Arena* map has dummies that show your DPS.
 
+### Shadowsniper rework
+- Upgrades unlock at **2 / 4 / 6 / 8 / 10** champion takedowns.
+- **Q:** cost **20/35/50/65/80**; dash damage **50/75/100/125/150 +75% bonus AD**.
+  At 2 takedowns, hold a **5-second** leaping basic attack with **+25 range** and
+  **150% damage, including on-hit damage**; it can crit. R takes priority without consuming Q.
+  The ability dash moves at **3000 speed**, followed by **0.2s recovery**.
+- **W:** cooldown **17/16/15/14/13s**; both hits break shields, reduce healing by 40%
+  and slow by 25% for 3s. The crescent gains **60% AP**, the recast **100% AP**.
+  At 4 takedowns, initial range becomes **1000**; the sweep silences for **0.7s**
+  and slows **90% -> 25% over 1s**, then 25% for 2s.
+  Backflip at **0.2s**, sweep at **0.35s**, then **0.25s landing recovery**.
+- **E:** cooldown **45/41/37/33/29s**, usable in combat. A **2-second invisible channel**
+  permits movement at **70% speed**. Eligible enemies are listed before casting and warned
+  immediately when it starts; only warned enemies still eligible at completion are marked.
+  Recasting E, attacking, casting, Stop, recall or hard interruption cancels without refund.
+  The howl is quieter; the caster-position visual is allied-only while invisible.
+- **R:** stealth after **0.4s**. Empowered attack: **400 range**, **150% total AD**, can crit.
+  Draw the back sword for **0.5s**, remaining invisible until takeoff.
+  Recast: **0.35s startup**, **360-unit dash at 1200 speed**, **0.3s recovery**.
+  Damage: **(150/275/400 +75% bonus AD) x (1 + 0.75 x target missing-health fraction)**.
+- **Empowered Q/R attacks:** draw, home at **1600 speed**, embed, tear out for damage after
+  **0.18s**, follow through for **0.12s**, then resheathe for **0.35s**, including after a kill.
+  Ordinary CC, movement commands and target stealth cannot cancel them. Suppression, pins,
+  displacement, death or a target moving over **2000 units** away cancel before impact.
+  They cannot start while stunned or against untargetability; a target becoming untargetable
+  afterward is followed but takes no damage or on-hits while untargetable.
+- **Passive:** **10-30 by level +25% total AD +60% AP over 2s**, up to **3x at 10% HP**.
+  Minion/monster damage reduction scales from **50% at level 1** to **0% at level 18**.
+  Bleed executes non-champion/non-epic enemies below the higher of **5% max HP** or
+  **10-250 HP at levels 1-21**. At 10 takedowns, bleed doubles and becomes true damage.
+- Shorter hair, a redder eye, a full W backflip and budgeted bleed effects.
+  The optimized character folder is approximately **6.35 MB**.
+
+Regression checks: `godot --headless --path . res://tests/shadowsniper_rework.tscn`.
+
 ## Share with other devices
 Double-click **Share.bat**. It creates two files in `export/`:
 - **CusOba-portable.zip** - the whole game with all characters *and* Godot. Unzip it anywhere

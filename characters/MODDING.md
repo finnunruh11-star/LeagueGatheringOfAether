@@ -564,6 +564,13 @@ More hooks any kit can install (all optional, champions without them pay nothing
 - `attack_override`(ch, target) -> Dictionary: attack keys for this one attack, e.g. `{"ranged": false,
   "damage_mult": 1.2, "hit_vfx": "slash"}` (Sniff's dagger in melee range). `damage_mult` works in any `attack`.
   `"finisher_anim": true` plays the sprite's `attack_finisher` clip for that attack (Sniff's dagger stab).
+- `attack_start`(unit, target) -> bool: after normal target/range/can-attack checks, return true to
+  own the attack's startup instead of starting the ordinary interruptible windup.
+- `attack_delivery`(unit, target, damage, crit, attack, pierce) -> bool: after damage/crit and
+  attack-launch callbacks, return true to own delivery. Snapshot the payload and eventually use
+  `land_attack` to retain normal damage, item/rune on-hits and hit callbacks. The kit owns movement,
+  impact targetability checks, cancellation and recovery (Shadowsniper's committed sword strikes).
+- `hud`(ch, control): draw live kit feedback above the stats/ability panel without rebuilding choice buttons.
 - `tip_extra`(ch, slot, expanded) -> String: extra live lines under a tooltip (`"p"` = passive).
 - `bar_mark`(local_champion, unit) -> float: an HP value marked on other units' health bars, drawn only for that
   player (Sniff's Assassinate kill line; 0 = none). The itemtest step `bar_mark` prints it for the enemy.
@@ -869,6 +876,8 @@ Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Charac
 - **Named clips:** any extra clip (e.g. `q1`, `parry`, `bomb_throw`) can be played by an ability's `"anim"`,
   the `animation` effect's `clip` or a kit's `play_clip`; it follows the same `hit` / `land` timing rules.
   `fidget` can be a list (they take turns).
+  `"ignore_cc": true` keeps that action clip visible instead of the stun clip; this is visual only,
+  not CC immunity. A kit still owns whether the action continues (Shadowsniper's committed strikes).
 - **Walking transitions (optional):** `run_start` (pushing off into a run), `run_stop` (settling after a
   run) and `turn` (a sharp change of direction, drawn as a clockwise pivot on screen; add `turn_ccw` for the
   counter-clockwise one) play once over the real movement - nothing waits for them - and only outside animation

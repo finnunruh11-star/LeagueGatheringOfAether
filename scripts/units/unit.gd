@@ -341,6 +341,8 @@ func _act(delta: float) -> void:
 		if d <= attack_reach(attack_target):
 			face(attack_target.global_position)
 			if attack_cd <= 0.0 and can_attack() and not attack_target.is_protected():
+				if hooks.has("attack_start") and bool(hooks.attack_start.call(self, attack_target)):
+					return
 				attack_starting = true
 				winding_attack = attack_target
 				var period := 1.0 / maxf(stats.attack_speed, 0.05)
@@ -771,6 +773,8 @@ func perform_attack(t: Unit, _elapsed_windup: float) -> void:
 	trigger("attack_launch", t, null, {"crit_hit": crit})
 	if self is Champion and self.rune_state != null:
 		self.rune_state.launch_attack(t)
+	if hooks.has("attack_delivery") and bool(hooks.attack_delivery.call(self, t, dmg, crit, a, pierce)):
+		return
 	if a.ranged:
 		var p = world.spawn("projectile", {
 			"pos": muzzle(), "dir": (t.global_position - global_position).normalized(), "team": team,
@@ -1280,7 +1284,7 @@ func _update_statuses(delta: float) -> void:
 		if s.type == "shield" and s.has("decay"):
 			s.amount = maxf(s.amount - s.decay * delta, 0.0)
 		elif s.type == "slow" and s.has("decay_from"):
-			s.amount = s.decay_from * clampf(s.time / s.total, 0.0, 1.0)
+			s.amount = lerpf(float(s.get("decay_to", 0.0)), float(s.decay_from), clampf(s.time / s.total, 0.0, 1.0))
 			stats_dirty = true
 		elif s.type == "drowsy":
 			stats_dirty = true   # its slow grows every frame
@@ -2149,12 +2153,13 @@ func _set_sprite_form(form: String) -> void:
 func _sprite_state() -> Array:
 	if dead:
 		return ["death", _clips("death")[0]] if _clips("death") != null else ["idle", _clips("idle")[0]]
-	if flags & F_STUN and _clips("stun") != null:
+	var action = _action_clip() if _act_on else null
+	if flags & F_STUN and _clips("stun") != null and not (action != null and action.get("ignore_cc", false)):
 		_act_on = false
 		_oneshot = ""
 		return ["stun", _clips("stun")[0]]
 	if _act_on:
-		var c = _action_clip()
+		var c = action
 		if c != null and not _action_cancelled(c):
 			_oneshot = ""
 			return ["act%d" % _seen_seq, c]
