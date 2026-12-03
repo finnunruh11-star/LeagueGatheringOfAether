@@ -103,6 +103,7 @@ var _items_key := ""
 var _last_hp := -1.0
 var vignette: TextureRect
 var hurt_rect: TextureRect
+var slowmo_rect: TextureRect     # bullet-time vignette (World.slowmo), deep blue-violet at the screen edges
 var _hurt := 0.0
 var desat: ColorRect
 var _desat := 0.0
@@ -155,6 +156,9 @@ func _ready() -> void:
 	add_child(root)
 	ui_root = root
 	vignette = _vignette(root, Color(0, 0, 0, 0.55), 0.6)
+	slowmo_rect = _vignette(root, Color(0.1, 0.12, 0.32, 0.8), 0.35)
+	slowmo_rect.modulate.a = 0.0
+	slowmo_rect.visible = false
 	hurt_rect = _vignette(root, Color(0.85, 0.05, 0.02, 0.85), 0.45)
 	hurt_rect.modulate.a = 0.0
 	flash_rect = ColorRect.new()
@@ -527,6 +531,12 @@ func _vignette(parent: Control, col: Color, inner: float) -> TextureRect:
 ## Red screen-edge flash when the local champion takes damage.
 func hurt(frac: float) -> void:
 	_hurt = clampf(maxf(_hurt, 0.25 + frac * 3.0), 0.0, 1.0)
+
+
+## Bullet time for the local player (0 = off, 1 = fully slowed): darkened, cooled screen edges.
+func set_slowmo(k: float) -> void:
+	slowmo_rect.visible = k > 0.005
+	slowmo_rect.modulate.a = k
 
 
 ## A brief full-screen flash in `col` (its alpha is the peak strength), e.g. a perfect parry.

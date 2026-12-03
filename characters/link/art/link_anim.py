@@ -165,8 +165,11 @@ def solve(R, p):
         G = sp @ V(p["hand" + s])
         A = V(p["aim" + s]).normalized()
         F = (G - S) - A * (G - S).dot(A)
-        if F.length < 0.05:
-            F = V((0, 0, -1)) - A * A.z
+        # as the arm lines up with the held item the fist turns knuckles-down (continuous, perpendicular to the aim)
+        dn = V((0, 0, -1)) + A * A.z
+        if dn.length < 1e-4:
+            dn = V((1, 0, 0)) - A * A.x
+        F = F + dn.normalized() * max(0.0, 0.08 - F.length)
         F.normalize()
         if p["roll" + s]:
             F = Matrix.Rotation(p["roll" + s] * D2R, 3, A) @ F
@@ -264,6 +267,34 @@ def bone_point(R, M, bone, rest_point):
     return M[bone] @ R.irest[bone] @ V(rest_point)
 
 
+def fk_deltas(p):
+    """Rig-space delta transforms of the FK bones (hips .. head, shoulders) for pose p, as in solve()
+    but without the rig (link_clips uses it to aim an arm from its real shoulder). Excludes rot/move."""
+    B = model.BONES
+
+    def local(bone, R3):
+        h = V(B[bone][0])
+        return Matrix.Translation(h) @ R3 @ Matrix.Translation(-h)
+    D = {"hips": Matrix.Translation(V(p["body"])) @ local("hips", rot3(*p["hips"]))}
+    for b, par in (("spine", "hips"), ("chest", "spine"), ("neck", "chest"), ("head", "neck")):
+        D[b] = D[par] @ local(b, rot3(*p[b]))
+    for s, sg in (("L", 1), ("R", -1)):
+        lift, fwd = p["sh" + s]
+        D["shoulder." + s] = D["chest"] @ local("shoulder." + s, Matrix.Rotation(-sg * fwd * D2R, 4, "Z") @ Matrix.Rotation(sg * lift * D2R, 4, "X"))
+    return D
+
+
+def shoulder_joint(p, side):
+    """Rig-space shoulder joint (head of the upper arm) of pose p."""
+    return fk_deltas(p)["shoulder." + side] @ V(model.BONES["upper_arm." + side][0])
+
+
+def hand_carry(p):
+    """The chest's translation that carries the hand targets (see solve)."""
+    h = V(model.BONES["chest"][0])
+    return fk_deltas(p)["chest"] @ h - h
+
+
 # ------------------------------------------------------------------------ interpolation ---
 
 def _lerp(a, b, t):
@@ -316,6 +347,18 @@ CHAIN_SETTINGS = {  # stiffness (1/s), damping (1/s), drag (1/s), collision marg
     "skirt": (15.0, 5.5, 2.4, 0.018, 0.6, ("thigh.L", "thigh.R", "torso")),
     "hair": (32.0, 6.0, 1.4, 0.006, 0.5, ("headball",)),
 }
+# spring parts (CONTRACT §5.4, link_model.CHAINS): a damped spring pulls each point toward where the rigid
+# part would be (frame-rate independent): natural frequency (Hz), damping ratio, gravity scale, air drag
+# (1/s), collision margin, colliders, max swing (deg, the straps stop it). Lag + overshoot, settled in ~0.3 s.
+SPRING_SETTINGS = {
+    "scab": (5.0, 0.5, 0.2, 0.0, 0.03, ("torso", "thigh.L"), 8.0),
+    "sling": (4.5, 0.5, 0.2, 0.0, 0.03, ("torso",), 10.0),
+    "pouch": (2.8, 0.3, 0.8, 0.0, 0.012, ("thigh.L",), 30.0),
+    "slate": (3.2, 0.3, 0.5, 0.0, 0.012, ("thigh.R",), 22.0),
+    "strap": (3.0, 0.3, 0.7, 1.2, 0.01, ("thigh.L", "thigh.R"), 45.0),
+}
+# gear that rides on a spring part when stowed: (spring chain, socket, pose weight)
+STOWED = (("scab", "sword", "swordback"), ("sling", "shield", "shieldback"))
 CAPSULE_R = {"thigh.L": 0.062, "thigh.R": 0.062}
 
 
@@ -327,6 +370,7 @@ class Sim:
     def __init__(self, R):
         self.R = R
         self.state = {}
+        self.tprev = {}                 # spring parts: previous targets (target velocity)
 
     def _targets(self, M, name):
         pts, parent, _ = self.R.chains[name]
@@ -354,20 +398,39 @@ class Sim:
     def step(self, M, dt, wind):
         caps = self.colliders(M)
         for name in self.R.chains:
-            k_s, k_d, k_drag, margin, grav, cols = CHAIN_SETTINGS[chain_kind(name)]
+            kind = chain_kind(name)
             tg = self._targets(M, name)
             if name not in self.state:
                 self.state[name] = ([q.copy() for q in tg], [q.copy() for q in tg])
+                self.tprev[name] = [q.copy() for q in tg]
             cur, prev = self.state[name]
-            ks = 1 - math.exp(-k_s * dt)
-            keep = math.exp(-k_d * dt)
             new = [tg[0].copy()]
-            for i in range(1, len(cur)):
-                v = (cur[i] - prev[i]) / dt
-                acc = V((0, 0, -9.8)) * grav + (V(wind) - v) * k_drag
-                q = cur[i] + (cur[i] - prev[i]) * keep + acc * dt * dt
-                q = q + (tg[i] - q) * ks
-                new.append(q)
+            if kind in SPRING_SETTINGS:
+                f, zeta, grav, k_drag, margin, cols, amax = SPRING_SETTINGS[kind]
+                w = 2 * math.pi * f
+                tp = self.tprev[name]
+                for i in range(1, len(cur)):
+                    v = (cur[i] - prev[i]) / dt
+                    vt = (tg[i] - tp[i]) / dt
+                    acc = (tg[i] - cur[i]) * (w * w) + (vt - v) * (2 * zeta * w) + V((0, 0, -9.8)) * grav + (V(wind) - v) * k_drag
+                    new.append(cur[i] + (v + acc * dt) * dt)
+                for i in range(1, len(new)):        # the straps stop the swing at amax from the rigid direction
+                    d, t = new[i] - new[i - 1], tg[i] - tg[i - 1]
+                    if d.length > 1e-9 and d.angle(t, 0.0) > amax * D2R:
+                        ax = t.cross(d)
+                        if ax.length > 1e-9:
+                            new[i] = new[i - 1] + (Matrix.Rotation(amax * D2R, 3, ax.normalized()) @ t.normalized()) * d.length
+                self.tprev[name] = [q.copy() for q in tg]
+            else:
+                k_s, k_d, k_drag, margin, grav, cols = CHAIN_SETTINGS[kind]
+                ks = 1 - math.exp(-k_s * dt)
+                keep = math.exp(-k_d * dt)
+                for i in range(1, len(cur)):
+                    v = (cur[i] - prev[i]) / dt
+                    acc = V((0, 0, -9.8)) * grav + (V(wind) - v) * k_drag
+                    q = cur[i] + (cur[i] - prev[i]) * keep + acc * dt * dt
+                    q = q + (tg[i] - q) * ks
+                    new.append(q)
             pts = self.R.chains[name][0]
             for _ in range(2):
                 for i in range(1, len(new)):
@@ -385,8 +448,21 @@ class Sim:
                     new[i] = new[i - 1] + d.normalized() * Lseg
             self.state[name] = (new, cur)
 
-    def apply(self, M):
+    def apply(self, M, p=None, settle=0.0):
+        """Simulated chains into M; gear stowed on a spring part (p's swordback / shieldback) rides along.
+        settle (0..1) eases the spring parts back to rest (the end of one-shots, so the next clip starts seamlessly)."""
+        rigid = {}
         for name, (pts, parent, bones) in self.R.chains.items():
             cur = self.state[name][0]
+            rigid[name] = M[bones[0]].copy()
+            spring = chain_kind(name) in SPRING_SETTINGS
             for i, b in enumerate(bones):
-                M[b] = basis(cur[i], cur[i + 1] - cur[i], M[b].col[2].xyz)
+                m = basis(cur[i], cur[i + 1] - cur[i], M[b].col[2].xyz)
+                M[b] = blend_matrix(m, M[b], settle) if spring and settle > 0 else m
+        if p is None:
+            return
+        for name, sock, key in STOWED:
+            w = min(p[key], 1.0)
+            if w > 1e-4 and name in rigid:
+                D = M[self.R.chains[name][2][0]] @ rigid[name].inverted()
+                M[sock] = blend_matrix(M[sock], D @ M[sock], w)

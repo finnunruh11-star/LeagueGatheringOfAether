@@ -8,6 +8,10 @@
             render clips to <out_dir>/<clip>/<dir>_<frame>.png and update <out_dir>/manifest.json
     blender -b --factory-startup -P link_render.py -- blend <file.blend> [all|name,name]
             save the rigged model with every clip baked into a named Action
+    blender -b --factory-startup -P link_render.py -- sockets <out.json> [all|name,name]
+            bake only (no rendering): socket points of every frame/direction -> ../sockets.json (CONTRACT §7)
+    blender -b --factory-startup -P link_render.py -- meta <out.json> [all|name,name]
+            clip metadata (frames, fps, marks, extra) for `link_sheets.py marks` (no rendering)
 then `python link_sheets.py <out_dir> ..` packs the sheets and writes ../sprite.json.
 
 Same camera, ortho scale (74.667 px per meter), lighting and ground shadow as
@@ -182,6 +186,7 @@ def set_ground(mode):
 # ------------------------------------------------------------------------- baking clips ---
 
 SUB = 8                 # simulation substeps per frame
+SETTLE = 3              # one-shots: frames over which the spring parts ease back to rest at the end
 
 
 def bake(R, clip):
@@ -235,7 +240,11 @@ def bake(R, clip):
             M = A.solve(R, p)
         if R.warn:
             warn[f] = sorted(set(R.warn))
-        sim.apply(M)
+        st = 0.0
+        if not clip.loop and f > clip.frames - 1 - SETTLE:     # spring parts ease to rest at the end of one-shots
+            u = (f - (clip.frames - 1 - SETTLE)) / SETTLE
+            st = u * u * (3 - 2 * u)
+        sim.apply(M, p, st)
         out[f] = {"basis": A.to_basis(R, M), "M": {k: m.copy() for k, m in M.items()}, "shown": clip.shown(f), "ground": clip.ground_at(f),
                   "f": f}
     if warn:
@@ -272,6 +281,143 @@ def check(names):
         t0 = time.time()
         frames = bake(R, clip)
         print(f"BAKED {clip.name}: {len(frames)} frames in {time.time() - t0:.2f}s", flush=True)
+
+
+# ------------------------------------------------------------------------------ sockets ---
+
+SOCKET_NAMES = ("sword_tip", "sword_base", "hand_sword", "hand_item", "item_tip", "shield", "bow", "head", "chest")
+BLADE_SUB = 4           # blade samples per frame
+
+
+def socket_points(R, M, shown, P):
+    """Armature-space points of SOCKET_NAMES for one solved frame (CONTRACT §7). P = model.socket_points()."""
+    def at(key):
+        bone, q = P[key]
+        return A.bone_point(R, M, bone, q)
+    hand_item = at("hand_item")
+    item = next((A.bone_point(R, M, "item.R", model.PROP_POINTS[g]) for g in model.ITEM_TIP_ORDER if g in shown), hand_item)
+    bow = at("arrow_tip") if "arrow" in shown else hand_item       # the bow's grip is the right grip
+    return [at("sword_tip"), at("sword_base"), at("hand_sword"), hand_item, item, at("shield"), bow, at("head"), at("chest")]
+
+
+class Projector:
+    """Armature-space point -> [x, y, z] sprite pixels relative to the anchor (the projected origin, as
+    anchor_px): +x right, +y down, z = toward the camera. The rig turns per direction like set_direction."""
+
+    def __init__(self, sc, cam, rig):
+        from bpy_extras.object_utils import world_to_camera_view
+        self.w2c, self.sc, self.cam = world_to_camera_view, sc, cam
+        self.ax, self.ay = anchor_px(sc, cam)
+        self.z0 = world_to_camera_view(sc, cam, Vector((0, 0, 0))).z
+        self.k = FRAME_PX / ORTHO
+        self.dirs = []
+        for d in range(8):
+            set_direction(rig, d)
+            bpy.context.view_layer.update()
+            self.dirs.append(rig.matrix_world.copy())
+        set_direction(rig, 0)
+
+    def __call__(self, d, p):
+        co = self.w2c(self.sc, self.cam, self.dirs[d] @ p)
+        return [round(co.x * FRAME_PX - self.ax), round((1 - co.y) * FRAME_PX - self.ay), round((self.z0 - co.z) * self.k)]
+
+
+def clip_sockets(R, proj, clip, P):
+    """sockets.json entry of one clip: every frame of the bake, plus the dense blade path if the clip has one."""
+    frames = bake(R, clip)
+    pts = [socket_points(R, fr["M"], fr["shown"], P) for fr in frames]
+    # the Light Arrow leaves `bow` on the release (hit) frame: there it is the nocked arrow's tip of the frame before
+    h, ib = clip.hit, SOCKET_NAMES.index("bow")
+    if h is not None and 0 < h < clip.frames and "arrow" in frames[h - 1]["shown"] and "arrow" not in frames[h]["shown"] \
+            and "bow" in frames[h]["shown"]:
+        pts[h][ib] = pts[h - 1][ib]
+    entry = {"frames": clip.frames, "d": [[v for f in pts for p in f for v in proj(d, p)] for d in range(8)]}
+    if clip.blade:
+        a, b = clip.blade
+        tip, base = P["sword_tip"][1], P["sword_base"][1]
+        samples = []
+        for i in range((b - a) * BLADE_SUB + 1):
+            t = a + i / BLADE_SUB
+            p = clip.pose_at(t)
+            if i % BLADE_SUB == 0 and round(t) in clip.over:        # whole frames exactly as baked
+                p = A.pose(p, **clip.over[round(t)])
+            M = A.solve(R, p)
+            samples.append((A.bone_point(R, M, "sword", tip), A.bone_point(R, M, "sword", base)))
+        entry["blade"] = {"sub": BLADE_SUB, "from": a, "to": b,
+                          "d": [[v for q in samples for p in q for v in proj(d, p)] for d in range(8)]}
+    return entry
+
+
+def write_sockets(path, clips_out, order):
+    """Merge into an existing file (partial rebuilds), contract order, one compact line per clip."""
+    old = {}
+    if os.path.exists(path):
+        with open(path) as fh:
+            old = json.load(fh).get("clips", {})
+    old.update(clips_out)
+    names = [n for n in order if n in old]
+    head = json.dumps({"version": 1, "names": list(SOCKET_NAMES)})
+    lines = [head[:-1] + ', "clips": {']
+    for i, n in enumerate(names):
+        lines.append(" " + json.dumps(n) + ": " + json.dumps(old[n], separators=(",", ":")) + ("," if i < len(names) - 1 else ""))
+    lines.append("}}")
+    text = "\n".join(lines) + "\n"
+    json.loads(text)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    return len(names), len(text)
+
+
+def sockets(out_path, names):
+    """Bake (no rendering) and write the socket file (CONTRACT §7) for the selected clips."""
+    import link_clips as C
+    sc, cam, rig, parts, props = build()
+    R = A.RigData(rig)
+    proj = Projector(sc, cam, rig)
+    P = model.socket_points()
+    out = {}
+    t0 = time.time()
+    for clip in select_clips(C, names):
+        out[clip.name] = clip_sockets(R, proj, clip, P)
+        print(f"SOCKETS {clip.name}: {clip.frames} frames" + (f", blade {clip.blade[0]}-{clip.blade[1]}" if clip.blade else ""), flush=True)
+        for line in reach_report(clip, out[clip.name]):
+            print(line, flush=True)
+    n, size = write_sockets(out_path, out, [c.name for c in C.all_clips()])
+    print(f"WROTE {out_path}: {n} clips, {size / 1024:.0f} KB in {time.time() - t0:.0f}s", flush=True)
+
+
+# the engine's facing per sheet row (screen, y down) and the unit position in anchor coordinates
+FACING = ((1, 0), (0.7071, 0.7071), (0, 1), (-0.7071, 0.7071), (-1, 0), (-0.7071, -0.7071), (0, -1), (0.7071, -0.7071))
+UNIT = (0, -49)
+
+
+def reach_report(clip, entry):
+    """REACH: the hit frame's blade tip relative to the unit position, along the row's facing (the engine's
+    measure); RING: the farthest tip from the unit position over the blade path (spins)."""
+    N = len(SOCKET_NAMES)
+    lines = []
+    if clip.hit is not None and clip.blade:
+        o = clip.hit * N * 3
+        r = [round((entry["d"][d][o] - UNIT[0]) * FACING[d][0] + (entry["d"][d][o + 1] - UNIT[1]) * FACING[d][1]) for d in range(8)]
+        lines.append(f"REACH {clip.name} f{clip.hit}: " + " ".join(f"d{d}:{v}" for d, v in enumerate(r)))
+    if clip.blade:
+        ring = []
+        for d in range(8):
+            b = entry["blade"]["d"][d]
+            ring.append(round(max(math.hypot(b[i] - UNIT[0], b[i + 1] - UNIT[1]) for i in range(0, len(b), 6))))
+        lines.append(f"RING {clip.name} f{clip.blade[0]}-{clip.blade[1]}: " + " ".join(f"d{d}:{v}" for d, v in enumerate(ring)))
+    return lines
+
+
+def meta(out_path, names):
+    """Clip metadata as in the render manifest (frames, fps, marks, extra) without rendering, for
+    `link_sheets.py marks` (updates the marks in sprite.json in place, no repack)."""
+    import link_clips as C
+    clips = [{"name": c.name, "frames": c.frames, "fps": c.fps, "loop": c.loop, "hit": c.hit, "land": c.land, "extra": c.extra,
+              "stride": c.stride} for c in select_clips(C, names)]
+    with open(out_path, "w") as fh:
+        json.dump({"clips": clips}, fh, indent=1)
+    print(f"WROTE {out_path}: {len(clips)} clips")
 
 
 def render_clips(names, out_dir, dirs=range(8), samples=16):
@@ -337,7 +483,7 @@ def settle_pose(R, rig, p, steps=240):
     M = A.solve(R, p)
     for _ in range(steps):
         sim.step(M, 1 / 160, p["wind"])
-    sim.apply(M)
+    sim.apply(M, p)
     for name, m in A.to_basis(R, M).items():
         rig.pose.bones[name].matrix_basis = m
 
@@ -497,3 +643,8 @@ if __name__ == "__main__":
     elif argv and argv[0] == "blend":
         names = [] if len(argv) < 3 or argv[2] == "all" else argv[2].split(",")
         save_blend(argv[1], names)
+    elif argv and argv[0] == "sockets":
+        # sockets <out.json> [name,name|batch|all]
+        sockets(argv[1], [] if len(argv) < 3 or argv[2] == "all" else argv[2].split(","))
+    elif argv and argv[0] == "meta":
+        meta(argv[1], [] if len(argv) < 3 or argv[2] == "all" else argv[2].split(","))

@@ -1166,11 +1166,17 @@ static func _add(u: Unit, s: Dictionary, e: Dictionary, ctx: Dictionary) -> void
 static func _hit(e: Dictionary, ctx: Dictionary, u: Unit) -> Dictionary:
 	var from: Vector2 = ctx.get("origin", u.global_position)
 	var ang: float = (u.global_position - from).angle() if from.distance_to(u.global_position) > 1.0 else Vector2(ctx.get("dir", Vector2.RIGHT)).angle()
-	return {"vfx": str(e.get("vfx", "ability")), "col": _color(e, ctx), "dir": ang,
+	var hit := {"vfx": str(e.get("vfx", "ability")), "col": _color(e, ctx), "dir": ang,
 		"ability": str(ctx.get("src_slot", "")), "item": str(ctx.get("item", "")), "aoe": bool(ctx.get("aoe", false)),
 		"proc": bool(ctx.get("proc", false)), "onhit": bool(e.get("onhit", ctx.get("onhit", false))),
 		"attack": bool(e.get("attack", false)), "raw": bool(e.get("raw", false)), "targeted": bool(ctx.get("targeted", false)),
 		"unblockable": bool(ctx.get("unblockable", false)), "from": from}
+	# "knock" (px the victim's sprite is shoved) and "impact" (an effect where the hit lands), as on basic attacks.
+	if e.has("knock"):
+		hit.kn = num(e.knock, ctx, 0.0)
+	if e.has("impact"):
+		hit.im = str(e.impact)
+	return hit
 
 
 static func _cc_time(u: Unit, e: Dictionary, ctx: Dictionary, def: float) -> float:

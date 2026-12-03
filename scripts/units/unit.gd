@@ -36,7 +36,7 @@ const NET_BASE := 26
 const HARD_CC := ["stun", "root", "slow", "silence", "dot", "grievous", "taunt", "drowsy", "sleep", "pin"]
 const CC_TYPES := ["stun", "root", "slow", "silence", "taunt", "drowsy", "sleep", "pin"]
 const WAKE_GRACE := 0.33     # a unit woken from "sleep" carries a "woke" mark this long (e.g. Darkrai's R may still target it)
-const TRANSITIONS := ["run_start", "run_stop", "turn"]   # optional one-shot clips around walking
+const TRANSITIONS := ["run_start", "run_stop", "turn", "turn_ccw"]   # optional one-shot clips around walking
 const COMBAT_TIME := 3.0
 const BOND_CAP := 2.0       # Bond of Life can't grow past this many times max HP (unless an effect sets "max")
 const BOND_COLOR := Color(0.9, 0.18, 0.38)
@@ -157,6 +157,15 @@ var _walk_was := false
 var _walk_since := 0.0
 var _turn_ref := 0.0
 var _fidget_i := 0
+var _vis_face := 0.0        # the direction the sprite shows: turns toward face_angle at sprite_info.turn_rate
+var _vis_face_on := false
+var _cut := false           # the shown action was just cut short by walking (fades out over sprite_info.blend_out)
+var lean := Vector2.ZERO    # cosmetic lean-in of the sprite toward an attack's target (see lunge())
+var _lean := {}             # {vec, in, hold, out, t, seq} the lean being played, or {}
+var time_warp := 1.0        # cosmetic clock rate of the body's jump arc (bullet time, see warp())
+var _warp := {}             # {from, to, t, dur} while time_warp eases toward a new rate
+var shown_clip = null       # the sprite clip shown right now (its frame is sprite.frame, its row _row)
+var _frame_f := -1.0        # actions: the exact (fractional) frame shown right now; -1 otherwise
 var anim_windup := 0.0      # seconds from its start to its hit frame
 var anim_span := 0.0        # attacks: the recovery after the hit; casts: the dash it started
 var _action_time := -100.0
@@ -344,6 +353,8 @@ func _act(delta: float) -> void:
 					if ov is Dictionary and bool(ov.get("finisher_anim", false)):
 						variant = ACT_FINISHER
 				start_action(ANIM_ATTACK, variant, duration, minf(0.3, (period - duration) * 0.8))
+				if attack_def.get("lunge") is Dictionary and not attack_def.ranged:
+					_send_attack_lunge(attack_target, duration, variant)
 			return
 		if can_move():
 			_move_toward(attack_target.global_position, delta, true)
@@ -403,7 +414,53 @@ func attack_reach(t) -> float:
 	return stats.attack_range + radius + t.radius
 
 
+## Host: an attack with "lunge" leans this unit's sprite toward its target just far enough for the weapon to
+## meet the target's body in the hit frame (sent to every peer as a "lunge" fx; positions never change).
+func _send_attack_lunge(t: Unit, windup: float, variant: int) -> void:
+	if sprite_info == null or not is_instance_valid(t):
+		return
+	var to := t.global_position - global_position
+	if to.length() < 1.0:
+		return
+	var dir := to.normalized()
+	var list = _clips("attack_finisher") if variant == ACT_FINISHER else _clips("attack")
+	var clip = list[variant % list.size()] if list != null else null
+	var need := lean_needed(t, dir, clip, int(clip.hit) if clip != null else 0, attack_def.lunge)
+	if need >= 1.0:
+		world.fx("lunge", {"v": net_id, "x": dir.x * need, "y": dir.y * need, "at": windup, "r": minf(windup, 0.16),
+			"h": 0.06 + float(attack_def.get("hitstop", 0.0)), "b": 0.22, "q": anim_seq})
+
+
+## How far (px along `dir`) this unit's sprite must lean for the weapon tip ("sword_tip" socket, else about an
+## arm and a blade) in `frame` of `clip` to bite into `t`'s body, capped by `spec` {max, max_vertical, bite}.
+func lean_needed(t: Unit, dir: Vector2, clip, frame: int, spec: Dictionary) -> float:
+	var reach := radius * 1.6
+	var tip := socket_offset(clip, frame, sprite_row(dir.angle()), "sword_tip")
+	if tip != Vector3.INF:
+		reach = maxf(Vector2(tip.x, tip.y).dot(dir), 0.0)
+	var near := INF
+	for corner in t.body_box():
+		near = minf(near, (t.global_position + Vector2(corner) - global_position).dot(dir))
+	var mx := float(spec.get("max", 40.0))
+	mx = lerpf(mx, float(spec.get("max_vertical", mx)), absf(dir.y))
+	return clampf(near + float(spec.get("bite", 10.0)) - reach, 0.0, mx)
+
+
+## Corners of the unit's visible body relative to its position (about ±0.4 radius wide, from its feet up most
+## of its sprite's height; a circle's box for units drawn without sheets).
+func body_box() -> Array:
+	var hw := radius * 0.4
+	if sprite_info == null or _procedural():
+		return [Vector2(-hw, -radius * 0.8), Vector2(hw, -radius * 0.8), Vector2(-hw, radius * 0.8), Vector2(hw, radius * 0.8)]
+	var feet: float = float(sprite_info.offset.y) * stats.size
+	var h: float = float(sprite_info.top) * float(sprite_info.scale) * stats.size * 0.9
+	return [Vector2(-hw, feet - h), Vector2(hw, feet - h), Vector2(-hw, feet), Vector2(hw, feet)]
+
+
 func attack_windup_ratio() -> float:
+	# attack "windup_ratio": the share of the attack period spent winding up (a snappier or heavier swing).
+	if attack_def.has("windup_ratio"):
+		return float(attack_def.windup_ratio)
 	return 0.32 if is_champion else 0.40
 
 
@@ -535,19 +592,101 @@ func start_action(kind: int, variant: int, windup: float, span := 0.0, clip := "
 
 
 ## Plays a named sprite clip as an action (e.g. "parry"). `hold` keeps walking from cutting it off
-## before its committed part (up to "land", else the end) has played.
+## before its committed part (up to "land", else the end) has played. A `windup` (seconds to its "hit"
+## frame) holds the cast pose that long. A clip with a "move_variant" plays that clip instead while the
+## unit is moving (e.g. a catch over running legs).
 func play_clip(clip: String, windup := 0.0, hold := false) -> void:
+	if sprite_info != null and sprite_info.clips.has(clip) and velocity.length_squared() > 100.0:
+		var mv := str(sprite_info.clips[clip][0].get("move_variant", ""))
+		if mv != "" and sprite_info.clips.has(mv):
+			clip = mv
 	var span := 0.0
 	if hold and sprite_info != null and sprite_info.clips.has(clip):
 		var c: Dictionary = sprite_info.clips[clip][0]
 		var h := maxi(int(c.hit), 0)
 		span = float(int(c.land) - h if int(c.land) > int(c.hit) else int(c.frames) - h) / float(c.fps)
 	start_action(ANIM_CAST, 0, windup, span, clip)
+	if windup > 0.0:
+		set_anim_lock(ANIM_CAST, windup + 0.05)
 
 
-## Cosmetic hit-stop: the sprite freezes (and shivers) for `seconds`; the simulation keeps running.
-func hit_stop(seconds: float) -> void:
+## Cosmetic hit-stop: the sprite freezes (and shivers) for `seconds`; the simulation keeps running. `striker`: this
+## unit landed the hit - if its action is a moment short of its hit frame (the sprite clock trails the game clock a
+## little), it jumps there first, so the freeze holds the impact pose rather than the swing before it.
+func hit_stop(seconds: float, striker := false) -> void:
 	_stop = maxf(_stop, seconds)
+	if striker and _act_on and anim_windup > 0.0 and _clip_t < anim_windup and anim_windup - _clip_t < 0.12:
+		_clip_t = anim_windup
+
+
+## Cosmetic lean-in: the sprite (never the unit) moves by `vec` px so that it is fully there `at` seconds into the
+## action, easing in over the last `rise` seconds before that (with the swing), holds `hold` seconds and eases back
+## over `back` seconds. `seq` is the action (anim_seq) it belongs to: it starts with that action's animation on every
+## peer, and stops early if another action replaces it or the windup is cancelled.
+func lunge(vec: Vector2, at: float, rise: float, hold: float, back: float, seq := -1) -> void:
+	_lean = {"vec": vec, "at": maxf(at, 0.0), "rise": clampf(rise, 0.01, maxf(at, 0.01)), "hold": maxf(hold, 0.0),
+		"back": maxf(back, 0.01), "t": 0.0, "seq": seq, "on": false, "k": 0.0, "cancelled": false}
+	if seq < 0 or (seq == _seen_seq and _act_on):
+		_lean.on = true
+		_lean.t = _clip_t if seq >= 0 else 0.0
+
+
+## Lean phases: rise (eased in over `rise` before `at`), hold, back (eased out). Cancelled leans ease back
+## from where they got to.
+func _tick_lean(dt: float) -> void:
+	if _lean.is_empty():
+		lean = Vector2.ZERO
+		return
+	if not bool(_lean.on):
+		_lean.t = float(_lean.t) + dt
+		if float(_lean.t) > 0.5:      # its action never showed up here
+			_lean = {}
+			lean = Vector2.ZERO
+		return
+	var t: float = float(_lean.t) + dt
+	_lean.t = t
+	if not bool(_lean.cancelled) and t < float(_lean.at) and int(_lean.seq) >= 0 and (int(_lean.seq) != _seen_seq or not _act_on):
+		_lean.cancelled = true
+		_lean.at = t
+		_lean.hold = 0.0
+	var at: float = _lean.at
+	var k: float
+	if t < at:
+		var u := clampf((t - (at - float(_lean.rise))) / float(_lean.rise), 0.0, 1.0)
+		k = u * u * (3.0 - 2.0 * u)
+		_lean.k = k
+	else:
+		var peak: float = float(_lean.k) if bool(_lean.cancelled) else 1.0
+		var u := (t - at - float(_lean.hold)) / float(_lean.back)
+		if u <= 0.0:
+			k = peak
+		elif u < 1.0:
+			k = peak * (1.0 - u * u * (3.0 - 2.0 * u))
+		else:
+			_lean = {}
+			lean = Vector2.ZERO
+			return
+	lean = Vector2(_lean.vec) * k
+
+
+## Cosmetic bullet time for the body's jump arc: its clock eases to `rate` over `dur` seconds (smoothstep). The host
+## slows the real movement by the same time_warp, so every peer sees the same height at the same place.
+func warp(rate: float, dur: float) -> void:
+	if dur <= 0.0:
+		time_warp = rate
+		_warp = {}
+	else:
+		_warp = {"from": time_warp, "to": rate, "t": 0.0, "dur": dur}
+
+
+func _tick_warp(delta: float) -> void:
+	if _warp.is_empty():
+		return
+	_warp.t = float(_warp.t) + delta
+	var u := clampf(float(_warp.t) / float(_warp.dur), 0.0, 1.0)
+	time_warp = lerpf(float(_warp.from), float(_warp.to), u * u * (3.0 - 2.0 * u))
+	if u >= 1.0:
+		_warp = {}
 
 
 ## Cosmetic jump arc: the body rises to `height` above the ground and lands after `seconds`. `from` >= 0
@@ -681,7 +820,16 @@ func land_attack(t, dmg: float, crit := false, a = null, pierce := false, shot_d
 	var ad: Dictionary = a if a is Dictionary else attack_def
 	var dir: Vector2 = t.global_position - global_position
 	var dtype := attack_damage_type(t, ad)
-	t.take_damage(dmg, self, dtype, {"vfx": attack_hit_style(ad), "col": ad.color, "dir": dir.angle(), "attack": true, "crit": crit})
+	var hit := {"vfx": attack_hit_style(ad), "col": ad.color, "dir": dir.angle(), "attack": true, "crit": crit}
+	if float(ad.get("knock", 0.0)) > 0.0:
+		hit.kn = float(ad.knock)
+	if str(ad.get("impact", "")) != "":
+		hit.im = str(ad.impact)
+	var dealt: float = t.take_damage(dmg, self, dtype, hit)
+	# "hitstop": attacker and victim freeze for a moment on a landed melee hit (and the attacker's camera punches).
+	if dealt > 0.0 and float(ad.get("hitstop", 0.0)) > 0.0 and not ad.ranged:
+		world.fx("hitstop", {"v": [net_id, t.net_id], "d": float(ad.hitstop) * (1.35 if crit else 1.0), "p": t.global_position,
+			"a": dir.angle(), "s": net_id, "pu": float(ad.get("punch", 0.0)) * (1.4 if crit else 1.0)})
 	if pierce:
 		_pierce(t, dmg, dtype, ad, crit, shot_dir)
 	if not ad.on_hit.is_empty():
@@ -1423,6 +1571,11 @@ func _update_anim() -> void:
 	elif anim_lock_kind == ANIM_ATTACK and not attack_starting and recovery_lock <= 0.0 and velocity.length_squared() > 100.0:
 		anim_lock = 0.0
 		anim = ANIM_WALK
+	elif anim_lock_kind == ANIM_CAST and anim_lock > 0.0 and windup_left <= 0.0 and forced == null and velocity.length_squared() > 100.0:
+		# A cast that went off doesn't hold its pose while the unit walks away (it would skate): the clip
+		# cuts into the walk (see _action_cancelled; clips with a "land" mark finish their committed part).
+		anim_lock = 0.0
+		anim = ANIM_WALK
 	elif anim_lock > 0.0:
 		anim = anim_lock_kind
 	elif velocity.length() > 10.0:
@@ -1497,6 +1650,174 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 
 # ---------------------------------------------------------------- visuals ---
 
+## Sockets (sprite.json "sockets"): named points on the character in every frame. Offset of socket `name`
+## in frame `frame` of `clip` seen in direction row `row`: x/y in px from the unit's position (sprite offset,
+## scale and size applied; lean, kick and lift not included), z = px toward the camera. Vector3.INF if the
+## sprite has no such socket.
+func socket_offset(clip, frame: int, row: int, socket_name: String) -> Vector3:
+	if sprite_info == null or not (clip is Dictionary):
+		return Vector3.INF
+	var si = sprite_info.get("socket_index", {}).get(socket_name)
+	var sk: Dictionary = clip.get("sockets", {})
+	if si == null or sk.is_empty():
+		return Vector3.INF
+	var d: Array = sk.d
+	var arr: PackedFloat32Array = d[clampi(row, 0, d.size() - 1)]
+	var i: int = (clampi(frame, 0, int(clip.frames) - 1) * int(sprite_info.socket_names.size()) + int(si)) * 3
+	var s: float = sprite_info.scale * stats.size
+	var off: Vector2 = sprite_info.offset * stats.size
+	return Vector3(off.x + arr[i] * s, off.y + arr[i + 1] * s, arr[i + 2] * s)
+
+
+## World position of socket `name` in the frame shown right now (with lean, kick and lift), Vector2.INF if unknown.
+func socket(socket_name: String) -> Vector2:
+	if sprite == null or shown_clip == null:
+		return Vector2.INF
+	var o := socket_offset(shown_clip, sprite.frame, _row, socket_name)
+	if o == Vector3.INF:
+		return Vector2.INF
+	return global_position + _body_offset() + Vector2(o.x, o.y)
+
+
+## Where socket `socket_name` is in the hit frame of the action shown right now (else in the frame shown), in world
+## space with the sprite's lean and lift; Vector2.INF without sockets. Things released on the hit frame (a thrown
+## item, a shot) start there even if the sprite has moved on a frame or two.
+func action_socket(socket_name: String) -> Vector2:
+	if sprite == null or shown_clip == null:
+		return Vector2.INF
+	var f: int = int(shown_clip.hit) if _act_on and int(shown_clip.hit) >= 0 else sprite.frame
+	var o := socket_offset(shown_clip, f, _row, socket_name)
+	if o == Vector3.INF:
+		return Vector2.INF
+	return global_position + _body_offset() + Vector2(o.x, o.y)
+
+
+## Where the weapon tip ("sword_tip") is in the hit frame of the action shown right now (else in the frame shown),
+## in world space with the sprite's lean; Vector2.INF without sockets.
+func weapon_tip() -> Vector2:
+	return action_socket("sword_tip")
+
+
+## The sheet row that shows direction `angle` (radians).
+func sprite_row(angle: float) -> int:
+	if sprite_info == null or int(sprite_info.dirs) <= 1:
+		return 0
+	var sector := TAU / int(sprite_info.dirs)
+	return posmod(roundi((angle - float(sprite_info.first_dir)) / sector), int(sprite_info.dirs))
+
+
+## Blade samples of `clip` (its sprite "blade" block) in direction `row` between fractional frames `f0` and `f1`:
+## [[time frame, tip Vector3, base Vector3], ...] in the same units as socket_offset. [] without blade data.
+func blade_path(clip, row: int, f0: float, f1: float) -> Array:
+	var out := []
+	if sprite_info == null or not (clip is Dictionary) or (clip.get("blade", {}) as Dictionary).is_empty():
+		return out
+	var b: Dictionary = clip.blade
+	var d: Array = b.d
+	var arr: PackedFloat32Array = d[clampi(row, 0, d.size() - 1)]
+	var sub: int = b.sub
+	var from := float(b.from)
+	var last := (arr.size() / 6) - 1
+	var s: float = sprite_info.scale * stats.size
+	var off: Vector2 = sprite_info.offset * stats.size
+	var i0 := clampi(ceili((maxf(f0, from) - from) * sub), 0, last)
+	var i1 := clampi(floori((f1 - from) * sub), -1, last)
+	for i in range(i0, i1 + 1):
+		var j := i * 6
+		out.append([from + float(i) / sub, Vector3(off.x + arr[j] * s, off.y + arr[j + 1] * s, arr[j + 2] * s),
+			Vector3(off.x + arr[j + 3] * s, off.y + arr[j + 4] * s, arr[j + 5] * s)])
+	return out
+
+
+# ----------------------------------------------------------- blade trails ---
+
+var _trail: Array = []          # blade trail points: {tip, base (world), z, age, fade, seg, col}
+var _trail_seg := 0
+var _trail_f := -1.0            # the last fractional frame already emitted
+var _trail_seq := -1
+var _trail_clip = null
+var _trail_col := Color(1.0, 1.0, 1.0, 0.85)
+var _trail_nodes: Array = []    # [behind the sprite, in front of it]
+
+
+## Clips with a "trail" spec and "blade" sockets leave a ribbon along the blade over their trail frames.
+## Points stay where the blade was (world space) and fade on the unit's own clock (they hold during hit-stop);
+## stretches where the blade is behind the body are drawn behind the sprite. Color: the "trail_color" hook
+## (asked once per swing, so a swing keeps its color while it fades).
+func _tick_trail(ad: float) -> void:
+	for p in _trail:
+		p.age = float(p.age) + ad
+	while not _trail.is_empty() and float(_trail[0].age) >= float(_trail[0].fade):
+		_trail.pop_front()
+	var c = shown_clip
+	if _act_on and c is Dictionary and not (c.get("trail", {}) as Dictionary).is_empty() \
+			and not (c.get("blade", {}) as Dictionary).is_empty() and _frame_f >= 0.0 and sprite.visible:
+		var tr: Dictionary = c.trail
+		if _trail_seq != _seen_seq or not is_same(_trail_clip, c):
+			_trail_seq = _seen_seq
+			_trail_clip = c
+			_trail_seg += 1
+			_trail_f = float(tr.from) - 0.001
+			_trail_col = Color(1.0, 1.0, 1.0, 0.85)
+			var hk = hooks.get("trail_color")
+			if hk is Callable:
+				_trail_col = hk.call(self, str(c.get("name", "")))
+		var f1 := minf(floorf(_frame_f), float(tr.to))
+		if f1 >= float(tr.from) and f1 > _trail_f:
+			var at := global_position + _body_offset()
+			var fade: float = tr.fade
+			var w: float = tr.width
+			for s in blade_path(c, _row, _trail_f + 0.0001, f1):
+				var tip: Vector3 = s[1]
+				var base: Vector3 = s[2]
+				var b2 := Vector2(tip.x, tip.y).lerp(Vector2(base.x, base.y), clampf(w, 0.1, 1.0))
+				_trail.append({"tip": at + Vector2(tip.x, tip.y), "base": at + b2, "z": tip.z, "seg": _trail_seg, "fade": fade,
+					"age": maxf((f1 - float(s[0])) / float(c.fps), 0.0), "col": _trail_col})
+			_trail_f = f1
+	if _trail.is_empty() and _trail_nodes.is_empty():
+		return
+	if _trail_nodes.is_empty():
+		for front in [false, true]:
+			var dn := DrawNode.new()
+			dn.material = Vfx.add_material()
+			var fr: bool = front
+			dn.draw_func = func(n: Node2D): _draw_trail(n, fr)
+			add_child(dn)
+			if not front:
+				move_child(dn, sprite.get_index())
+			_trail_nodes.append(dn)
+	for dn in _trail_nodes:
+		dn.queue_redraw()
+
+
+func _draw_trail(n: Node2D, front: bool) -> void:
+	if _trail.size() < 2:
+		return
+	var o := global_position
+	for i in _trail.size() - 1:
+		var a: Dictionary = _trail[i]
+		var b: Dictionary = _trail[i + 1]
+		if int(a.seg) != int(b.seg) or ((float(a.z) + float(b.z)) >= 0.0) != front:
+			continue
+		var col: Color = a.col
+		var ka := pow(clampf(1.0 - float(a.age) / float(a.fade), 0.0, 1.0), 1.6)
+		var kb := pow(clampf(1.0 - float(b.age) / float(b.fade), 0.0, 1.0), 1.6)
+		if ka <= 0.01 and kb <= 0.01:
+			continue
+		# The ribbon thins toward its tail: its inner edge slides up the blade as a point ages.
+		var ta: Vector2 = Vector2(a.tip) - o
+		var tb: Vector2 = Vector2(b.tip) - o
+		var ba: Vector2 = ta.lerp(Vector2(a.base) - o, 0.25 + 0.75 * ka)
+		var bb: Vector2 = tb.lerp(Vector2(b.base) - o, 0.25 + 0.75 * kb)
+		var ma := ta.lerp(ba, 0.3)
+		var mb := tb.lerp(bb, 0.3)
+		var hot := Color(1.0, 1.0, 1.0)
+		n.draw_primitive(PackedVector2Array([ta, tb, mb, ma]), PackedColorArray([Color(hot.lerp(col, 0.35), col.a * ka),
+			Color(hot.lerp(col, 0.35), col.a * kb), Color(col, col.a * kb * 0.65), Color(col, col.a * ka * 0.65)]), PackedVector2Array())
+		n.draw_primitive(PackedVector2Array([ma, mb, bb, ba]), PackedColorArray([Color(col, col.a * ka * 0.65), Color(col, col.a * kb * 0.65),
+			Color(col, 0.0), Color(col, 0.0)]), PackedVector2Array())
+
+
 func _process(delta: float) -> void:
 	if puppet:
 		life += delta
@@ -1506,15 +1827,16 @@ func _process(delta: float) -> void:
 	flash = maxf(flash - delta, 0.0)
 	squash = move_toward(squash, 0.0, delta * 5.0)
 	kick = kick.lerp(Vector2.ZERO, minf(14.0 * delta, 1.0))
+	_tick_warp(delta)
 	if _arc_dur > 0.0:
-		_arc_t += delta
+		_arc_t += delta * time_warp
 		var k := clampf(_arc_t / _arc_dur, 0.0, 1.0)
 		var floor_h := base_lift if _arc_from < 0.0 else lerpf(_arc_from, base_lift, k * k)
 		lift = floor_h + 4.0 * _arc_h * k * (1.0 - k)
 		if k >= 1.0:
 			_arc_dur = 0.0
 	elif lift != base_lift:
-		lift = move_toward(lift, base_lift, delta * 700.0)
+		lift = move_toward(lift, base_lift, delta * 700.0 * time_warp)
 	overlay.position.y = -lift
 	_update_ghost_hp(delta)
 	var shown := world == null or world.on_screen(global_position, (900.0 if is_structure else 260.0) + radius * 3.0)
@@ -1535,12 +1857,13 @@ func _process(delta: float) -> void:
 		overlay.queue_redraw()
 
 
-## Visual reaction to a hit (played on every client by the hit FX).
-func hit_react(ang: float, amount: float) -> void:
+## Visual reaction to a hit (played on every client by the hit FX). `knock`: px the sprite is shoved at least
+## (an attack's "knock").
+func hit_react(ang: float, amount: float, knock := 0.0) -> void:
 	flash = 0.1
 	squash = 1.0
 	if not is_structure:
-		kick = Vector2.from_angle(ang) * clampf(2.0 + amount / 25.0, 2.0, 9.0)
+		kick = Vector2.from_angle(ang) * maxf(clampf(2.0 + amount / 25.0, 2.0, 9.0), knock)
 	# Big hits make an idle character flinch.
 	if sprite != null and not dead and anim == ANIM_IDLE and not _act_on and _clips("hurt") != null \
 			and amount >= maxf(40.0, stats.max_hp * 0.04) and _oneshot != "spawn":
@@ -1564,9 +1887,9 @@ func _procedural() -> bool:
 func _body_offset() -> Vector2:
 	var up := Vector2(0, -lift)
 	if not _procedural():
-		return kick + up
-	var lean := (1.0 - windup_left / windup_duration) * (24.0 if anim == ANIM_CAST else 9.0) if windup_left > 0.0 and not is_structure else 0.0
-	return kick + up + _bob() - windup_dir * lean
+		return kick + up + lean
+	var lean_p := (1.0 - windup_left / windup_duration) * (24.0 if anim == ANIM_CAST else 9.0) if windup_left > 0.0 and not is_structure else 0.0
+	return kick + up + lean + _bob() - windup_dir * lean_p
 
 
 func _squash_scale() -> Vector2:
@@ -1711,6 +2034,11 @@ func _update_sprite(delta: float) -> void:
 		if _act_on and ac.afterimage.a > 0.0 and _presented and sprite.visible and not dead and prev_pos != Vector2.INF:
 			var g: Color = ac.afterimage
 			_ghost(prev_pos + sprite.position, Color(g.r * 2.2, g.g * 2.2, g.b * 2.2, g.a), 0.22)    # brightened: reads as a glow
+		if not _lean.is_empty() and not bool(_lean.on) and int(_lean.seq) == anim_seq:
+			_lean.on = true
+			_lean.t = 0.0
+	_turn_visual(delta)
+	_tick_lean(ad)
 	if dead != _was_dead:
 		_was_dead = dead
 		_act_on = false
@@ -1754,11 +2082,13 @@ func _update_sprite(delta: float) -> void:
 	else:
 		_idle_t = 0.0
 	_present(pick[1], frame, delta)
+	_tick_trail(ad)
 
 
 ## Optional one-shots around walking: "run_start" when a walk begins, "run_stop" when it ends after a
-## while, "turn" on a sharp change of direction. They play over the real movement (nothing waits for
-## them), only outside animation sets that lack their own "<clip>@<set>" version.
+## while, "turn" on a sharp change of direction (a clockwise pivot on screen; "turn_ccw", if drawn, plays for
+## counter-clockwise ones). They play over the real movement (nothing waits for them), only outside animation
+## sets that lack their own "<clip>@<set>" version.
 func _transitions(delta: float) -> void:
 	if not (sprite_info.clips.has("run_start") or sprite_info.clips.has("run_stop") or sprite_info.clips.has("turn")):
 		return
@@ -1771,15 +2101,17 @@ func _transitions(delta: float) -> void:
 			if walking and _set_clip("run_start") != null and _oneshot in ["", "run_stop", "fidget"]:
 				_oneshot = "run_start"
 				_clip_state = ""
-			elif not walking and anim == ANIM_IDLE and _walk_since > 0.3 and _set_clip("run_stop") != null and _oneshot in ["", "run_start", "turn"]:
+			elif not walking and anim == ANIM_IDLE and _walk_since > 0.3 and _set_clip("run_stop") != null and _oneshot in ["", "run_start", "turn", "turn_ccw"]:
 				_oneshot = "run_stop"
 				_clip_state = ""
 		_walk_since = 0.0
 		_turn_ref = face_angle
 	elif walking:
-		if not _act_on and absf(angle_difference(_turn_ref, face_angle)) > deg_to_rad(100.0) and _set_clip("turn") != null:
-			_oneshot = "turn"
+		var turn_d := angle_difference(_turn_ref, face_angle)
+		if not _act_on and absf(turn_d) > deg_to_rad(100.0) and _set_clip("turn") != null:
+			_oneshot = "turn_ccw" if turn_d < 0.0 and _set_clip("turn_ccw") != null else "turn"
 			_clip_state = ""
+			_vis_face = face_angle      # the turn clip animates the pivot itself, already facing the new way
 		_turn_ref = face_angle
 
 
@@ -1828,8 +2160,13 @@ func _sprite_state() -> Array:
 		if k != "":
 			_oneshot = ""
 			return [k, _clips(k)[0]]
+	# Up in the air with nothing else to show (e.g. after an action ended mid-jump): the "fall" clip. Animation
+	# sets (an air stance, standing on something) keep their own clips.
+	if lift > 30.0 and base_lift < 1.0 and anim_set == "" and _clips("fall") != null:
+		_oneshot = ""
+		return ["fall", _clips("fall")[0]]
 	if anim == ANIM_WALK:
-		if _oneshot in ["run_start", "turn"] and _clips(_oneshot) != null:
+		if _oneshot in ["run_start", "turn", "turn_ccw"] and _clips(_oneshot) != null:
 			return [_oneshot, _clips(_oneshot)[0]]
 		var m = _move_clip()
 		if m != null:
@@ -1844,12 +2181,15 @@ func _sprite_state() -> Array:
 	return ["idle", _clips("idle")[0]]
 
 
-## Frame of the current state's clip, or -1 when a one-shot is over.
+## Frame of the current state's clip, or -1 when a one-shot is over. Actions also leave their exact
+## (fractional) frame in _frame_f, for things that follow the motion between frames (blade trails).
 func _state_frame(state: String, c: Dictionary, delta: float) -> int:
 	var n: int = c.frames
 	if state.begins_with("act"):
 		var f := _action_frame(c, _clip_t)
+		_frame_f = f
 		return int(f) if f >= 0.0 else -1
+	_frame_f = -1.0
 	if state.begins_with("exit@") or state.begins_with("enter@"):
 		var t := int(_clip_t * c.fps)
 		return t if t < n else -1
@@ -1860,7 +2200,7 @@ func _state_frame(state: String, c: Dictionary, delta: float) -> int:
 			return int(_move_phase * n) % n
 		"death":
 			return mini(int(_clip_t * c.fps), n - 1)
-		"spawn", "hurt", "fidget", "run_start", "run_stop", "turn":
+		"spawn", "hurt", "fidget", "run_start", "run_stop", "turn", "turn_ccw":
 			var f := int(_clip_t * c.fps)
 			return f if f < n else -1
 	return _loop_frame(c, _clip_t)
@@ -1929,7 +2269,7 @@ func _action_frame(c: Dictionary, t: float) -> float:
 	if hit > 0.0:
 		var wl := anim_windup if anim_windup > 0.0 else hit / fps
 		if t < wl:
-			return hit * t / wl
+			return windup_frame(c, t, wl)
 		t -= wl
 	var sl := anim_span if anim_span > 0.0 else (land - hit) / fps
 	if t < sl:
@@ -1938,19 +2278,43 @@ func _action_frame(c: Dictionary, t: float) -> float:
 	return f if f < n else -1.0
 
 
+## Frame `t` seconds into a windup of `wl` seconds. With a "strike" mark the swing (strike to hit) plays at
+## the clip's own speed and ends exactly on the hit; the anticipation before it fills the rest of the windup
+## eased out: the coil happens fast, then the coiled pose creeps until the swing fires. Without one (or when
+## the windup is shorter than the swing) the frames are spread evenly.
+static func windup_frame(c: Dictionary, t: float, wl: float) -> float:
+	var hit := float(c.hit)
+	var s := float(c.get("strike", -1))
+	var swing := (hit - s) / float(c.fps)
+	if s <= 0.0 or wl <= swing:
+		return hit * t / wl
+	var ant := wl - swing
+	if t < ant:
+		var u := 1.0 - t / ant
+		return s * (1.0 - u * u * u)
+	return minf(s + (t - ant) * float(c.fps), hit)
+
+
 ## Attack/cast animations stop when their windup gets cancelled, or when the unit walks off after
 ## the committed part (but not while it's still flying through the dash the cast started).
+## Clips with "while_moving" (upper-body actions over moving legs) always play to their end.
 func _action_cancelled(c: Dictionary) -> bool:
+	if bool(c.get("while_moving", false)):
+		return false
 	if _clip_t < anim_windup - 0.03 and anim != anim_act:
 		return true
 	if anim != ANIM_WALK or _vis_speed > stats.move_speed * 1.4 + 60.0:
 		return false
 	if anim_act == ANIM_ATTACK:
+		_cut = true
 		return true
 	var busy := anim_windup + anim_span
 	if c.land > c.hit and anim_span <= 0.0:
 		busy += float(c.land - maxi(c.hit, 0)) / c.fps
-	return _clip_t >= busy
+	if _clip_t >= busy:
+		_cut = true
+		return true
+	return false
 
 
 ## Walk or run, whichever was drawn for the speed closest to the current one.
@@ -1967,14 +2331,27 @@ func _move_clip():
 	return best
 
 
-## Row of a directional sheet for face_angle. It sticks a little past the boundary so walking
-## along a diagonal doesn't flicker between two rows.
+## Row of a directional sheet for the shown direction (_vis_face). It sticks a little past the boundary
+## so walking along a diagonal doesn't flicker between two rows.
 func _dir_row(dirs: int) -> int:
 	var sector := TAU / dirs
-	var a := face_angle - float(sprite_info.first_dir)
+	var a := _vis_face - float(sprite_info.first_dir)
 	if absf(angle_difference(_row * sector, a)) > sector * 0.5 + 0.1:
 		_row = posmod(roundi(a / sector), dirs)
 	return _row
+
+
+## The shown direction follows face_angle at sprite_info.turn_rate (radians/s; 0 = at once), so a turn
+## passes through the rows in between instead of snapping (purely cosmetic: gameplay uses face_angle).
+func _turn_visual(delta: float) -> void:
+	var rate: float = sprite_info.get("turn_rate", 0.0)
+	if rate <= 0.0 or not _vis_face_on or dead:
+		_vis_face = face_angle
+		_vis_face_on = true
+		return
+	var d := angle_difference(_vis_face, face_angle)
+	var step := rate * delta
+	_vis_face = face_angle if absf(d) <= step else _vis_face + signf(d) * step
 
 
 func _present(c: Dictionary, frame: int, delta: float) -> void:
@@ -1984,8 +2361,11 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 	if sprite.animation != StringName(anim_name):
 		if _fade != null and sprite.visible and _presented:
 			var turn_only: bool = str(sprite.animation).get_slice("/", 0) == c.name
-			_begin_fade(info.blend * (0.6 if turn_only else 1.0))
+			# An action cut short by walking fades out a bit longer ("blend_out"): it eases into the run.
+			_begin_fade(float(info.get("blend_out", info.blend)) if _cut else info.blend * (0.6 if turn_only else 1.0))
 		sprite.animation = anim_name
+	_cut = false
+	shown_clip = c
 	sprite.frame = clampi(frame, 0, c.frames - 1)
 	var flip: bool = dirs == 1 and (facing < 0.0) != bool(info.faces_left)
 	sprite.flip_h = flip
@@ -2227,9 +2607,66 @@ func icon_y(top: float) -> float:
 	return top - 10.0
 
 
+## Dev-only view (--debug_hitboxes) for tuning hit sizes against the art: the gameplay radius (white), the visible
+## body box (cyan), the basic-attack reach (yellow: a body whose radius touches it is in range), the blade path of the
+## clip shown and its tip in the hit frame (red), and the area of a cast or charge in progress (magenta: the ability's
+## radius; violet: where a champion's center is still hit). Never shown in normal play.
+func _draw_debug_hitboxes(n: Node2D) -> void:
+	var o := n.to_local(global_position)
+	n.draw_arc(o, radius, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 1.0, true)
+	var box := body_box()
+	n.draw_rect(Rect2(o + Vector2(box[0]), Vector2(box[3]) - Vector2(box[0])), Color(0.3, 1.0, 1.0, 0.6), false, 1.0)
+	if is_champion and not bool(attack_def.get("ranged", false)):
+		n.draw_arc(o, stats.attack_range + radius, 0.0, TAU, 64, Color(1.0, 0.9, 0.2, 0.55), 1.5, true)
+	var c = shown_clip
+	if c is Dictionary and not (c.get("blade", {}) as Dictionary).is_empty():
+		var at := global_position + _body_offset()
+		var pts := PackedVector2Array()
+		for s in blade_path(c, _row, -1.0, float(c.frames)):
+			var tip: Vector3 = s[1]
+			pts.append(n.to_local(at + Vector2(tip.x, tip.y)))
+		if pts.size() >= 2:
+			n.draw_polyline(pts, Color(1.0, 0.3, 0.25, 0.8), 1.5, true)
+	var hit_tip := action_socket("sword_tip")
+	if hit_tip.is_finite():
+		n.draw_circle(n.to_local(hit_tip), 4.0, Color(1.0, 0.2, 0.2))
+	if not (self is Champion):
+		return
+	var ab = null
+	var ctx := {}
+	var ch: Champion = self
+	if ch.charging != null:
+		ab = ch.charging.ab
+		ctx = (ch.charging.ctx as Dictionary).duplicate()
+		ctx.charge = ch.charge_amount
+	elif ch.casting != null and not ch.casting.has("summoner"):
+		ab = ch.casting.ab
+		ctx = ch.casting.ctx
+	if not (ab is Dictionary) or not (ab.get("indicator") is Dictionary):
+		return
+	var ind: Dictionary = ab.indicator
+	var r := Effects.num(ind.get("radius"), ctx, 0.0)
+	var dir: Vector2 = ctx.get("dir", Vector2.from_angle(face_angle))
+	var col := Color(1.0, 0.3, 1.0, 0.85)
+	var far := Color(0.6, 0.35, 1.0, 0.6)
+	match str(ind.get("shape", "")):
+		"self", "circle":
+			var cc := o if str(ind.shape) == "self" else n.to_local(Vector2(ctx.get("pos", global_position)))
+			n.draw_arc(cc, r, 0.0, TAU, 64, col, 2.0, true)
+			n.draw_arc(cc, r + 65.0, 0.0, TAU, 64, far, 1.0, true)
+		"cone":
+			var half := deg_to_rad(Effects.num(ind.get("angle"), ctx, 90.0)) * 0.5
+			for rr in [r, r + 65.0]:
+				n.draw_arc(o, rr, dir.angle() - half, dir.angle() + half, 32, col if rr == r else far, 2.0 if rr == r else 1.0, true)
+			for s in [-1.0, 1.0]:
+				n.draw_line(o, o + dir.rotated(half * s) * (r + 65.0), far, 1.0, true)
+
+
 func _draw_overlay(n: Node2D) -> void:
 	if dead:
 		return
+	if Game.cmdline.has("debug_hitboxes"):
+		_draw_debug_hitboxes(n)
 	var w := bar_width()
 	var h := bar_height()
 	var top := bar_top()

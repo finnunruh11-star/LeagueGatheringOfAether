@@ -7,14 +7,14 @@ downloaded or traced. The asset contract with the gameplay code is `CONTRACT.md`
 | File | What it does |
 |---|---|
 | `link_model.py` | Procedural mesh (toon materials, inverted-hull outline), armature with prop sockets, every prop builder |
-| `link_anim.py` | Pose dict → bone matrices (FK spine, analytic two-bone IK, fist/sword/shield sockets), Hermite key sampling, cap/skirt/hair Verlet simulation |
-| `link_clips.py` | Every clip as key poses (+ hit/land marks, prop visibility, shadow mode). `BATCHES` groups them |
-| `link_render.py` | Scene (camera, lights, ground shadow catcher), baking, sprite rendering, previews, `link.blend` export |
-| `link_sheets.py` | Packs rendered frames into `../sprites/*.webp` and writes `../sprite.json` |
+| `link_anim.py` | Pose dict → bone matrices (FK spine, analytic two-bone IK, fist/sword/shield sockets), Hermite key sampling, cap/skirt/hair Verlet simulation, spring parts (scabbard, back-slung shield, pouch, hip Slate, belt strap) |
+| `link_clips.py` | Every clip as key poses (+ marks: hit/land/strike/trail/..., prop visibility, shadow mode, blade range). `BATCHES` groups them |
+| `link_render.py` | Scene (camera, lights, ground shadow catcher), baking, sprite rendering, socket export, previews, `link.blend` export |
+| `link_sheets.py` | Packs rendered frames into `../sprites/*.webp` and writes `../sprite.json` (or only updates its marks in place) |
 | `link_props.py` | Renders + packs the gadget props → `../props/*.webp` + `../props/props.json` |
 | `link_icons.py` | Renders + packs the 14 ability icons → `../icons/*.png` and `../portrait.png` |
 | `link_build.py` | One-command driver: parallel Blender processes for clips, then sheets / props / icons / blend |
-| `link_contact.py`, `link_overview.py` | Review images (contact sheets, GIFs, overviews). Never write into `characters/link/` |
+| `link_contact.py`, `link_overview.py` | Review images (contact sheets, GIFs, overviews, socket validation). Never write into `characters/link/` |
 | `link.blend` | The rigged model with every clip baked into a named Action (generated, see below) |
 
 ## Rebuild everything
@@ -23,8 +23,9 @@ From `characters\link\art\` in PowerShell (Windows). Renders go to `%TEMP%\link_
 
 ```powershell
 $R = "$env:TEMP\link_render\final"
-python link_build.py clips $R all --jobs 4     # 52 clips x 8 directions, ~35 min on 4 processes
-python link_build.py sheets $R                 # -> ..\sprites\*.webp + ..\sprite.json
+python link_build.py clips $R all --jobs 4     # 58 clips x 8 directions (~900 frames each), ~45 min on 4 processes
+python link_build.py sockets                   # bake only, ~10 s -> ..\sockets.json
+python link_build.py sheets $R                 # -> ..\sprites\*.webp + ..\sprite.json (checks sockets.json)
 python link_build.py props $R                  # -> ..\props\*.webp + ..\props\props.json
 python link_build.py icons $R                  # -> ..\icons\*.png + ..\portrait.png
 python link_build.py blend                     # -> link.blend (model, rig, every clip as an Action)
@@ -33,12 +34,38 @@ python link_build.py blend                     # -> link.blend (model, rig, ever
 or all in one go: `python link_build.py all $env:TEMP\link_render\final`.
 Set `$env:BLENDER` if Blender is not at `C:\Program Files\Blender Foundation\Blender 4.5\blender.exe`.
 
+### Sockets and marks (no rendering)
+
+```powershell
+python link_build.py sockets [names|all]       # ..\sockets.json: socket points per clip/direction/frame + dense blade paths
+python link_build.py marks [names|all]         # hit/land/strike/trail/... + global keys into ..\sprite.json in place (no repack)
+# validation: socket dots + blade path over the packed sheet cells (dirs 0,2,4,6; frames "auto" = blade range)
+python link_contact.py sockets ..\sprite.json ..\sockets.json q1 <out.png> 0,2,4,6 auto 1.5
+```
+
+`sockets.json` (CONTRACT §7) comes from the same bake as the renders: each point is computed in rig space
+(`link_model.socket_points()`, gadget tips from `PROP_POINTS`), turned like `set_direction` and projected with the
+render camera like `anchor_px`; pixels relative to the anchor, +y down, z toward the camera. Clips with a `trail`
+(and the attacks, `Clip(blade=...)`) also get the blade path sampled 4x per frame. On the release (`hit`) frame of
+the bow clips `bow` is the arrow tip of the frame before. `sockets` prints `REACH` (hit-frame blade tip along each
+row's facing, from the unit position) and `RING` (farthest tip over the blade path) for the sword clips.
+Re-run `sockets` whenever `link_clips.py` changes; `sheets` warns if it is out of date.
+
+Marks live in `Clip(hit=, land=, extra=...)`; `extra` may only hold `loop_from`, `strike`, `trail`, `move_variant`,
+`while_moving` (CONTRACT §3-4, checked by `link_sheets.clip_marks`). The global keys `turn_rate`, `blend_out`,
+`sockets` are written by `link_sheets.py` (`GLOBALS`).
+
 ### Partial rebuilds
 
 ```powershell
-# a few clips (names, variants by base name, or batches A, B1, B2, C1, C2, C3 from link_clips.BATCHES)
+# a few clips (names, variants by base name, or batches A, B1, B2, C1, C2, C3, D1, D2 from link_clips.BATCHES)
 python link_build.py clips $R "q1,attack,C2" --jobs 4
 python link_build.py sheets $R                 # always repack after rendering (keeps sprite.json valid)
+python link_build.py sheets $R --merge         # or pack only the clips rendered into $R, keeping every other entry/sheet
+python link_build.py sockets "q1,attack"       # and refresh their sockets.json entries (merged)
+
+# review renders: 3 directions, 8 samples, contact sheets (1x and 50%) + GIFs into a preview folder outside the repo
+python link_build.py review "$env:TEMP\link_render\review" <preview_dir> "D2" --dirs 1,2,4 --samples 8
 
 # fast checks without rendering: bake every clip, report IK targets out of reach
 & "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe" -b --factory-startup -P link_render.py -- check all
@@ -59,6 +86,7 @@ Direct Blender commands (what `link_build.py` runs):
 ```powershell
 $B = "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe"
 & $B -b --factory-startup -P link_render.py -- clips <out_dir> <names|batch|all> [dirs 0,1,..] [samples]
+& $B -b --factory-startup -P link_render.py -- sockets ..\sockets.json [names|all]
 & $B -b --factory-startup -P link_render.py -- blend link.blend all
 & $B -b --factory-startup -P link_props.py -- render <out_dir>\props
 python link_props.py pack <out_dir>\props ..
@@ -71,10 +99,30 @@ python link_sheets.py <out_dir> ..
 
 ```powershell
 $G = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe"
-& "$G\Godot_v4.7.1-stable_win64_console.exe" --headless --path C:\Users\FinnU\Desktop\CusOba -- --auto=practice --map=arena --selftest --only=link
+& "$G\Godot_v4.7.1-stable_win64_console.exe" --headless --path <repo> -- --auto=practice --map=arena --selftest --only=link
 $env:APPDATA = "$env:TEMP\cusoba_profile"
-& "$G\Godot_v4.7.1-stable_win64.exe" --path C:\Users\FinnU\Desktop\CusOba -- --auto=practice --map=arena --char=link --fog=0 --zoom=1.6 --shots=3,4 --shot=<dir>/ingame --quit_at=5
+& "$G\Godot_v4.7.1-stable_win64.exe" --path <repo> -- --auto=practice --map=arena --char=link --fog=0 --zoom=1.6 --shots=3,4 --shot=<dir>/ingame --quit_at=5
 ```
+
+## Animation authoring (v2)
+
+The v2 "feel pass" follows CONTRACT §5. Helpers in `link_clips.py`:
+
+- `strike(p, a, el, ba, bel, k)` puts the sword fist at `k` x full arm length from the **real** shoulder of pose `p`
+  toward azimuth `a` / elevation `el` and points the blade at (`ba`, `bel`); `reach_arm` / `at_grip` do the same for
+  any hand target (hand targets ride on the chest's translation, see `link_anim.hand_carry`). Hit poses use it so
+  the blade is fully extended (the `REACH` numbers above).
+- `pump_arm(p, side, theta, bend)` swings an arm from the shoulder with a bent elbow (run / walk / turn arms).
+- Sword clips: anticipation `[0, strike)` reaches a holdable coil on `strike - 1`, the swing `[strike, hit]` uses big
+  even spacing, the hit pose lunges (front foot ~+0.3 m, hips ~+0.17 m) and returns to the anchor by the last frame.
+- `run_pose(f)` / `run_at(t)` give the run cycle (also used by `run_start`, `run_stop`, `turn`, `turn_ccw` and
+  `boomerang_catch_run`); STANCE / GUARD / CHARGE / DRAW / PERCH / FALL are the set poses clips start and end on.
+
+Secondary motion: the cap, skirt and side locks are Verlet chains (`CHAIN_SETTINGS`); the scabbard (the sheathed
+sword rides on it), the shield slung on the back, the pouch, the hip Slate and the belt strap are damped springs
+(`SPRING_SETTINGS`: frequency, damping ratio, gravity, drag, collision, max swing), frame-rate independent; they
+ease back to rest over the last `SETTLE` frames of one-shots so the next clip starts without a pop. The Perfect
+Parry glint is six streak groups `glint0..glint5` on the shield, shown one per frame by `enter@shield`.
 
 ## Conventions
 
@@ -83,13 +131,16 @@ $env:APPDATA = "$env:TEMP\cusoba_profile"
 - **Directions:** row 0 faces screen-right, then clockwise; all 8 rendered (no mirroring — he is left-handed).
 - **Anchor:** the rig origin (between his feet) is the unit position; `offset [0, 49]` as for every champion.
 - **In place:** q1/q2 steps, bash, plunge, hookshot_zip, bomb_launch keep the hips over the origin; the engine
-  slides/lifts the unit. Airborne frames (`Clip.ground = "none"`) bake no shadow (the engine draws one while lifted);
+  slides/lifts the unit. Sword hits lunge the hips forward ~0.17 m on the hit frame and come back (the engine's
+  lean-in and slides are computed from the hit-frame `sword_tip`). Airborne frames (`Clip.ground = "none"`) bake no shadow (the engine draws one while lifted);
   perch clips bake the shadow only on the pillar's top face.
 - **Props:** `sword` (left hand), `shield` (right forearm) and the hip Slate are shown by default; clips switch
   groups on/off per frame (`Clip.props`). `swordback` / `shieldback` blend them onto his back (bow, ocarina, gadgets).
 - **Loops** run three times through the cloth simulation before frames are recorded, so cap/skirt/hair loop cleanly;
   with `loop_from` the intro is recorded from the first pass.
-- **Budgets:** every sheet is well under 4 MB (largest ~0.6 MB); the shipped files are ~17 MB and the whole
-  `characters/link/` folder (with the scripts and `link.blend`) ~20 MB.
+- **Budgets:** every sheet is well under 4 MB (largest ~0.85 MB, `spin_full`); the shipped files are ~21.9 MB
+  (sheets 20.8 MB, `sockets.json` 0.7 MB) and the whole `characters/link/` folder (with the scripts and the
+  4.7 MB `link.blend`) ~26.7 MB. Shipped hard limit: 25 MB (CONTRACT §10).
 - **link.blend:** prop visibility is keyed as `show_<group>` custom properties on the rig that drive the props'
-  visibility; each Action also stores `fps`, `loop`, `hit`, `land` as custom properties.
+  visibility; each Action also stores `fps`, `loop`, `hit`, `land` and the scalar marks (`strike`, `loop_from`,
+  `move_variant`, `while_moving`) as custom properties.

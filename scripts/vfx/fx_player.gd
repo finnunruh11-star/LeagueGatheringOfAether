@@ -43,22 +43,44 @@ static func play(w: World, kind: String, d: Dictionary) -> bool:
 		"screen_flash":
 			if w.local_champion != null and int(d.get("v", -1)) == w.local_champion.net_id:
 				w.hud.screen_flash(d.get("color", Color.WHITE), float(d.get("d", 0.15)))
+		"lunge":
+			# A sprite leaning in toward its target (Unit.lunge): {v, x, y, at, r, h, b, q}.
+			var u = _unit(w, d)
+			if u is Unit:
+				u.lunge(Vector2(float(d.get("x", 0.0)), float(d.get("y", 0.0))), float(d.get("at", 0.0)), float(d.get("r", 0.12)),
+					float(d.get("h", 0.08)), float(d.get("b", 0.2)), int(d.get("q", -1)))
+		"warp":
+			# Bullet time for a body's jump arc (Unit.warp): {v, to (clock rate), dur (seconds to ease there)}.
+			var u = _unit(w, d)
+			if u is Unit:
+				u.warp(float(d.get("to", 1.0)), float(d.get("dur", 0.0)))
 		_: return Kits.play_fx(w, kind, d)   # fx kinds a character kit added
 	return true
 
 
 ## Cosmetic hit-stop: the units in "v" (net ids) hold their pose for "d" seconds; the camera kicks a little
-## (more for the local player's own hits).
+## (more for the local player's own hits). "s": the unit that struck (its action jumps to its hit frame first).
+## With "pu" (px) and "a" (the hit's direction) the camera of the attacker is punched along the hit instead of
+## shaken, and the victim's a little.
 static func hitstop(w: World, d: Dictionary) -> void:
 	var dur := float(d.get("d", 0.05))
 	var ids = d.get("v", [])
+	var striker := int(d.get("s", -1))
 	var mine := false
 	for id in (ids if ids is Array else [ids]):
 		var u = w.entities.get(int(id))
 		if u is Unit:
-			u.hit_stop(dur)
+			u.hit_stop(dur, u.net_id == striker)
 			mine = mine or u == w.local_champion
-	if d.get("p") is Vector2:
+	var pu := float(d.get("pu", 0.0))
+	if pu > 0.0 and d.has("a"):
+		if mine:
+			var lc = w.local_champion
+			var attacker: bool = lc != null and int(d.get("s", 0)) == lc.net_id
+			w.punch(Vector2.from_angle(float(d.a)), pu * (1.0 if attacker else 0.7))
+		if d.get("p") is Vector2:
+			w.shake_at(d.p, clampf(dur * 70.0, 1.5, 9.0) * (0.35 if mine else 0.5))
+	elif d.get("p") is Vector2:
 		w.shake_at(d.p, clampf(dur * 70.0, 1.5, 9.0) * (1.3 if mine else 0.8))
 
 
@@ -151,7 +173,9 @@ static func hit(w: World, d: Dictionary) -> void:
 			else:
 				Vfx.play(lay, "spark", at, ang, sc * 0.7, col.lightened(0.25))
 	if victim != null:
-		victim.hit_react(ang, amt)
+		victim.hit_react(ang, amt, float(d.get("kn", 0.0)))
+	if d.has("im"):
+		impact(w, str(d.im), victim, w.entities.get(int(d.get("s", 0))), ang, pos)
 	var lc = w.local_champion
 	var on_me: bool = lc != null and victim == lc
 	var mine: bool = lc != null and int(d.get("s", 0)) == lc.net_id
@@ -164,6 +188,45 @@ static func hit(w: World, d: Dictionary) -> void:
 		w.hud.hurt(amt / maxf(lc.stats.max_hp, 1.0))
 	if (on_me or mine) and style != "dot":
 		w._sfx("hit", pos, -13.0)
+
+
+## A hit's impact where the weapon meets the victim (a basic attack's or damage effect's "impact"):
+## "contact" = a white-hot pinpoint flash and a short spray of sparks along the swing; "contact_big" for heavy
+## strikes. Any vfx library style also works (played at the contact point).
+static func impact(w: World, style: String, victim, src, ang: float, fallback: Vector2) -> void:
+	var at := contact_point(victim, src, ang, fallback)
+	var dir := Vector2.from_angle(ang)
+	var lay := w.fx_layer
+	match style:
+		"contact", "contact_big":
+			var k := 1.6 if style == "contact_big" else 1.0
+			Vfx.flash(lay, at, Color(1.0, 0.98, 0.92, 1.0), 15.0 * k, 0.08, null, 1.7)
+			Vfx.flash(lay, at, Color(1.0, 0.86, 0.55, 0.75), 30.0 * k, 0.13, Vfx.ring(), 1.6)
+			Vfx.particles(lay, at, Color(1.0, 0.94, 0.75), int(8 * k), 560.0 * k, 0.2, 2.4, Vector2(0, 650), dir, 34.0, true)
+			Vfx.particles(lay, at, Color(1.0, 0.62, 0.3), int(5 * k), 340.0 * k, 0.28, 2.0, Vector2(0, 750), dir, 70.0, true)
+		_:
+			if Vfx.has(style):
+				sprite(w, style, at, ang, 0.7, Color.WHITE)
+
+
+## Where a weapon meets `victim`: the attacker's weapon tip (its "sword_tip" socket in the hit frame) pulled into
+## the victim's visible body when it is near it, else the side of the body facing the hit (a spin's blade can be
+## anywhere around the attacker when the hit lands).
+static func contact_point(victim, src, ang: float, fallback: Vector2) -> Vector2:
+	if not (victim is Unit):
+		return fallback
+	var box: Array = victim.body_box()
+	var lo: Vector2 = victim.global_position + Vector2(box[0])
+	var hi: Vector2 = victim.global_position + Vector2(box[3])
+	if src is Unit:
+		var tip: Vector2 = src.weapon_tip()
+		if tip.is_finite():
+			var cp := Vector2(clampf(tip.x, lo.x, hi.x), clampf(tip.y, lo.y, hi.y))
+			if cp.distance_to(tip) <= victim.radius + 40.0:
+				return cp
+	var dir := Vector2.from_angle(ang)
+	var mid := Vector2(victim.global_position.x, (lo.y + hi.y) * 0.5)
+	return mid - dir * victim.radius * 0.35
 
 
 static func number(w: World, pos: Vector2, text: String, col: Color, amt: float, small := false, crit := false) -> void:

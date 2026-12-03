@@ -90,6 +90,10 @@ var rmb_timer := 0.0
 var hover_unit: Unit = null
 var test_aim = null  # Vector2 override for automated indicator screenshots
 var _shake := 0.0
+var _punch := Vector2.ZERO         # directional camera punch (spring, see punch())
+var _punch_v := Vector2.ZERO
+var slowmo := 0.0                  # bullet time for the local player: 0 off .. 1 fully slowed (from its champion's time_warp)
+var _lowpass: AudioEffectLowPassFilter = null   # muffles the Master bus during bullet time
 var _cursor_attack := false
 var _cam_hold := false             # camera_center key held
 var _amove_ring := 0.0             # attack-range ring flash after an instant attack-move
@@ -186,6 +190,7 @@ func _layer(z: int, ysort: bool) -> Node2D:
 
 func _exit_tree() -> void:
 	Input.set_custom_mouse_cursor(null)
+	_set_muffle(0.0)
 	if Game.world == self:
 		Game.world = null
 
@@ -194,6 +199,7 @@ func shutdown() -> void:
 	closing = true
 	ended = true
 	Input.set_custom_mouse_cursor(null)
+	_set_muffle(0.0)
 	visible = false
 	hud.visible = false
 	camera.enabled = false
@@ -571,6 +577,49 @@ func schedule_visual(delay: float, f: Callable) -> void:
 
 func shake(amount: float) -> void:
 	_shake = maxf(_shake, amount)
+
+
+## A directional camera punch: the view jolts about `px` toward `dir` and springs back (~0.15 s).
+func punch(dir: Vector2, px: float) -> void:
+	if dir.length_squared() < 0.0001:
+		return
+	_punch_v += dir.normalized() * px * 60.0     # a spring with w = 30/s, damping 0.6 peaks at ~1/60 of this impulse
+
+
+## Bullet time for the local player: screen edges, zoom and a muffled mix follow its champion's time_warp.
+func _update_slowmo(delta: float) -> void:
+	var lc := local_champion
+	var target := 0.0
+	if lc != null and not ended and not lc.dead:
+		target = clampf((1.0 - lc.time_warp) / 0.9, 0.0, 1.0)
+	slowmo = move_toward(slowmo, target, delta * 6.0) if absf(slowmo - target) > 0.002 else target
+	hud.set_slowmo(slowmo * 0.9)
+	_set_muffle(slowmo)
+
+
+## Muffles every sound (a low-pass on the Master bus, down to ~700 Hz, and a little quieter) by `k` (0-1).
+func _set_muffle(k: float) -> void:
+	var bus := AudioServer.get_bus_index("Master")
+	if bus < 0:
+		return
+	if _lowpass == null:
+		if k <= 0.0:
+			return
+		_lowpass = AudioEffectLowPassFilter.new()
+		AudioServer.add_bus_effect(bus, _lowpass)
+	var idx := -1
+	for i in AudioServer.get_bus_effect_count(bus):
+		if AudioServer.get_bus_effect(bus, i) == _lowpass:
+			idx = i
+	if idx < 0:
+		return
+	if k <= 0.0:
+		AudioServer.remove_bus_effect(bus, idx)
+		_lowpass = null
+		AudioServer.set_bus_volume_db(bus, 0.0)
+		return
+	_lowpass.cutoff_hz = lerpf(20000.0, 700.0, k * k * (3.0 - 2.0 * k))
+	AudioServer.set_bus_volume_db(bus, -4.0 * k)
 
 
 ## Shake scaled by how close the event is to what the camera is looking at.
@@ -1220,9 +1269,14 @@ func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> vo
 			fl.append("item:" + str(hit.item))
 		print("[dmg] t=%.2f %s -> %s %.1f %s %s" % [time, src.display_name if src != null else "-", victim.display_name, amount, dtype, " ".join(fl)])
 	if amount >= 1.0:
-		fx("hit", {"p": victim.global_position, "v": victim.net_id, "a": amount, "t": dtype, "x": str(hit.get("vfx", "spark")),
+		var d := {"p": victim.global_position, "v": victim.net_id, "a": amount, "t": dtype, "x": str(hit.get("vfx", "spark")),
 			"c": hit.get("col", Color.WHITE), "r": float(hit.get("dir", randf() * TAU)), "s": src.net_id if src != null else 0,
-			"crit": bool(hit.get("crit", false))})
+			"crit": bool(hit.get("crit", false))}
+		if hit.has("kn"):
+			d.kn = float(hit.kn)     # px the victim's sprite is shoved
+		if hit.has("im"):
+			d.im = str(hit.im)       # impact effect at the point of contact
+		fx("hit", d)
 	if src is Champion and victim.is_champion:
 		if src.team != victim.team:
 			src.last_champion_damage_at = time
@@ -2124,7 +2178,9 @@ func _process(delta: float) -> void:
 		pings.cancel()
 	if relic_art != null:
 		relic_art.queue_redraw()
-	camera.zoom = camera.zoom.lerp(Vector2.ONE * cam_zoom, minf(10.0 * delta, 1.0))
+	_update_slowmo(delta)
+	# Bullet time leans in a little (6% closer at full slow-down).
+	camera.zoom = camera.zoom.lerp(Vector2.ONE * cam_zoom * (1.0 + 0.06 * slowmo), minf(10.0 * delta, 1.0))
 	_steer()
 	if action_mode():
 		_action_process(delta)
@@ -2203,12 +2259,18 @@ func _process(delta: float) -> void:
 		rmb_timer -= delta
 		if rmb_timer <= 0.0:
 			_right_click(false)
+	# The punch spring (w = 30/s, damping 0.6), on top of the shake.
+	_punch_v += (-900.0 * _punch - 36.0 * _punch_v) * minf(delta, 0.05)
+	_punch += _punch_v * minf(delta, 0.05)
+	if _punch.length_squared() < 0.01 and _punch_v.length_squared() < 1.0:
+		_punch = Vector2.ZERO
+		_punch_v = Vector2.ZERO
 	if _shake > 0.2:
-		camera.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
+		camera.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake + _punch
 		_shake = lerpf(_shake, 0.0, minf(12.0 * delta, 1.0))
 	else:
 		_shake = 0.0
-		camera.offset = Vector2.ZERO
+		camera.offset = _punch
 	hover_unit = null
 	if action_mode():
 		hover_unit = soft_target if aiming and is_instance_valid(soft_target) else null
