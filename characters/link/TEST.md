@@ -20,27 +20,34 @@ wheel, fairy) and saves a screenshot of each, for checking the visuals by eye.
   status (no walking, dashing, Flash or knockbacks; cleansable), `while_cc`, `buffer`, projectile interception
   and reflection (spell projectiles keep their thrower's numbers, basic attacks come back as damage),
   `incoming_damage` / `incoming_status`, named sprite clips, jump arcs and hit-stop, curated builds and
-  `bot_pick`.
-- `link` (level 18, all ranks, 89 checks) covers his kit end to end:
-  - **Passive:** beams at 90% health or more (and only then), back after healing.
+  `bot_pick`; and the feel features on the local Link: `strike` timing, the attack's `windup_ratio`, `lunge`
+  (the sprite leans, the unit doesn't move) and `knock`, sockets and their fallbacks, blade trails, visual
+  turning, casts that don't skate, `while_moving` clips, and the `warp` clock with the slow-motion look.
+- `link` (level 18, all ranks) covers his kit end to end:
+  - **Passive:** beams at 90% health or more (and only then), back after healing. The basic attack is
+    sword-sized (range 60, no slash sprite, a snappy windup, lean-in).
   - **Q:** each strike steps forward and hits harder than the last; the Reverse Slash slows; a tapped third
     strike spins at once (also when the tap is pressed a little early and buffered); holding charges a Great
-    Spin that is much stronger and knocks back; the chain ends in the full cooldown.
+    Spin whose area grows to 130% over 1.5 s, then it sparkles and goes off by itself, much stronger, knocking
+    back; the chain ends in the full cooldown.
   - **W:** the shield follows the cursor and blocks basic attacks; in the parry window a melee hit does
     nothing and staggers the attacker, enemy crowd control from the front doesn't land, Counter is ready, an
     ultimate only meets the guard; afterwards front hits lose 60% (rank 5) while hits from behind and true
     damage don't; Shield Bash hurts and pushes; a parry refunds 60% of the cooldown; the strike after a parry
     has no windup; spell projectiles and basic attacks are reflected at their thrower.
-  - **E:** selection (default, pick, tap for previous); Bomb (rests, Detonate replaces it while it's out and
-    ignores the lockout, blast damage and knockback, cooldown after the blast, wall slam stun, Bomb Jump cost
-    and distance, free and longer Shield Jump, Jump Strike in mid-leap, Aerial Focus hover and faster charge);
-    Boomerang (hits, slows, reveals, refund on catch, carries the bomb); Hookshot (to an enemy who stays put,
-    to terrain, refund on a miss); Stasis (pin, stored hits, launch along them, Hookshot pulls a frozen enemy
-    in); Cryonis (rises, throws the enemy aside, blocks paths, ignores ability damage, breaks after 3 basic
-    attacks, at most two, shatters into shards when recast on); Vantage (rides a pillar cast under him, Q
-    leaps down onto the enemy); Hookshot + Cryonis perch; Boomerang ricochet off ice; Bomb + Cryonis shard
-    cone; Hookshot + Bomb vault without self-damage; sword bats the bomb, a beam sets it off; Stasis + Bomb
-    launch; Fairy works while stunned, cleanses and heals.
+  - **E:** selection (default, pick, tap for previous); Bomb (a real wind-up, thrown from his hand in an arc,
+    rests, Detonate replaces it while it's out and ignores the lockout, blast damage and knockback, cooldown
+    after the blast, wall slam stun, Bomb Jump cost and distance, free and longer Shield Jump, Jump Strike in
+    mid-leap); Aerial Focus (the leap eases down to a slow drift instead of stopping, he stays up and charges
+    2.5x as fast, can hold it 2 s, the arrow then flies by itself, time eases back and he lands; an early shot
+    eases back sooner); Boomerang (a wind-up, hits, slows, reveals, refund on catch, he reaches out and catches
+    it, carries the bomb); Hookshot (to an enemy who stays put, to terrain, refund on a miss); Stasis (pin,
+    stored hits, launch along them, Hookshot pulls a frozen enemy in); Cryonis (rises, throws the enemy aside,
+    blocks paths, ignores ability damage, breaks after 3 basic attacks, at most two, shatters into shards when
+    recast on); Vantage (rides a pillar cast under him, Q leaps down onto the enemy); Hookshot + Cryonis perch;
+    Boomerang ricochet off ice; Bomb + Cryonis shard cone; Hookshot + Bomb vault without self-damage; sword
+    bats the bomb, a beam sets it off; Stasis + Bomb launch; Fairy works while stunned, instantly, cleanses
+    and heals.
   - **R:** drawing slows him; an early release waits for the minimum draw; the arrow pierces, hits far,
     slows and reveals; Stop refunds 75%; a stun interrupts it (25 s cooldown); it splits in three through his
     ice pillar (Prism) and sets off his bomb.
@@ -72,29 +79,43 @@ godot --headless --path . -- --auto=practice --map=arena --itemtest=divine_sunde
 
 Use F1 (levels), F4 (max ranks) and F3 (reset cooldowns). Things automation can't judge:
 
-1. **Combo feel:** Q-Q-Q against a dummy. Each strike should land the moment the sword connects, with a
-   short freeze on hit (hit-stop) that gets bigger with each strike; the step forward shouldn't feel slippery.
-   Weave basic attacks between strikes: an attack right after a strike should come out at once.
-2. **Great Spin:** hold Q on the third strike: the charge ring fills, a "ting" plays at full, and the release
-   feels like a payoff (screen shake, gold ring). Tapping instead gives an instant spin.
-3. **Beams:** at full health every strike sends a crescent; take a hit to drop below 90%: the sword's glint
-   disappears and a dull clink plays; heal back and it returns with a chime.
-4. **Parry timing:** have a friend (or the enemy bot) attack you and press W just before the hit lands. The
-   perfect parry should be unmistakable: gold flash, ring, freeze, "ping", the attacker stunned, a short
-   white screen flash for you. Pressing too early only blocks part of the damage (blue clang).
-5. **Reflection:** parry a skillshot (Gizmo's bolt, Ember's fireball): it should fly straight back at the
+1. **Combo feel:** Q-Q-Q against a dummy. Each strike should land the moment the blade connects: the swing
+   snaps through after a short coil, a trail follows the real blade tip, sparks fly where it meets the body,
+   the target is shoved a little and both freeze for a moment (hit-stop) that grows with each strike; your
+   camera gets a small punch along the swing. Nothing detached floats in front of him. Weave basic attacks
+   between strikes: an attack right after a strike should come out at once.
+2. **Basic attacks:** they only hit at sword range; walking up to a target, he leans into the swing so the
+   blade visibly lands, with no slash sprite on the target.
+3. **Great Spin:** hold Q on the third strike: only you see the area grow (to 130% over 1.5 s); at full a small
+   "pling" plays, the blade sparkles and the spin goes off by itself. Tapping instead gives an instant spin
+   at sword reach.
+4. **Beams:** at full health every strike sends a crescent from the blade tip, and his sword trails are Master
+   Sword blue; take a hit to drop below 90%: the trails turn white and a dull clink plays; heal back and the
+   beams return with a chime.
+5. **Parry timing:** have a friend (or the enemy bot) attack you and press W just before the hit lands. Nothing
+   is drawn on the ground: the raised shield glints during the parry window. The perfect parry should be
+   unmistakable: gold flash, ring, freeze, "ping", the attacker stunned, a short white screen flash for you.
+   Pressing too early only blocks part of the damage (blue clang).
+6. **Reflection:** parry a skillshot (Gizmo's bolt, Ember's fireball): it should fly straight back at the
    thrower and count as your damage.
-6. **Pouch wheel:** hold C, flick toward a gadget and release; tap C to swap back; scroll the mouse wheel
+7. **Pouch wheel:** hold C, flick toward a gadget and release; tap C to swap back; scroll the mouse wheel
    or press 1-6 while holding. The tray above E shows every gadget's cooldown.
-7. **Creative movement:** throw a bomb at your feet next to a wall and detonate it to jump over the wall;
+8. **Gadget wind-ups:** every throw has a readable load and release: the bomb leaves his hand in an arc, the
+   boomerang leaves his hand and he reaches out to catch it as it returns (also while running), the chain
+   comes out of the Hookshot, the Slate's ray comes from the Slate. Moving after the release cuts the
+   follow-through without sliding. The Fairy works the moment you press it and spirals around him; moving
+   cuts the bottle animation at once.
+9. **Creative movement:** throw a bomb at your feet next to a wall and detonate it to jump over the wall;
    hold W toward the bomb first (Shield Jump: free and longer). Hookshot a wall, your ice pillar (you end up
    on top: Vantage), or your bomb (you vault far past it).
-8. **Combos:** freeze your bomb with Stasis, hit it a few times with Q, watch it fly when Stasis ends; carry
+10. **Combos:** freeze your bomb with Stasis, hit it a few times with Q, watch it fly when Stasis ends; carry
    a bomb with the Boomerang; bounce the Boomerang off a pillar; set off a bomb next to a pillar for the
    shard cone; fire the Light Arrow through a pillar (Prism).
-9. **Aerial Focus:** Bomb Jump, then hold R in mid-air: Link hangs in the air while the bow charges much
-   faster.
-10. **Light Arrow:** the bow materializes, light gathers while charging, a Triforce flashes at full charge,
-    and the shot crosses the map with a bright streak. From half charge enemies see a faint aim line.
-11. **Online:** host and join from a second instance: bombs, boomerangs, chains, ice, shots, the shield arc
-    and Stasis arrows must show on both sides.
+11. **Aerial Focus:** Bomb Jump, then hold R in mid-air: time eases down (a vignette, a slight zoom, muffled
+   sound) while he keeps drifting through the air; you have up to 2 s to aim, then the arrow flies by itself.
+   After the shot time eases back up and he lands with a proper landing.
+12. **Light Arrow:** the bow materializes, light gathers while charging, a Triforce flashes at full charge,
+    and the shot crosses the map with a bright streak from the bow. From half charge enemies see a faint
+    aim line.
+13. **Online:** host and join from a second instance: bombs, boomerangs (and the catch), chains, ice, shots,
+    blade trails, the lean-in, bullet time and Stasis arrows must show on both sides.

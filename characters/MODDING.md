@@ -50,6 +50,21 @@ A `buff` can swap your basic attack for its duration (see `buff`'s `attack`).
 and lands when it arrives, at `leap_speed` (1800) - e.g. a buff `"attack": {"leap": true}` with `"add":
 {"attack_range": 275}` (XxTheRealShadowSniperKing2(FirstWasTaken)xX's R).
 
+Attack feel (optional, numbers; all visual except `windup_ratio`) - Link's sword uses them:
+- `windup_ratio`: the share of each attack spent winding up (default 0.32 for champions, 0.4 for others;
+  0.05-0.9). Lower = a snappier swing that lands sooner.
+- `lunge`: `{"max": 45, "max_vertical": 75, "bite": 12}` (or just a number): during the windup the sprite (never
+  the unit) leans toward the target, only as far as the weapon tip (the attack clip's `sword_tip` socket, see
+  Sprites) needs to reach `bite` px into its body; at most `max` px sideways, `max_vertical` up/down. It springs
+  back after the hit. For melee attackers whose art is shorter than their attack range.
+- `hitstop`: seconds both poses freeze on a hit (crits 35% longer); `punch`: px the camera of the attacker's
+  player is kicked along the swing (and a hit player's, a bit less) instead of shaken.
+- `knock`: px the victim's sprite is shoved by the hit (at least this; big hits shove more).
+- `impact`: `"contact"` (a white-hot pinpoint and sparks where the weapon tip meets the victim's body) or
+  `"contact_big"`, or any vfx name below. Pair it with `"hit_vfx": "none"` for weapon-true hits.
+
+A `damage` effect takes `knock` and `impact` the same way (Link's Q strikes).
+
 ### Stats
 Percent stats are fractions (`0.3` = 30%). Regen is per second.
 
@@ -574,20 +589,31 @@ More hooks any kit can install (all optional, champions without them pay nothing
   false` ones; kit-scripted ones (`swept_hit`) can only be blocked.
 - `charge_rate`(ch, slot) -> float (1 = normal charging speed), `charge_start`(ch, slot, ctx),
   `charge_cancel`(ch, slot): charged abilities.
+- `cast_clip`(ch, ability, clip) -> String: swaps the clip a cast plays (Link's Light Arrow released in mid-air
+  plays `bow_fire_air`). `trail_color`(unit, clip) -> Color: the color of a blade trail (see Sprites).
 - `selected`(ch, slot, variant): the player picked a variant of a `select` ability.
 - `unit.damage_watchers[key] = Callable(unit, src, dealt, dtype, hit)`: told about every hit a unit takes,
   whoever deals it (Link's Stasis stores them as momentum). Remove the key when done.
 - Visual-only tools: `unit.play_clip("name", windup, hold)` plays any sprite clip; fx events `hitstop` {"v": [net
-  ids], "d": seconds}, `arc` {"v", "d", "h", "from_current"} (a jump arc), `lift` {"v", "h"} (rest at a height,
-  e.g. standing on something; `"hold": true` keeps the current height), `screen_flash` {"v", "color", "d"} (only
-  that champion's player sees it).
+  ids], "d": seconds, "p": where (camera shake), optional "a": angle + "pu": px + "s": attacker net id (a directional
+  camera punch instead of the shake)}, `arc` {"v", "d", "h", "from_current"} (a jump arc), `lift` {"v", "h"} (rest
+  at a height, e.g. standing on something; `"hold": true` keeps the current height), `screen_flash` {"v", "color",
+  "d"} (only that champion's player sees it), `lunge` {"v", "x", "y", "at", "r", "h", "b", "q"} (the sprite leans by
+  (x, y) px, fully there `at` s after action `q` (its `anim_seq`) starts on that peer, easing in over the last `r`
+  s, holding `h` s, easing back over `b` s) and `warp` {"v", "to", "dur"} (bullet time: the body's jump-arc clock
+  eases to `to` (1 = normal) over `dur` s; a kit slowing the real movement by the same `unit.time_warp` keeps
+  everything in step - Link's Aerial Focus; for the local player it also brings a vignette, a slight zoom-in and
+  muffled sound).
 - Champion fields: `track_aim` (the player's cursor is streamed to `aim_point` and the champion faces it, e.g.
   Link's raised shield), `aim_facing` (walking doesn't turn the champion).
 
 Link's `"rules"` block is `"link"` (read by LinkKit, `scripts/combat/link_kit.gd`): `beam` {threshold, amount,
 range, speed, ring_radius, ring_full_bonus, ring_mult}, `shield` {melee_range, stagger, stagger_push, counter,
 counter_bonus}, `bomb` {jump, jump_cost, shield_jump, vault, bat}, `plunge` {radius, mult, slow, slow_time},
-`vantage` {vision, reveal, leap, charge_rate}, `aerial` {hover, charge_rate}, `arrow` {prism_mult, prism_angle}
+`vantage` {vision, reveal, leap, charge_rate}, `aerial` {charge_rate, ease_in, hold, linger, ease_out, min_speed,
+leap_time, float} (Aerial Focus: the leap slows to `min_speed` over `ease_in` s, can be held `hold` s, and speeds
+back up over `ease_out` s starting `linger` s after the shot; a leap with less than `leap_time` s left is stretched,
+same landing spot; `float`: px the body still rises meanwhile), `arrow` {prism_mult, prism_angle}
 and `sounds` {cue: "sfx/file.ogg"} (cue names in `characters/link/sfx/README.md`; missing ones use built-in
 stand-in sounds). The ability numbers are on the effects themselves: `link_step`, `link_strike`, `link_spin`,
 `link_shield`, `link_bash`, `link_bomb`, `link_detonate`, `link_boomerang`, `link_hookshot`, `link_cryonis`,
@@ -842,10 +868,38 @@ Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Charac
   the `animation` effect's `clip` or a kit's `play_clip`; it follows the same `hit` / `land` timing rules.
   `fidget` can be a list (they take turns).
 - **Walking transitions (optional):** `run_start` (pushing off into a run), `run_stop` (settling after a
-  run) and `turn` (a sharp change of direction) play once over the real movement - nothing waits for them -
-  and only outside animation sets.
+  run) and `turn` (a sharp change of direction, drawn as a clockwise pivot on screen; add `turn_ccw` for the
+  counter-clockwise one) play once over the real movement - nothing waits for them - and only outside animation
+  sets.
 - **Sprite in its own file:** `"sprite": "sprite.json"` reads the whole sprite block from that file in your
   folder (handy when a script writes it, like Link's Blender pipeline).
+- **Feel (optional, Link uses all of them):**
+  - `"turn_rate": 1440` (degrees per second): the sprite turns through the rows in between instead of snapping to
+    the new facing (visual only; hits use the real facing). `"blend_out": 0.16`: the cross-fade when walking cuts
+    an action short (default `blend`).
+  - `"strike": N` on an attack or cast clip (N < `hit`): frames before `strike` fill the windup with an ease-out
+    (a quick coil, then a slow creep), and frames `strike`..`hit` play at the clip's own `fps`, ending exactly on
+    the hit - the blade snaps instead of drifting at slow attack speeds. Without it the windup is spread evenly.
+  - `"move_variant": "boomerang_catch_run"`: played instead while the unit is moving (e.g. a catch over running
+    legs). `"while_moving": true`: walking never cuts this clip (upper-body actions over moving legs).
+  - A cast's pose is never held while the unit walks away after the cast went off: the clip fades into the run
+    (clips with a `land` mark still finish their committed part).
+  - `fall`: shown while the body is up in the air (a jump arc) with nothing else to play, outside animation sets.
+  - `"sockets": "sockets.json"`: per clip, direction and frame, where named points of the drawing are (`sword_tip`,
+    `sword_base`, `hand_item`, `item_tip`, `shield`, `bow`, ...): `{"version": 1, "names": [...], "clips": {"attack":
+    {"frames": 14, "d": [[x, y, z for each name, for each frame] per direction]}, "attack#1": ...}}` in sheet pixels
+    relative to the anchor (`z` = depth, + toward the camera). A clip entry can add `"blade": {"sub": 4, "from": f0,
+    "to": f1, "d": [[tip xyz, base xyz per sample] per direction]}` (`sub` samples per frame). Kits read them with
+    `unit.socket(name)` (where it is drawn now), `unit.action_socket(name)` (in the hit frame of the action shown:
+    where a thrown thing leaves the hand), `unit.weapon_tip()` and `unit.socket_offset(clip, frame, row, name)`; basic
+    attacks use them for `lunge` and `impact`. Link's Blender pipeline writes them (`characters/link/art/`).
+  - `"trail": {"from": 2, "to": 5, "fade": 0.12, "width": 0.6}` on a clip with `blade` sockets: a ribbon follows
+    the blade over those frames, fades out in `fade` s (holding still during hit-stop) and is drawn behind the
+    sprite where the blade is behind the body. A kit's `trail_color`(unit, clip name) -> Color hook colors each
+    swing (asked once when it starts).
+- **Checking sizes:** run with `--debug_hitboxes` (any mode, dev only) to see every unit's radius and body box, the
+  melee attack reach, the blade path of the clip shown with its hit-frame tip, and the true area of a cast or
+  charge in progress (inner ring: the ability's radius; outer ring: where a champion's center is still hit).
 
 Clorinde (`clorinde/`) is pre-rendered from a 3D model that is built, rigged and animated entirely by
 Python scripts for Blender 4.5 (`clorinde/art/`, see the header of `clorinde_render.py`), then packed
@@ -960,9 +1014,12 @@ use them): `cast_self:r` / `cast_ally:r` (cast on yourself / on the `ally`, for 
 ### Scripted tests for Link
 `--char=link --selftest=link_engine` checks the generic engine features first used by Link (recast chains,
 charged abilities, selectable variants, pin, `while_cc` / `buffer`, interception and reflection, defender hooks,
-named clips, arcs, curated builds, `bot_pick`) on stock characters; `--char=link --selftest=link` checks his kit
-(passive, combo, shield and parry, every gadget and their interactions, the Light Arrow, river ice). See
-`characters/link/TEST.md` for those and a hands-on checklist.
+named clips, arcs, curated builds, `bot_pick`, and the feel features: `strike` timing, attack `windup_ratio` /
+`lunge` / `knock`, sockets, blade trails, `turn_rate`, no-skate casts, `while_moving`, `warp` and the slow-motion
+look) on stock characters and the local Link; `--char=link --selftest=link` checks his kit (passive, combo, the
+Great Spin's growth and auto-release, shield and parry, every gadget's wind-up and their interactions, the
+boomerang catch, the Fairy, Aerial Focus bullet time, the Light Arrow, river ice). See `characters/link/TEST.md`
+for those and a hands-on checklist.
 
 ## Darkrai's kit (parts any character can use)
 

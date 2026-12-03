@@ -2,8 +2,10 @@
 
     python link_contact.py turnaround <render_dir> <out.png>       rest + stance rows, face close-ups
     python link_contact.py clip <render_dir> <clip> <out.png> [zoom] [rows]  rows = 8 directions (or e.g. 1,2), columns = frames
-    python link_contact.py anim <render_dir> <clip> <out.gif> [zoom]  animated GIF, 8 directions side by side
+    python link_contact.py anim <render_dir> <clip> <out.gif> [zoom] [rows]  animated GIF, the directions side by side
     python link_contact.py compare <png_a> <png_b> <out.png>          two renders side by side (size check)
+    python link_contact.py sockets <sprite.json> <sockets.json> <clip> <out.png> [rows 0,2,4,6] [frames a-b|auto] [zoom]
+                                    socket dots + blade path over the packed sheet's cells (validates sockets.json)
 
 <render_dir> is the output of `link_render.py -- preview|clips`. Frames are composited over a
 grass-like background so the toon colors and the ground shadow read like in game.
@@ -70,6 +72,17 @@ def turnaround(render_dir, out):
     print("->", out)
 
 
+def _marks(info):
+    """{frame: label} for the clip's marks (hit, strike, land) and the trail range."""
+    info = info or {}
+    ex = info.get("extra") or {}
+    lab = {}
+    for k, f in (("strike", ex.get("strike")), ("hit", info.get("hit")), ("land", info.get("land"))):
+        if f is not None:
+            lab[f] = (lab.get(f, "") + " " + k.upper()).strip()
+    return lab, ex.get("trail")
+
+
 def clip_sheet(render_dir, clip, out, zoom=1.0, rows=None):
     info = _clip_info(render_dir, clip)
     cdir = os.path.join(render_dir, info["dir"] if info else clip)
@@ -83,11 +96,12 @@ def clip_sheet(render_dir, clip, out, zoom=1.0, rows=None):
     top = 18
     sheet = Image.new("RGBA", (zw * n, zh * len(dirs) + top), BG)
     dr = ImageDraw.Draw(sheet)
+    marks, trail = _marks(info)
     hit = info.get("hit") if info else None
-    land = info.get("land") if info else None
     for f in range(n):
-        label = str(f) + (" HIT" if f == hit else "") + (" LAND" if f == land else "")
-        dr.text((f * zw + 3, 3), label, fill=(255, 230, 120, 255) if f in (hit, land) else (255, 255, 255, 255))
+        dr.text((f * zw + 3, 3), f"{f} {marks.get(f, '')}", fill=(255, 230, 120, 255) if f in marks else (255, 255, 255, 255))
+        if trail and trail["from"] <= f <= trail["to"]:
+            dr.line((f * zw, top - 2, f * zw + zw - 1, top - 2), fill=(255, 90, 90, 255), width=2)
     for d, row in enumerate(frames):
         for f, im in enumerate(row):
             cell = Image.new("RGBA", (w, h), BG)
@@ -101,24 +115,25 @@ def clip_sheet(render_dir, clip, out, zoom=1.0, rows=None):
     print("->", out, sheet.size)
 
 
-def anim(render_dir, clip, out, zoom=1.0):
+def anim(render_dir, clip, out, zoom=1.0, rows=None):
     info = _clip_info(render_dir, clip)
     cdir = os.path.join(render_dir, info["dir"] if info else clip)
     n = info["frames"] if info else len([f for f in os.listdir(cdir) if f.startswith("0_")])
     fps = info["fps"] if info else 12
-    frames = [[Image.open(os.path.join(cdir, f"{d}_{f:02d}.png")).convert("RGBA") for f in range(n)] for d in range(DIRS)]
+    dirs = rows if rows else list(range(DIRS))
+    frames = [[Image.open(os.path.join(cdir, f"{d}_{f:02d}.png")).convert("RGBA") for f in range(n)] for d in dirs]
     box = _bbox([im for r in frames for im in r])
     w, h = box[2] - box[0], box[3] - box[1]
     zw, zh = int(w * zoom), int(h * zoom)
     out_frames = []
     for f in range(n):
-        canvas = Image.new("RGBA", (zw * DIRS, zh), BG)
-        for d in range(DIRS):
+        canvas = Image.new("RGBA", (zw * len(dirs), zh), BG)
+        for i in range(len(dirs)):
             cell = Image.new("RGBA", (w, h), BG)
-            cell.alpha_composite(frames[d][f].crop(box))
+            cell.alpha_composite(frames[i][f].crop(box))
             if zoom != 1.0:
                 cell = cell.resize((zw, zh), Image.LANCZOS)
-            canvas.paste(cell, (d * zw, 0))
+            canvas.paste(cell, (i * zw, 0))
         out_frames.append(canvas.convert("RGB"))
     out_frames[0].save(out, save_all=True, append_images=out_frames[1:], duration=int(1000 / fps), loop=0)
     print("->", out)
@@ -137,6 +152,77 @@ def compare(a, b, out):
     print("->", out)
 
 
+SOCKET_COLORS = {"sword_tip": (255, 40, 40), "sword_base": (255, 165, 0), "hand_sword": (255, 255, 0), "hand_item": (0, 255, 255),
+                 "item_tip": (255, 0, 255), "shield": (40, 90, 255), "bow": (255, 255, 255), "head": (255, 150, 210), "chest": (110, 255, 110)}
+
+
+def sockets_overlay(sprite_json, sockets_json, clip, out, rows=(0, 2, 4, 6), frames=None, zoom=2.0):
+    """Validation: the socket points (dots) and the blade path (red tip / orange base polylines over the
+    blade range) drawn over the packed sheet's cells, around the anchor. The white cross is the unit
+    position (0, -49), the black one the anchor (feet)."""
+    with open(sprite_json) as fh:
+        spr = json.load(fh)
+    with open(sockets_json) as fh:
+        sk = json.load(fh)
+    base, _, var = clip.partition("#")
+    a = spr["animations"][base]
+    a = a[int(var)] if var else (a[0] if isinstance(a, list) else a)
+    s = sk["clips"][clip]
+    names = sk["names"]
+    N = len(names)
+    sheet = Image.open(os.path.join(os.path.dirname(sprite_json), a["sheet"])).convert("RGBA")
+    w, h, n = a["frame_width"], a["frame_height"], a["frames"]
+    ax, ay = a["anchor"]
+    bl = s.get("blade")
+    if frames is None:
+        frames = list(range(bl["from"], bl["to"] + 1)) if bl else list(range(n))
+    if a.get("hit") is not None and a["hit"] not in frames:
+        frames = sorted(frames + [a["hit"]])
+    zw, zh = int(w * zoom), int(h * zoom)
+    top = 18
+    img = Image.new("RGBA", (zw * len(frames), zh * len(rows) + top + 16), BG)
+    dr = ImageDraw.Draw(img)
+    marks = {k: a[k] for k in ("hit", "strike", "land") if a.get(k) is not None}
+    for i, f in enumerate(frames):
+        lab = f"{f}" + "".join(f" {k.upper()}" for k, v in marks.items() if v == f)
+        dr.text((i * zw + 3, 3), lab, fill=(255, 230, 120, 255) if f in marks.values() else (255, 255, 255, 255))
+    x = 4
+    for nm in names:
+        dr.text((x, zh * len(rows) + top + 2), nm, fill=SOCKET_COLORS[nm] + (255,))
+        x += 8 + 6 * len(nm)
+
+    def P(cx, cy, px, py):
+        return cx + (ax + px) * zoom, cy + (ay + py) * zoom
+    for r, d in enumerate(rows):
+        dd = s["d"][d]
+        for i, f in enumerate(frames):
+            cx, cy = i * zw, top + r * zh
+            cell = Image.new("RGBA", (w, h), BG)
+            cell.alpha_composite(sheet.crop((f * w, d * h, f * w + w, d * h + h)))
+            img.paste(cell.resize((zw, zh), Image.LANCZOS), (cx, cy))
+            dr.rectangle((cx, cy, cx + zw - 1, cy + zh - 1), outline=(40, 60, 40, 255))
+            if bl:
+                bd = bl["d"][d]
+                k = len(bd) // 6
+                tip = [P(cx, cy, bd[j * 6], bd[j * 6 + 1]) for j in range(k)]
+                bas = [P(cx, cy, bd[j * 6 + 3], bd[j * 6 + 4]) for j in range(k)]
+                dr.line(bas, fill=(255, 165, 0, 255), width=1)
+                dr.line(tip, fill=(255, 40, 40, 255), width=1)
+            for (px, py), col in (((0, -49), (255, 255, 255)), ((0, 0), (0, 0, 0))):
+                q = P(cx, cy, px, py)
+                dr.line((q[0] - 4, q[1], q[0] + 4, q[1]), fill=col + (255,))
+                dr.line((q[0], q[1] - 4, q[0], q[1] + 4), fill=col + (255,))
+            o = f * N * 3
+            pts = {nm: P(cx, cy, dd[o + j * 3], dd[o + j * 3 + 1]) for j, nm in enumerate(names)}
+            for nm in names:
+                q = pts[nm]
+                rr = 3 if nm in ("sword_tip", "item_tip", "bow") else 2.5
+                dr.ellipse((q[0] - rr, q[1] - rr, q[0] + rr, q[1] + rr), fill=SOCKET_COLORS[nm] + (255,), outline=(0, 0, 0, 255))
+        dr.text((3, top + r * zh + zh - 14), f"dir {d}", fill=(255, 255, 255, 255))
+    img.save(out)
+    print("->", out, img.size)
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "turnaround":
@@ -145,6 +231,15 @@ if __name__ == "__main__":
         rows = [int(x) for x in sys.argv[6].split(",")] if len(sys.argv) > 6 else None
         clip_sheet(sys.argv[2], sys.argv[3], sys.argv[4], float(sys.argv[5]) if len(sys.argv) > 5 else 1.0, rows)
     elif cmd == "anim":
-        anim(sys.argv[2], sys.argv[3], sys.argv[4], float(sys.argv[5]) if len(sys.argv) > 5 else 1.0)
+        rows = [int(x) for x in sys.argv[6].split(",")] if len(sys.argv) > 6 else None
+        anim(sys.argv[2], sys.argv[3], sys.argv[4], float(sys.argv[5]) if len(sys.argv) > 5 else 1.0, rows)
     elif cmd == "compare":
         compare(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif cmd == "sockets":
+        # sockets <sprite.json> <sockets.json> <clip> <out.png> [rows 0,2,4,6] [frames a-b|all] [zoom]
+        rows = [int(x) for x in sys.argv[6].split(",")] if len(sys.argv) > 6 else (0, 2, 4, 6)
+        fr = None
+        if len(sys.argv) > 7 and sys.argv[7] != "auto":
+            lo, _, hi = sys.argv[7].partition("-")
+            fr = list(range(int(lo), int(hi or lo) + 1))
+        sockets_overlay(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], rows, fr, float(sys.argv[8]) if len(sys.argv) > 8 else 2.0)

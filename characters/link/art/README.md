@@ -9,12 +9,12 @@ downloaded or traced. The asset contract with the gameplay code is `CONTRACT.md`
 | `link_model.py` | Procedural mesh (toon materials, inverted-hull outline), armature with prop sockets, every prop builder |
 | `link_anim.py` | Pose dict → bone matrices (FK spine, analytic two-bone IK, fist/sword/shield sockets), Hermite key sampling, cap/skirt/hair Verlet simulation |
 | `link_clips.py` | Every clip as key poses (+ hit/land marks, prop visibility, shadow mode). `BATCHES` groups them |
-| `link_render.py` | Scene (camera, lights, ground shadow catcher), baking, sprite rendering, previews, `link.blend` export |
-| `link_sheets.py` | Packs rendered frames into `../sprites/*.webp` and writes `../sprite.json` |
+| `link_render.py` | Scene (camera, lights, ground shadow catcher), baking, sprite rendering, socket export, previews, `link.blend` export |
+| `link_sheets.py` | Packs rendered frames into `../sprites/*.webp` and writes `../sprite.json` (or only updates its marks in place) |
 | `link_props.py` | Renders + packs the gadget props → `../props/*.webp` + `../props/props.json` |
 | `link_icons.py` | Renders + packs the 14 ability icons → `../icons/*.png` and `../portrait.png` |
 | `link_build.py` | One-command driver: parallel Blender processes for clips, then sheets / props / icons / blend |
-| `link_contact.py`, `link_overview.py` | Review images (contact sheets, GIFs, overviews). Never write into `characters/link/` |
+| `link_contact.py`, `link_overview.py` | Review images (contact sheets, GIFs, overviews, socket validation). Never write into `characters/link/` |
 | `link.blend` | The rigged model with every clip baked into a named Action (generated, see below) |
 
 ## Rebuild everything
@@ -24,7 +24,8 @@ From `characters\link\art\` in PowerShell (Windows). Renders go to `%TEMP%\link_
 ```powershell
 $R = "$env:TEMP\link_render\final"
 python link_build.py clips $R all --jobs 4     # 52 clips x 8 directions, ~35 min on 4 processes
-python link_build.py sheets $R                 # -> ..\sprites\*.webp + ..\sprite.json
+python link_build.py sockets                   # bake only, ~10 s -> ..\sockets.json
+python link_build.py sheets $R                 # -> ..\sprites\*.webp + ..\sprite.json (checks sockets.json)
 python link_build.py props $R                  # -> ..\props\*.webp + ..\props\props.json
 python link_build.py icons $R                  # -> ..\icons\*.png + ..\portrait.png
 python link_build.py blend                     # -> link.blend (model, rig, every clip as an Action)
@@ -32,6 +33,21 @@ python link_build.py blend                     # -> link.blend (model, rig, ever
 
 or all in one go: `python link_build.py all $env:TEMP\link_render\final`.
 Set `$env:BLENDER` if Blender is not at `C:\Program Files\Blender Foundation\Blender 4.5\blender.exe`.
+
+### Sockets and marks (no rendering)
+
+```powershell
+python link_build.py sockets [names|all]       # ..\sockets.json: socket points per clip/direction/frame + dense blade paths
+python link_build.py marks [names|all]         # hit/land/strike/trail/... + global keys into ..\sprite.json in place (no repack)
+# validation: socket dots + blade path over the packed sheet cells (dirs 0,2,4,6; frames "auto" = blade range)
+python link_contact.py sockets ..\sprite.json ..\sockets.json q1 <out.png> 0,2,4,6 auto 1.5
+```
+
+`sockets.json` (CONTRACT §7) comes from the same bake as the renders: each point is computed in rig space
+(`link_model.socket_points()`, gadget tips from `PROP_POINTS`), turned like `set_direction` and projected with the
+render camera like `anchor_px`; pixels relative to the anchor, +y down, z toward the camera. Clips with a `trail`
+(and the attacks, `Clip(blade=...)`) also get the blade path sampled 4x per frame. Re-run `sockets` whenever
+`link_clips.py` changes; `sheets` warns if it is out of date. Marks live in `Clip(hit=, land=, extra=...)`.
 
 ### Partial rebuilds
 
@@ -59,6 +75,7 @@ Direct Blender commands (what `link_build.py` runs):
 ```powershell
 $B = "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe"
 & $B -b --factory-startup -P link_render.py -- clips <out_dir> <names|batch|all> [dirs 0,1,..] [samples]
+& $B -b --factory-startup -P link_render.py -- sockets ..\sockets.json [names|all]
 & $B -b --factory-startup -P link_render.py -- blend link.blend all
 & $B -b --factory-startup -P link_props.py -- render <out_dir>\props
 python link_props.py pack <out_dir>\props ..

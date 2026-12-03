@@ -7,7 +7,7 @@ extends Projectile
 
 const SPECS := {
 	# visual radius, hit half-width, hit vfx, prop name
-	"beam": [13.0, 35.0, "slash1_c5", "beam"],
+	"beam": [13.0, 35.0, "spark", "beam"],
 	"arrow": [16.0, 45.0, "spark", "light_arrow"],
 	"shard": [7.0, 18.0, "spark", "shard"],
 }
@@ -24,6 +24,9 @@ var reveal_time := 0.0
 var group := {}              # shards of one shatter share this: target net id -> shards that already hit it
 var age := 0.0
 var _touched := {}           # bombs and pillars this shot already touched
+var _vis_off := Vector2.ZERO # where it left the blade / the bow on screen, relative to its start (eases away)
+
+const VIS_EASE := 0.12
 
 
 func setup(d: Dictionary) -> void:
@@ -125,6 +128,13 @@ func _ready() -> void:
 			trail.width = 26.0
 		"beam":
 			trail.width = 18.0
+	# Every peer: a beam leaves the blade tip, the arrow the bow, as Link's sprite shows them right now; the
+	# drawing eases from there onto the shot's real line.
+	var ch = world.entities.get(owner_id) if world != null else null
+	if ch is Unit and shot != "shard":
+		var p: Vector2 = ch.weapon_tip() if shot == "beam" else ch.socket("bow")
+		if p.is_finite() and p.distance_to(global_position) < 180.0:
+			_vis_off = p - global_position
 
 
 func _process(delta: float) -> void:
@@ -134,9 +144,14 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
+	var off := Vector2.ZERO
+	if _vis_off != Vector2.ZERO and age < VIS_EASE:
+		var k := age / VIS_EASE
+		off = (_vis_off * (1.0 - k * k * (3.0 - 2.0 * k))).rotated(-rotation)
 	var spec: Array = SPECS.get(shot, SPECS.beam)
-	if LinkVisuals.draw_prop(self, char_id, str(spec[3]), Vector2.ZERO, age, 0.0, 1.0):
+	if LinkVisuals.draw_prop(self, char_id, str(spec[3]), off, age, 0.0, 1.0):
 		return
+	draw_set_transform(off)
 	match shot:
 		"beam":
 			# A crescent of light, convex side forward.

@@ -80,6 +80,7 @@ GLOW = {  # emissive: (color, strength)
     "glow_cyan": ((150, 236, 255), 2.2),
     "glow_cyan_core": ((236, 252, 255), 3.0),
     "glow_ice": ((214, 246, 255), 1.6),
+    "glint": ((255, 252, 236), 1.5),        # the shield's parry glint: crisp, medium strength
 }
 OUTLINE_COLOR = (22, 26, 20)
 SHADOW_TINT = (146, 140, 190)       # shadows are a cool blue-violet version of the base color
@@ -668,8 +669,18 @@ def build_model(rig):
     pouch = P("Pouch", ellipsoid((-0.07, 0.098, 0.952), (0.03, 0.04, 0.036), 10, 6,
                                  lambda p, d: V((p.x, p.y, max(p.z, 0.952 - 0.026)))), "leather", outline=0.006)
     flap = P("PouchFlap", ellipsoid((-0.078, 0.1, 0.975), (0.032, 0.043, 0.013), 10, 5), "leather_dark", subdiv=0, outline=0.004)
-    for o in (buckle, buckle_in, pouch, flap):
+    for o in (buckle, buckle_in):
         attach(o, rig, "hips")
+    for o in (pouch, flap):
+        attach(o, rig, "pouch.0")
+    # the belt's strap end hangs from under the buckle (spring part)
+    sp = chain_points("strap")
+    pts = bezier(sp, 3)
+    n = len(pts) - 1
+    belt_end = P("BeltEnd", tube(pts, [(0.0135 - 0.002 * k / n, 0.0042) for k in range(n + 1)], segs=6, up=V((1, 0, 0))), "leather",
+                 subdiv=0, outline=0.004)
+    skin(belt_end, rig, ["hips"] + chain_bones("strap"), sharp=4,
+         bias=lambda b, p: (8.0 if p.z > sp[0].z - 0.008 else 0.05) if b == "hips" else 1.0)
     # strap: a band around the torso in a tilted plane through the right shoulder and the left hip
     sc = V((0.0, 0.0, 1.14))
     u2 = V((0.0, -0.24, 0.35)).normalized()
@@ -708,7 +719,7 @@ def build_model(rig):
     slate_hip = build_slate(V((0.005, -0.175, 0.878)), V((0, -1, -0.25)), V((1, 0, 0)), "SlateHip")
     scale_about(slate_hip, V((0.005, -0.175, 0.878)), 1.15)
     for o in slate_hip:
-        attach(o, rig, "hips")
+        attach(o, rig, "slate.0")
     clip = P("SlateClip", tube([V((0.005, -0.14, 0.95)), V((0.005, -0.17, 0.915))], (0.014, 0.004), segs=6, up=V((0, -1, 0))), "leather_dark",
              subdiv=0, outline=0.003)
     attach(clip, rig, "hips")
@@ -716,7 +727,7 @@ def build_model(rig):
     # ---- scabbard on the back: hilt end over the right shoulder, tip at the left hip
     scab = build_scabbard()
     for o in scab:
-        attach(o, rig, "chest")
+        attach(o, rig, "scab.0")
     parts += scab
 
     # ---- neck and head
@@ -1007,6 +1018,58 @@ def build_shield(c, n, u, prefix):
     return objs
 
 
+GLINT_STEPS = 6         # positions of the parry glint sweeping across the shield face (groups glint0 .. glint5)
+
+
+def build_shield_glint(c, n, u, prefix):
+    """The Perfect Parry glint: per sweep position a crisp diagonal light streak (and a thin trailing one) lying
+    on the shield's domed face, clipped to its outline. Returns [[objects] per position]."""
+    n, u = n.normalized(), u.normalized()
+    s = u.cross(n).normalized()
+    ol = [(a * 0.96, b * 0.96) for a, b in shield_outline()]
+    bulge = 0.035
+    dv = V((0.62, 0.78, 0.0)).normalized()          # the streaks run up-left to down-right, the sweep goes up-right
+    lv = V((-dv.y, dv.x, 0.0))
+
+    def chord(off):
+        """Where the line {p . dv = off} crosses the outline: (p0, p1) in (s, u)."""
+        hits = []
+        for (ax, ay), (bx, by) in zip(ol, ol[1:] + ol[:1]):
+            da, db = ax * dv.x + ay * dv.y - off, bx * dv.x + by * dv.y - off
+            if (da <= 0 < db) or (db <= 0 < da):
+                t = da / (da - db)
+                hits.append(V((ax + (bx - ax) * t, ay + (by - ay) * t, 0.0)))
+        if len(hits) < 2:
+            return None
+        hits.sort(key=lambda p: p.dot(lv))
+        return hits[0], hits[-1]
+
+    def lift(p):
+        k = outline_scale(ol, p.x, p.y)
+        return c + s * p.x + u * p.y + n * (bulge * max(0.0, 1 - k * k) + 0.009)
+
+    def streak(off, w):
+        a, b = chord(off - w / 2), chord(off + w / 2)
+        if not a or not b:
+            return None
+        K = 10
+        verts = [lift(a[0].lerp(a[1], k / K)) for k in range(K + 1)] + [lift(b[0].lerp(b[1], k / K)) for k in range(K + 1)]
+        faces = [(k, k + 1, K + 2 + k, K + 1 + k) for k in range(K)]
+        return verts, faces
+    proj = [x * dv.x + y * dv.y for x, y in ol]
+    lo, hi = min(proj), max(proj)
+    out = []
+    for i in range(GLINT_STEPS):
+        off = lo + (hi - lo) * (0.12 + 0.8 * i / (GLINT_STEPS - 1))
+        objs = []
+        for j, (o, w) in enumerate(((off, 0.05), (off - 0.045, 0.014))):
+            g = streak(o, w)
+            if g:
+                objs.append(make_obj(f"{prefix}Glint{i}_{j}", g, "glint", smooth=False, subdiv=0, outline=0.0, shadow=False))
+        out.append(objs)
+    return out
+
+
 def build_slate(c, n, wdir, prefix):
     """Sheikah Slate: dark rounded tablet, glowing eye glyph on the back (n side), a faint screen on the front."""
     n, wdir = n.normalized(), wdir.normalized()
@@ -1056,6 +1119,20 @@ def sword_stowed():
 def shield_stowed():
     """(center, up, face normal) of the shield slung on the back (rest chest space), over the scabbard."""
     return V((-0.215, 0.0, 1.1)), V((0.0, 0.0, 1.0)), V((-1.0, 0.0, 0.1)).normalized()
+
+
+# spring parts (CONTRACT §5.4): rigid gear hanging from a pivot, simulated as short springy chains
+# (link_anim.SPRING_SETTINGS). The scabbard swings from its throat at the right shoulder (the
+# sheathed sword rides along), the shield slung on the back from its top strap, the pouch from the
+# belt, the Slate from its hip clip; the belt's strap end hangs from the buckle (two segments).
+_SC, _SU, _ = shield_stowed()
+CHAINS.update({
+    "scab": ([tuple(SCAB_TOP), tuple(SCAB_END)], "chest"),
+    "sling": ([tuple(_SC + _SU * 0.22), tuple(_SC - _SU * 0.3)], "chest"),
+    "pouch": ([(-0.076, 0.1, 0.99), (-0.07, 0.099, 0.915)], "hips"),
+    "slate": ([(0.005, -0.158, 0.948), (0.005, -0.19, 0.815)], "hips"),
+    "strap": ([(0.114, 0.032, 0.956), (0.124, 0.037, 0.89), (0.133, 0.041, 0.828)], "hips"),
+})
 
 
 def build_scabbard():
@@ -1236,6 +1313,10 @@ def build_props(rig):
     out["shield"] = build_shield(c, -Y, Z, "Shield")
     for o in out["shield"]:
         attach(o, rig, "shield")
+    for i, objs in enumerate(build_shield_glint(c, -Y, Z, "Shield")):
+        out[f"glint{i}"] = objs
+        for o in objs:
+            attach(o, rig, "shield")
     # gadgets in the right fist, drawn GADGET_SCALE times bigger around the grip
     out["slate"] = build_slate(gR + X * 0.045, -Z, X, "SlateHand")            # glyph faces where the knuckles point
     out["bomb"] = build_bomb(gR - Z * 0.1, "BombHand", r=0.125)                # cupped in the fingers
@@ -1245,6 +1326,11 @@ def build_props(rig):
     out["ocarina"] = build_ocarina(gR + X * 0.045 - Y * 0.02, X, -Z, "Ocarina")
     for k in ("slate", "bomb", "boomerang", "hookshot", "hookclaw", "bottle", "cork", "ocarina"):
         scale_about(out[k], gR, GADGET_SCALE)
+    # functional points of the gadgets (sockets.json `item_tip`), rest space: Slate / bomb / boomerang /
+    # ocarina centre, hookshot claw head, bottle mouth (the cork)
+    for k, grp in (("slate", "slate"), ("bomb", "bomb"), ("boomerang", "boomerang"), ("hookshot", "hookclaw"), ("bottle", "cork"),
+                   ("ocarina", "ocarina")):
+        PROP_POINTS[k] = _bbox_center(out[grp])
     bow, top, bot = build_bow(gR, -Z, X, "Bow")                                # grip along the aim, back of the bow toward the knuckles
     out["bow"] = bow
     for k in ("slate", "bomb", "boomerang", "hookshot", "hookclaw", "bottle", "cork", "ocarina", "bow"):
@@ -1267,6 +1353,7 @@ def build_props(rig):
     tipc = gL + adir * 0.74
     arrow.append(make_obj("ArrowHead", tube([tipc, tipc + adir * 0.07], [0.024, 0.003], segs=6, tip=True), "glow_gold_hot", subdiv=0,
                           outline=0.0))
+    PROP_POINTS["arrow_tip"] = tipc + adir * 0.07
     for o in arrow:
         attach(o, rig, "arrow")
     out["arrow"] = arrow
@@ -1274,6 +1361,33 @@ def build_props(rig):
 
 # visibility groups shown by default (everything else in build_props is hidden until a clip shows it)
 DEFAULT_SHOWN = ("sword", "shield", "slate_hip")
+
+# ------------------------------------------------------------------------- sockets ---
+# Points exported to ../sockets.json (CONTRACT §7), as (bone, rest-space point): the bake moves them
+# with the bone like the attached meshes (link_anim.bone_point).
+SWORD_BASE = 0.09       # grip point to the base of the blade, just above the crossguard (see build_sword)
+PROP_POINTS = {}        # gadget group -> functional point, arrow_tip (rest space, filled by build_props)
+ITEM_TIP_ORDER = ("hookshot", "slate", "bomb", "boomerang", "bottle", "ocarina")     # first shown one is `item_tip`
+
+
+def _bbox_center(objs):
+    pts = [o.matrix_world @ v.co for o in objs for v in o.data.vertices]
+    return V(tuple((min(p[i] for p in pts) + max(p[i] for p in pts)) / 2 for i in range(3)))
+
+
+def socket_points():
+    gL, gR = grip_point("L"), grip_point("R")
+    c = _shield_rest_center()
+    return {
+        "sword_tip": ("sword", gL + V((SWORD_LEN, 0, 0))),
+        "sword_base": ("sword", gL + V((SWORD_BASE, 0, 0))),
+        "hand_sword": ("hand.L", gL),
+        "hand_item": ("hand.R", gR),
+        "shield": ("shield", c + V((0.0, -0.035, -0.03))),     # face centre: the dome's apex, a little below the strap point
+        "arrow_tip": ("arrow", PROP_POINTS["arrow_tip"]),
+        "head": ("head", head_xf(HC)),
+        "chest": ("chest", V((0.1, 0.0, 1.21))),               # sternum, on the tunic's front
+    }
 
 
 def build_all():

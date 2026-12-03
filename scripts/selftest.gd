@@ -2252,6 +2252,71 @@ func _test_link_engine() -> void:
 	await _wait(0.4)
 	checks["arc: and lands again (lift %.0f)" % k.lift] = k.lift < 1.0
 
+	# Feel features (opt-in): strike timing, attack feel keys, lean-in, sockets, blade trails, visual turning,
+	# no-skate, while_moving, time warp and its slow-motion presentation. Sprite checks use the local Link (on screen).
+	var sw := {"hit": 6, "strike": 4, "fps": 24.0}
+	var ant := 0.5 - 2.0 / 24.0
+	var half_f := Unit.windup_frame(sw, ant * 0.5, 0.5)
+	checks["strike: the anticipation coils fast, then creeps (frame %.2f at half time)" % half_f] = half_f > 3.0 and half_f < 4.0
+	checks["strike: the swing plays at the clip's speed and ends on the hit"] = is_equal_approx(Unit.windup_frame(sw, ant, 0.5), 4.0) \
+		and is_equal_approx(Unit.windup_frame(sw, ant + 1.0 / 24.0, 0.5), 5.0) and is_equal_approx(Unit.windup_frame(sw, 0.5, 0.5), 6.0)
+	checks["strike: without a mark the windup is spread evenly"] = is_equal_approx(Unit.windup_frame({"hit": 6, "fps": 24.0}, 0.25, 0.5), 3.0)
+	var lk: Champion = world.local_champion
+	lk.teleport(Vector2(300, 1500))
+	await _frames(3)
+	checks["attack feel: windup_ratio and lunge from character.json (stock characters keep theirs)"] = is_equal_approx(lk.attack_windup_ratio(), 0.25) \
+		and (lk.attack_def.get("lunge", {}) as Dictionary).has("bite") and is_equal_approx(a.attack_windup_ratio(), 0.32)
+	var lp0 := lk.global_position
+	lk.lunge(Vector2(40, 0), 0.1, 0.08, 0.1, 0.1)
+	await _wait(0.13)
+	checks["lunge: the sprite leans in (%.0f px), the unit stays put" % lk.lean.x] = lk.lean.x > 30.0 and lk.global_position.distance_to(lp0) < 0.5
+	await _wait(0.35)
+	checks["lunge: and springs back (%.1f)" % lk.lean.length()] = lk.lean.length() < 0.5
+	lk.hit_react(0.0, 1.0, 20.0)
+	checks["knock: a hit shoves the sprite at least that far (%.0f)" % lk.kick.length()] = lk.kick.length() >= 19.9
+	var atk: Dictionary = lk.sprite_info.clips.attack[0]
+	var tip0 := lk.socket_offset(atk, int(atk.hit), 0, "sword_tip")
+	checks["sockets: the blade tip in an attack's hit frame (%s)" % str(tip0)] = tip0 != Vector3.INF and Vector2(tip0.x, tip0.y).length() > 50.0
+	checks["sockets: unknown names and characters without sockets give INF"] = lk.socket_offset(atk, 0, 0, "nope") == Vector3.INF \
+		and a.socket("sword_tip") == Vector2.INF
+	var q1c: Dictionary = lk.sprite_info.clips.q1[0]
+	var bp: Array = lk.blade_path(q1c, 0, float(q1c.trail.from), float(q1c.trail.to))
+	checks["trail: blade samples over the trail frames (%d)" % bp.size()] = bp.size() >= 4
+	lk.play_clip("q1", 0.15)
+	await _wait(0.26)
+	checks["trail: a swing leaves a ribbon behind the blade (%d points)" % lk._trail.size()] = lk._trail.size() >= 3
+	lk.face(lk.global_position + Vector2(100, 0))
+	await _wait(0.3)
+	lk.face(lk.global_position + Vector2(-100, 0))
+	await _frames(1)
+	var turning := absf(angle_difference(lk._vis_face, lk.face_angle))
+	await _wait(0.25)
+	checks["turning: the sprite turns through the rows in between (%.2f rad behind, then %.2f)" % [turning, absf(angle_difference(lk._vis_face, lk.face_angle))]] = \
+		turning > 0.2 and absf(angle_difference(lk._vis_face, lk.face_angle)) < 0.01
+	lk.set_anim_lock(Unit.ANIM_CAST, 0.25)
+	lk.windup_left = 0.0
+	lk.velocity = Vector2(300, 0)
+	lk._update_anim()
+	var skate_ok := lk.anim == Unit.ANIM_WALK and lk.anim_lock <= 0.0
+	lk.set_anim_lock(Unit.ANIM_CAST, 0.25)
+	lk.windup_left = 0.2
+	lk._update_anim()
+	checks["no-skate: a finished cast's pose gives way to walking, not during its windup"] = skate_ok and lk.anim == Unit.ANIM_CAST
+	lk.windup_left = 0.0
+	lk.velocity = Vector2.ZERO
+	lk.anim_lock = 0.0
+	checks["while_moving: such clips aren't cut by walking"] = not lk._action_cancelled({"while_moving": true, "hit": 2, "land": -1, "fps": 24.0, "frames": 8})
+	lk.warp(0.1, 0.0)
+	lk.start_arc(0.4, 100.0)
+	await _wait(0.5)
+	var warped_lift := lk.lift
+	checks["warp: the jump arc runs at the warped clock (lift %.0f after 0.5s of a 0.4s arc)" % warped_lift] = warped_lift > 15.0
+	checks["warp: the local player gets the slow-motion look (%.2f)" % world.slowmo] = world.slowmo > 0.8 and world._lowpass != null
+	lk.warp(1.0, 0.2)
+	await _wait(0.9)
+	checks["warp: back to normal speed, the arc lands (lift %.0f), the look fades (%.2f)" % [lk.lift, world.slowmo]] = \
+		is_equal_approx(lk.time_warp, 1.0) and lk.lift < 1.0 and world.slowmo < 0.01 and world._lowpass == null
+
 	# Curated builds and characters bots don't pick.
 	var bd := {"rules": {"builds": {"A": ["boots", "no_such_item", "plated_steelcaps"], "B": ["sorcerers_shoes"]}}}
 	checks["builds: the first curated build is recommended (unknown items skipped)"] = Champion.recommended_build(bd) == ["boots", "plated_steelcaps"]
@@ -2299,10 +2364,12 @@ func _lk_ready(c: Champion, beams := true) -> void:
 	c.move_goal = null
 	st.plunge = {}
 	st.zip = {}
-	st.hover = {}
+	st.focus = {}
+	st.focused = false
 	st.step = {}
 	st.rings = []
 	st.flights = []
+	c.warp(1.0, 0.0)
 	c.command("select_variant", ["e", "bomb"])
 
 
@@ -2374,6 +2441,9 @@ func _test_link() -> void:
 	L.hp = L.stats.max_hp
 	await _frames(2)
 	checks["passive: beams come back at 90%"] = bool(st.beam)
+	checks["basic attack: sword reach (range %.0f), no slash sprite, a snappy windup (%.2f)" % [L.stats.attack_range, L.attack_windup_ratio()]] = \
+		is_equal_approx(L.stats.attack_range, 60.0) and str(L.attack_def.get("hit_vfx", "")) == "none" \
+		and is_equal_approx(L.attack_windup_ratio(), 0.25) and (L.attack_def.get("lunge", {}) as Dictionary).has("max")
 
 	# --- Hero's Blade: three strikes, stronger each time; the third spins (tap) or charges (hold).
 	_lk_ready(L, false)
@@ -2397,10 +2467,15 @@ func _test_link() -> void:
 	hb = b.hp
 	L.cast("q", b.global_position, 0)
 	L.command("charge_release", ["q", b.global_position])
-	await _wait(0.3)
+	await _wait(0.55)
 	var q3 := hb - b.hp
 	checks["q3: a tap spins at once (%.0f) and the full cooldown starts (%.1f)" % [q3, L.cooldowns.q]] = q3 > q1 * 1.25 \
 		and L.cooldowns.q > 4.0 and not L.recasts.has("q") and L.charging == null
+	var sclip = LinkKit._spin_clip(L, false)
+	var pass_r := LinkKit._blade_pass(L, sclip, L.sprite_row(0.0), 0.0)
+	var pass_l := LinkKit._blade_pass(L, sclip, L.sprite_row(0.0), PI)
+	checks["spin: each enemy is hit as the blade sweeps past it (%.2fs right, %.2fs left)" % [pass_r, pass_l]] = \
+		absf(pass_r - pass_l) > 0.08 and maxf(pass_r, pass_l) < 0.6
 	# A tap pressed a little early (still buffered) is still a tap, not a full charge.
 	_lk_ready(L, false)
 	L.teleport(home)
@@ -2427,12 +2502,22 @@ func _test_link() -> void:
 	hb = b.hp
 	L.cast("q", b.global_position, 0)
 	checks["great spin: holding Q charges it"] = L.charging != null and L.charge_slot == "q"
-	await _wait(0.9)
-	checks["great spin: full after 0.8s (%.2f)" % L.charge_amount] = L.charge_amount >= 0.999
-	L.command("charge_release", ["q", b.global_position])
-	await _frames(2)
+	var sab: Dictionary = L.charging.ab if L.charging != null else {}
+	var sr0 := Effects.num(sab.get("effects", [{}])[0].get("radius"), {"caster": L, "rank": 5, "charge": 0.0}, 0.0)
+	var sr1 := Effects.num(sab.get("effects", [{}])[0].get("radius"), {"caster": L, "rank": 5, "charge": 1.0}, 0.0)
+	checks["great spin: its area grows to 130%% with the charge (%.0f -> %.0f)" % [sr0, sr1]] = sr0 > 50.0 and absf(sr1 / sr0 - 1.3) < 0.01
+	await _wait(1.0)
+	checks["great spin: still growing after 1s (%.2f)" % L.charge_amount] = L.charging != null and L.charge_amount > 0.6 and L.charge_amount < 0.75
+	await _wait(0.52)
+	checks["great spin: full after 1.5s, with a pling and a sparkle (%.2f)" % L.charge_amount] = L.charging != null \
+		and L.charge_amount >= 0.999 and bool(st.full_sent)
+	var gp := b.global_position
+	await _wait(0.14)
+	checks["great spin: then it goes off by itself"] = L.charging == null and not L.recasts.has("q")
+	await _wait(0.5)
 	var gs := hb - b.hp
-	checks["great spin: much stronger than the tap (%.0f vs %.0f) and knocks back" % [gs, q3]] = gs > q3 * 1.3 and b.forced != null
+	checks["great spin: much stronger than the tap (%.0f vs %.0f), knocks back (%.0f) as the blade passes" % [gs, q3, b.global_position.distance_to(gp)]] = \
+		gs > q3 * 1.3 and b.global_position.distance_to(gp) > 60.0
 
 	# --- Hylian Shield: guard, Perfect Parry, Counter, Shield Bash.
 	_lk_ready(L)
@@ -2520,7 +2605,13 @@ func _test_link() -> void:
 	_lk_enemy(b, home + Vector2(420, 0))
 	await _frames(2)
 	_lk_use(L, "bomb", home + Vector2(340, 0))
-	await _wait(0.75)
+	await _wait(0.2)
+	checks["bomb: a real wind-up before it leaves his hand"] = L.casting != null and LinkKit.bombs_of(L).is_empty()
+	await _wait(0.15)
+	var lobbed := LinkKit.bombs_of(L)
+	checks["bomb: thrown from his hand, it arcs through the air (h %.0f)" % (lobbed[0].height if not lobbed.is_empty() else -1.0)] = \
+		lobbed.size() == 1 and lobbed[0].phase == LinkBomb.LOB and lobbed[0].height > 20.0
+	await _wait(0.55)
 	var bombs := LinkKit.bombs_of(L)
 	checks["bomb: lobbed and resting"] = bombs.size() == 1 and bombs[0].phase == LinkBomb.REST
 	checks["bomb: E becomes Detonate"] = L.active_variant("e") == "detonate" and L.base_ability("e").name == "Detonate"
@@ -2538,7 +2629,7 @@ func _test_link() -> void:
 	_lk_enemy(b, Vector2(728, 384))
 	await _frames(2)
 	_lk_use(L, "bomb", Vector2(610, 384))
-	await _wait(0.75)
+	await _wait(0.9)
 	L.cast("e", L.global_position, 0)
 	await _wait(0.35)
 	checks["bomb: an enemy blasted into a wall is stunned"] = b.has_status("stun")
@@ -2548,7 +2639,7 @@ func _test_link() -> void:
 	_lk_enemy(b, Vector2(2200, 1500))
 	await _frames(2)
 	_lk_use(L, "bomb", home + Vector2(12, 0))
-	await _wait(0.75)
+	await _wait(0.9)
 	hl = L.hp
 	L.cast("e", L.global_position, 0)
 	await _frames(2)
@@ -2561,7 +2652,7 @@ func _test_link() -> void:
 	L.teleport(home)
 	await _frames(2)
 	_lk_use(L, "bomb", home + Vector2(40, 0))
-	await _wait(0.75)
+	await _wait(0.9)
 	L.cast("w", home + Vector2(300, 0), 0)
 	await _frames(1)
 	hl = L.hp
@@ -2576,7 +2667,7 @@ func _test_link() -> void:
 	_lk_enemy(b, home - Vector2(450, 0))
 	await _frames(2)
 	_lk_use(L, "bomb", home + Vector2(12, 0))
-	await _wait(0.75)
+	await _wait(0.9)
 	L.cast("e", L.global_position, 0)
 	await _wait(0.1)
 	hb = b.hp
@@ -2584,23 +2675,55 @@ func _test_link() -> void:
 	await _wait(0.7)
 	checks["jump strike: it lands on the enemy below (%.0f)" % (hb - b.hp)] = hb - b.hp > 50.0 and (st.plunge as Dictionary).is_empty()
 
-	# Aerial Focus: drawing the bow in mid-leap holds him in the air and charges faster.
+	# Aerial Focus: drawing the bow in mid-leap eases into bullet time (the leap drifts on at a tenth of its speed),
+	# holds up to 2s (then the arrow flies by itself), and eases back out after the shot; he lands normally.
 	_lk_ready(L)
 	L.teleport(home)
 	_lk_enemy(b, Vector2(2200, 1500))
 	await _frames(2)
 	_lk_use(L, "bomb", home + Vector2(12, 0))
-	await _wait(0.75)
+	await _wait(0.9)
 	L.cast("e", L.global_position, 0)
 	await _wait(0.1)
 	L.cast("r", home + Vector2(800, 0), 0)
-	var hover_at := L.global_position
+	await _wait(0.05)
+	checks["aerial focus: drawing the bow mid-leap starts it (%s, %s, '%s')" % [str(st.focus.get("phase", "")), str(LinkKit.has(L, "link_airbow")), L.anim_set]] = \
+		str(st.focus.get("phase", "")) == "in" and LinkKit.has(L, "link_airbow") and L.anim_set == "airbow"
+	var fa := L.global_position
+	await _wait(0.1)
+	var v_early := L.global_position.distance_to(fa) / 0.1
 	await _wait(0.4)
-	checks["aerial focus: he hangs in the air (moved %.0f) and charges 2.5x (%.2f)" % [L.global_position.distance_to(hover_at), L.charge_amount]] = \
-		not (st.hover as Dictionary).is_empty() and L.global_position.distance_to(hover_at) < 5.0 and L.charge_amount > 0.55
+	var fb := L.global_position
+	await _wait(0.4)
+	var v_slow := L.global_position.distance_to(fb) / 0.4
+	checks["aerial focus: the leap eases down to a drift, not a stop (%.0f -> %.0f px/s, warp %.2f)" % [v_early, v_slow, L.time_warp]] = \
+		v_early > v_slow * 3.0 and v_slow > 5.0 and L.time_warp < 0.15 and L.forced != null
+	checks["aerial focus: he stays up in the air (lift %.0f) and charges 2.5x as fast (%.2f)" % [L.lift, L.charge_amount]] = \
+		L.lift > 40.0 and L.charge_amount >= 0.999
+	await _wait(1.2)
+	checks["aerial focus: he can hold the shot for up to 2s"] = L.charging != null and L.forced != null and str(st.focus.get("phase", "")) == "hold"
+	await _wait(0.35)
+	checks["aerial focus: when the time runs out the arrow flies by itself"] = L.charging == null and _lk_count("arrow", L.net_id) >= 1 \
+		and not LinkKit.has(L, "link_airbow")
+	await _wait(1.0)
+	checks["aerial focus: afterwards time speeds back up and he lands (warp %.2f)" % L.time_warp] = L.forced == null \
+		and (st.focus as Dictionary).is_empty() and L.time_warp > 0.99 and not LinkKit.has(L, "link_air")
+	# Released early: the leap speeds up again right after the shot.
+	_lk_ready(L)
+	L.teleport(home)
+	await _frames(2)
+	_lk_use(L, "bomb", home + Vector2(12, 0))
+	await _wait(0.9)
+	L.cast("e", L.global_position, 0)
+	await _wait(0.1)
+	L.cast("r", home + Vector2(800, 0), 0)
+	await _wait(0.5)
 	L.command("charge_release", ["r", home + Vector2(800, 0)])
-	await _wait(0.8)
-	checks["aerial focus: after the shot he comes down"] = (st.hover as Dictionary).is_empty() and L.forced == null
+	await _wait(0.4)
+	checks["aerial focus: after an early shot it eases back out (%s, warp %.2f)" % [str(st.focus.get("phase", "")), L.time_warp]] = \
+		L.charging == null and str(st.focus.get("phase", "")) == "out" and L.time_warp > 0.15
+	await _wait(1.0)
+	checks["aerial focus: ... and he lands"] = L.forced == null and (st.focus as Dictionary).is_empty() and L.time_warp > 0.99
 
 	# Boomerang: out and back, slows, reveals; caught for a refund.
 	_lk_ready(L, false)
@@ -2609,12 +2732,15 @@ func _test_link() -> void:
 	await _frames(2)
 	hb = b.hp
 	_lk_use(L, "boomerang", b.global_position)
-	await _wait(0.6)
+	await _wait(0.2)
+	checks["boomerang: a real wind-up before it leaves his hand"] = L.casting != null and LinkKit._objects(L, "boomerang").is_empty()
+	await _wait(0.55)
 	checks["boomerang: hits on the way out (%.0f) and slows" % (hb - b.hp)] = hb - b.hp > 30.0 and b.has_status("slow")
 	checks["boomerang: shows the enemy (also in brush)"] = b.flags & (Unit.F_REVEAL0 << L.team) != 0
 	await _wait(1.0)
 	checks["boomerang: caught again (cooldown %.1f)" % float(L.banks.e.boomerang)] = LinkKit._objects(L, "boomerang").is_empty() \
 		and float(L.banks.e.boomerang) < float(L.bank_total.e.boomerang) - 2.0
+	checks["boomerang: he reaches out and catches it (%s)" % L.anim_clip] = L.anim_clip.begins_with("boomerang_catch")
 
 	# Boomerang carries the bomb to where it turns.
 	_lk_ready(L, false)
@@ -2622,10 +2748,10 @@ func _test_link() -> void:
 	_lk_enemy(b, home + Vector2(800, 0))
 	await _frames(2)
 	_lk_use(L, "bomb", home + Vector2(260, 0))
-	await _wait(0.75)
+	await _wait(0.9)
 	hb = b.hp
 	_lk_use(L, "boomerang", home + Vector2(800, 0))
-	await _wait(0.45)
+	await _wait(0.6)
 	var carried: bool = not LinkKit.bombs_of(L).is_empty() and LinkKit.bombs_of(L)[0].phase == LinkBomb.CARRIED
 	await _wait(0.9)
 	checks["boomerang + bomb: picked up (%s) and delivered (%.0f)" % [str(carried), hb - b.hp]] = carried and LinkKit.bombs_of(L).is_empty() and hb - b.hp > 60.0
@@ -2638,20 +2764,20 @@ func _test_link() -> void:
 	hb = b.hp
 	bp = b.global_position
 	_lk_use(L, "hookshot", b.global_position)
-	await _wait(0.85)
+	await _wait(1.0)
 	checks["hookshot: pulls Link to the enemy (%.0f left), who stays put (%.0f)" % [L.global_position.distance_to(b.global_position), b.global_position.distance_to(bp)]] = \
 		L.global_position.distance_to(b.global_position) < 200.0 and b.global_position.distance_to(bp) < 10.0 and hb - b.hp > 20.0
 	_lk_ready(L, false)
 	L.teleport(Vector2(1440, 1000))
 	await _frames(2)
 	_lk_use(L, "hookshot", Vector2(1440, 1400))
-	await _wait(0.7)
+	await _wait(0.85)
 	checks["hookshot: grapples terrain (y %.0f)" % L.global_position.y] = L.global_position.y > 1250.0 and L.global_position.y < 1368.0
 	_lk_ready(L, false)
 	L.teleport(home)
 	await _frames(2)
 	_lk_use(L, "hookshot", home + Vector2(0, -800))
-	await _wait(0.7)
+	await _wait(0.85)
 	checks["hookshot: a miss refunds 40%% (%.1f of %.1f)" % [float(L.banks.e.hookshot), float(L.bank_total.e.hookshot)]] = \
 		float(L.banks.e.hookshot) < float(L.bank_total.e.hookshot) * 0.6
 
@@ -2661,7 +2787,7 @@ func _test_link() -> void:
 	_lk_enemy(b, home + Vector2(400, 0))
 	await _frames(2)
 	_lk_use(L, "stasis", b.global_position)
-	await _wait(0.25)
+	await _wait(0.4)
 	checks["stasis: the enemy is pinned but can still attack"] = b.has_status("pin") and not b.can_move() and b.can_attack()
 	for i in 3:
 		b.take_damage(200.0, L, "physical", {"attack": true, "raw": true})
@@ -2678,10 +2804,10 @@ func _test_link() -> void:
 	_lk_enemy(b, home + Vector2(500, 0))
 	await _frames(2)
 	_lk_use(L, "stasis", b.global_position)
-	await _wait(0.25)
+	await _wait(0.4)
 	var lp := L.global_position
 	_lk_use(L, "hookshot", b.global_position)
-	await _wait(0.8)
+	await _wait(0.95)
 	checks["hookshot + stasis: the frozen enemy is pulled to Link (%.0f away), Link stays (%.0f)" % [b.global_position.distance_to(L.global_position), L.global_position.distance_to(lp)]] = \
 		b.global_position.distance_to(L.global_position) < 200.0 and L.global_position.distance_to(lp) < 20.0
 
@@ -2693,7 +2819,7 @@ func _test_link() -> void:
 	hb = b.hp
 	var ice_at := b.global_position
 	_lk_use(L, "cryonis", ice_at)
-	await _wait(0.3)
+	await _wait(0.42)
 	var pls := LinkKit.pillars_of(L)
 	checks["cryonis: a pillar rises"] = pls.size() == 1 and world.map.in_temp_wall(ice_at) \
 		and world.map.astar.is_point_solid(world.map.cell_of(ice_at))
@@ -2712,12 +2838,12 @@ func _test_link() -> void:
 	for at in [home + Vector2(300, -200), home + Vector2(300, 200), home + Vector2(500, 0)]:
 		L.cheat("cd")
 		_lk_use(L, "cryonis", at)
-		await _wait(0.3)
+		await _wait(0.42)
 	pls = LinkKit.pillars_of(L)
 	checks["cryonis: at most two (%d), the oldest goes" % pls.size()] = pls.size() == 2 and not pls[0].contains(home + Vector2(300, -200))
 	L.cheat("cd")
 	_lk_use(L, "cryonis", home + Vector2(500, 0))
-	await _wait(0.3)
+	await _wait(0.42)
 	checks["cryonis: cast on his own pillar it shatters into shards (%d)" % _lk_count("shard", L.net_id)] = _lk_count("shard", L.net_id) == 8 \
 		and float(L.banks.e.cryonis) < float(L.bank_total.e.cryonis) * 0.6
 	# Cryonis under himself: Vantage; Q leaps down from there.
@@ -2726,7 +2852,7 @@ func _test_link() -> void:
 	_lk_enemy(b, home + Vector2(350, 0))
 	await _frames(2)
 	_lk_use(L, "cryonis", home)
-	await _wait(0.3)
+	await _wait(0.42)
 	checks["vantage: a pillar under Link lifts him on top"] = int(st.perch) != 0 and LinkKit.has(L, "link_perch")
 	hb = b.hp
 	L.cast("q", b.global_position, 0)
@@ -2739,17 +2865,17 @@ func _test_link() -> void:
 	_lk_enemy(b, Vector2(2200, 1500))
 	await _frames(2)
 	_lk_use(L, "cryonis", home + Vector2(450, 0))
-	await _wait(0.3)
+	await _wait(0.42)
 	_lk_use(L, "hookshot", home + Vector2(450, 0))
-	await _wait(0.7)
+	await _wait(0.9)
 	checks["hookshot + cryonis: zips up onto the pillar"] = int(st.perch) != 0 and L.global_position.distance_to(home + Vector2(450, 0)) < 5.0
 	_lk_ready(L, false)
 	L.teleport(home)
 	await _frames(2)
 	_lk_use(L, "cryonis", home + Vector2(350, 0))
-	await _wait(0.3)
+	await _wait(0.42)
 	_lk_use(L, "boomerang", home + Vector2(800, 0))
-	await _wait(0.45)
+	await _wait(0.6)
 	var rang = LinkKit._objects(L, "boomerang")
 	checks["boomerang + cryonis: it bounces off the ice"] = not rang.is_empty() and rang[0].vel.x < 0.0 and rang[0].global_position.x < home.x + 330.0
 	# Bomb + Cryonis: the blast shatters the pillar into a cone of shards.
@@ -2758,9 +2884,9 @@ func _test_link() -> void:
 	_lk_enemy(b, home + Vector2(800, 0))
 	await _frames(2)
 	_lk_use(L, "cryonis", home + Vector2(450, 0))
-	await _wait(0.3)
+	await _wait(0.42)
 	_lk_use(L, "bomb", home + Vector2(330, 0))
-	await _wait(0.75)
+	await _wait(0.9)
 	hb = b.hp
 	L.cast("e", L.global_position, 0)
 	await _frames(2)
@@ -2773,10 +2899,10 @@ func _test_link() -> void:
 	L.teleport(home)
 	await _frames(2)
 	_lk_use(L, "bomb", home + Vector2(400, 0))
-	await _wait(0.75)
+	await _wait(0.9)
 	hl = L.hp
 	_lk_use(L, "hookshot", home + Vector2(400, 0))
-	await _wait(0.62)
+	await _wait(0.76)
 	checks["hookshot + bomb: the bomb goes off and he vaults on (%.0f)" % L.global_position.x] = LinkKit.bombs_of(L).is_empty() and L.forced != null \
 		and LinkKit.has(L, "link_air")
 	await _wait(0.6)
@@ -2787,7 +2913,7 @@ func _test_link() -> void:
 	L.teleport(home)
 	await _frames(2)
 	_lk_use(L, "bomb", home + Vector2(150, 0))
-	await _wait(0.75)
+	await _wait(0.9)
 	L.cast("q", home + Vector2(400, 0), 0)
 	await _wait(0.2)
 	bombs = LinkKit.bombs_of(L)
@@ -2796,7 +2922,7 @@ func _test_link() -> void:
 	L.teleport(home)
 	await _frames(2)
 	_lk_use(L, "bomb", home + Vector2(480, 0))
-	await _wait(0.75)
+	await _wait(0.9)
 	L.cast("q", home + Vector2(480, 0), 0)
 	await _wait(0.45)
 	checks["beam + bomb: a sword beam sets it off"] = LinkKit.bombs_of(L).is_empty()
@@ -2804,13 +2930,13 @@ func _test_link() -> void:
 	_lk_ready(L, false)
 	L.teleport(home)
 	await _frames(2)
-	_lk_use(L, "bomb", home + Vector2(250, 0))
-	await _wait(0.75)
-	_lk_use(L, "stasis", home + Vector2(250, 0))
-	await _wait(0.25)
+	_lk_use(L, "bomb", home + Vector2(200, 0))
+	await _wait(0.9)
+	_lk_use(L, "stasis", home + Vector2(200, 0))
+	await _wait(0.4)
 	bombs = LinkKit.bombs_of(L)
 	checks["stasis + bomb: the bomb is frozen"] = bombs.size() == 1 and bombs[0].phase == LinkBomb.FROZEN
-	L.cast("q", home + Vector2(250, 0), 0)
+	L.cast("q", home + Vector2(200, 0), 0)
 	await _wait(0.3)
 	checks["stasis + bomb: a strike stores momentum (%.0f)" % (bombs[0].momentum.length() if not bombs.is_empty() else -1.0)] = \
 		not bombs.is_empty() and bombs[0].momentum.x > 100.0
@@ -2823,6 +2949,7 @@ func _test_link() -> void:
 	Effects.run([{"type": "stun", "duration": 2.0}], {"caster": b, "team": 1, "target": L, "src_slot": "q"})
 	hl = L.hp
 	checks["fairy: usable while stunned"] = L.has_status("stun") and _lk_use(L, "fairy", L.global_position)
+	checks["fairy: instant, the bottle doesn't hold him"] = L.casting == null and L.anim_clip == "fairy"
 	checks["fairy: cleanses and heals (+%.0f)" % (L.hp - hl)] = not L.has_status("stun") and L.hp - hl > 150.0 and L.has_status("hot")
 
 	# Light Arrow: charge, release, pierce, slow, reveal; cancel and interrupt.
@@ -2863,10 +2990,10 @@ func _test_link() -> void:
 	L.teleport(home)
 	await _frames(2)
 	_lk_use(L, "cryonis", home + Vector2(400, 0))
-	await _wait(0.3)
+	await _wait(0.42)
 	L.cheat("cd")
 	_lk_use(L, "bomb", home + Vector2(200, 160))
-	await _wait(0.75)
+	await _wait(0.9)
 	L.cast("r", home + Vector2(1500, 0), 0)
 	await _wait(0.45)
 	L.command("charge_release", ["r", home + Vector2(1500, 0)])
@@ -2885,7 +3012,7 @@ func _test_link() -> void:
 	world.map.rivers.append(PackedVector2Array([home + Vector2(200, -300), home + Vector2(700, -300), home + Vector2(700, 300), home + Vector2(200, 300)]))
 	await _frames(2)
 	_lk_use(L, "cryonis", home + Vector2(400, 0))
-	await _wait(0.3)
+	await _wait(0.42)
 	pls = LinkKit.pillars_of(L)
 	checks["river: Cryonis makes a bigger floe"] = pls.size() == 1 and pls[0].river and pls[0].half > 70.0
 	L.move_goal = home + Vector2(400, 0)
@@ -2942,20 +3069,42 @@ func _link_show() -> void:
 	L.teleport(home)
 	L.face(b.global_position)
 	await _wait(1.0)
-	await _snap("1_idle")
-	L.cast("q", b.global_position, 0)
-	await _wait(0.16)
-	await _snap("2_strike_beam")
-	await _wait(0.4)
-	L.cast("q", b.global_position, 0)
+	await _snap("01_idle")
+	# A basic attack from the edge of its reach: the lean-in, the blade landing, contact sparks.
+	_lk_enemy(b, home + Vector2(178, 0))
+	b.attack_target = null
+	await _wait(0.2)
+	L.command("attack", [b.net_id])
+	await _wait(0.12)
+	await _snap_burst("02_attack", 8)
+	L.attack_target = null
+	L.move_goal = null
 	await _wait(0.5)
+	# Hero's Blade: the two slashes with their trails, then the Great Spin growing (the indicator only Link's
+	# player sees), the sparkle at full charge and the spin going off by itself.
+	_lk_ready(L)
+	L.teleport(home)
+	_lk_enemy(b, home + Vector2(230, 0))
+	await _wait(0.3)
 	L.cast("q", b.global_position, 0)
-	await _wait(0.85)
-	await _snap("3_great_spin_charged")
-	L.command("charge_release", ["q", b.global_position])
+	await _wait(0.05)
+	await _snap_burst("03_q1", 6)
+	await _wait(0.35)
+	L.cast("q", b.global_position, 0)
 	await _wait(0.06)
-	await _snap("4_great_spin")
+	await _snap_burst("04_q2", 6)
+	await _wait(0.4)
+	world.aim_slot = "q"
+	L.cast("q", b.global_position, 0)
+	await _wait(0.35)
+	await _snap("05_spin_charge_low")
+	await _wait(1.12)
+	await _snap("06_spin_charge_full")
+	await _wait(0.08)
+	await _snap_burst("07_great_spin", 8)
+	world.aim_slot = ""
 	await _wait(0.8)
+	# The shield: raised (its glint during the parry window), then a parried bolt.
 	_lk_ready(L)
 	_lk_enemy(b, Vector2(1560, 900))
 	L.teleport(home)
@@ -2964,53 +3113,101 @@ func _link_show() -> void:
 		"on_hit": [{"type": "damage", "amount": 100, "damage_type": "magic"}]}],
 		{"caster": b, "team": 1, "origin": b.global_position, "dir": Vector2.LEFT, "pos": L.global_position, "src_slot": "q", "char": "gizmo",
 		"rank": 1, "range": 900})
-	await _wait(0.16)
-	await _snap("5_shield_parry")
+	await _wait(0.06)
+	await _snap("08_shield_raised")
+	await _wait(0.1)
+	await _snap("09_shield_parry")
 	await _wait(0.9)
+	# Throws: the bomb leaving his hand, the boomerang out and caught again, the Slate's rays.
 	_lk_ready(L)
 	L.teleport(home)
-	_lk_use(L, "cryonis", Vector2(1420, 760))
-	await _wait(0.4)
+	_lk_enemy(b, Vector2(1560, 760))
+	await _wait(0.3)
 	_lk_use(L, "bomb", Vector2(1480, 1000))
-	await _wait(0.7)
+	await _wait(0.2)
+	await _snap_burst("10_bomb_throw", 6, 3)
+	await _wait(0.6)
+	_lk_use(L, "boomerang", Vector2(1900, 1120))
+	await _wait(0.22)
+	await _snap_burst("11_boomerang_throw", 4, 3)
+	for i in 300:
+		var rs := LinkKit._objects(L, "boomerang")
+		if rs.is_empty() or bool(rs[0]._reached):
+			break
+		await get_tree().process_frame
+	await _snap_burst("12_boomerang_catch", 6, 2)
+	await _wait(0.4)
+	_lk_use(L, "cryonis", Vector2(1420, 760))
+	await _wait(0.3)
+	await _snap("13_cryonis")
+	await _wait(0.3)
 	_lk_use(L, "stasis", b.global_position)
 	await _wait(0.3)
+	await _snap("14_stasis")
 	for i in 3:
 		b.take_damage(120.0, L, "physical", {"attack": true})
 		await _wait(0.1)
-	_lk_use(L, "boomerang", Vector2(1500, 1150))
-	await _wait(0.35)
-	await _snap("6_gadgets")
 	_lk_use(L, "hookshot", Vector2(1420, 760))
-	await _wait(0.45)
-	await _snap("7_hookshot")
-	await _wait(0.6)
-	await _snap("8_vantage")
+	await _wait(0.4)
+	await _snap("15_hookshot")
+	await _wait(0.8)
+	await _snap("16_vantage")
 	L.cast("e", L.global_position, 0)
 	await _wait(0.05)
-	await _snap("9_bomb_blast")
+	await _snap("17_bomb_blast")
 	await _wait(0.8)
+	# Aerial Focus: a Bomb Jump, then the bow in mid-air - bullet time.
+	_lk_ready(L)
+	L.teleport(home)
+	_lk_enemy(b, Vector2(1900, 700))
+	await _wait(0.3)
+	_lk_use(L, "bomb", home + Vector2(-12, 0))
+	await _wait(0.9)
+	L.cast("e", L.global_position, 0)
+	await _wait(0.12)
+	L.cast("r", Vector2(1900, 700), 0)
+	await _wait(0.15)
+	await _snap("18_focus_in")
+	await _wait(0.6)
+	await _snap("19_focus_hold")
+	L.command("charge_release", ["r", Vector2(1900, 700)])
+	await _wait(0.1)
+	await _snap("20_focus_shot")
+	await _wait(0.5)
+	await _snap("21_focus_out")
+	await _wait(1.0)
+	# The Light Arrow from the ground.
 	_lk_ready(L)
 	L.teleport(home)
 	_lk_enemy(b, Vector2(1560, 900))
 	L.cast("r", Vector2(1900, 900), 0)
 	await _wait(1.6)
-	await _snap("10_bow_full")
+	await _snap("22_bow_full")
 	L.command("charge_release", ["r", Vector2(1900, 900)])
-	await _wait(0.12)
-	await _snap("11_light_arrow")
+	await _wait(0.1)
+	await _snap("23_light_arrow")
 	await _wait(0.6)
 	_lk_ready(L)
 	L.teleport(home)
 	Input.action_press("ability_select")
 	world.select_wheel = {"slot": "e", "origin": get_viewport().get_visible_rect().size * 0.5, "t": 0.5}
 	await _wait(0.3)
-	await _snap("12_pouch_wheel")
+	await _snap("24_pouch_wheel")
 	Input.action_release("ability_select")
 	world.select_wheel = {}
 	L.hp = L.stats.max_hp * 0.5
 	_lk_use(L, "fairy", L.global_position)
-	await _wait(0.5)
-	await _snap("13_fairy")
+	await _wait(0.15)
+	await _snap("25_fairy_out")
+	await _wait(0.6)
+	await _snap("26_fairy_spiral")
 	print("[link_show] done")
 	get_tree().quit(0)
+
+
+## Screenshots `n` in a row, `gap` frames apart (label_a, label_b...): for moments faster than one shot.
+func _snap_burst(label: String, n: int, gap := 2) -> void:
+	for i in n:
+		await _snap("%s_%s" % [label, "abcdefghij"[i]])
+		for k in gap - 1:
+			await get_tree().process_frame

@@ -11,6 +11,10 @@ const BACK_SPEED := 1500.0
 const WIDTH := 34.0          # hit radius
 const CURVE := 40.0          # degrees it turns over the outward flight
 const MAX_LIFE := 5.0
+const FLY_H := 34.0          # flight height (drawn)
+const CATCH_R := 24.0        # caught this close to Link
+const CATCH_LEAD := 0.2      # he reaches for it when it is this many seconds away
+const VIS_EASE := 0.16       # leaving the hand: seconds to settle onto the flight height
 
 var world: World
 var net_id := 0
@@ -35,6 +39,9 @@ var _hit_out := {}
 var _hit_back := {}
 var _touched := {}
 var _reveal_t := 0.0
+var _reached := false        # host: Link's catch clip has started
+var _vis_t := 0.0            # every peer: seconds since it appeared
+var _vis_off := Vector2.ZERO # every peer: where it left his hand, relative to its flight spot (eases away)
 
 var net_from := Vector2.ZERO
 var net_to := Vector2.ZERO
@@ -53,6 +60,15 @@ func setup(d: Dictionary) -> void:
 
 func _exit_tree() -> void:
 	LinkKit.untrack(owner_id, "boomerang", self)
+
+
+func _ready() -> void:
+	# Every peer: it starts in his throwing hand as his sprite shows it, then settles onto its flight height.
+	var o = world.entities.get(owner_id) if world != null else null
+	if o is Unit:
+		var hand: Vector2 = o.action_socket("hand_item")
+		if hand.is_finite() and hand.distance_to(global_position) < 160.0:
+			_vis_off = hand - global_position - Vector2(0, -FLY_H)
 
 
 func init_server(ch: Champion, effect: Dictionary, c: Dictionary, dir: Vector2) -> void:
@@ -111,9 +127,12 @@ func _physics_process(delta: float) -> void:
 			_turn()
 	else:
 		var to := ch.global_position - global_position
-		if to.length() <= BACK_SPEED * delta + ch.radius:
+		if to.length() <= BACK_SPEED * delta + CATCH_R:
 			_caught(ch)
 			return
+		var eta := (to.length() - CATCH_R) / BACK_SPEED
+		if not _reached and eta <= CATCH_LEAD:
+			_reach(ch, eta)
 		vel = to.normalized()
 		global_position += vel * BACK_SPEED * delta
 		_hits(ch, true)
@@ -171,12 +190,30 @@ func _turn() -> void:
 		bomb = null
 
 
+## Link reaches out for it so his catch clip's catch frame (its "hit") lands as it arrives, `eta` seconds from now:
+## facing it if he stands, the running version ("move_variant") if he runs.
+func _reach(ch: Champion, eta: float) -> void:
+	_reached = true
+	if not _hands_free(ch):
+		return
+	if ch.velocity.length_squared() <= 100.0:
+		ch.face(global_position)
+	ch.play_clip("boomerang_catch", maxf(eta, 0.05))
+
+
+## Not while he is busy: casting, charging, attacking, guarding, leaping or perched (it just flies into him then).
+static func _hands_free(ch: Champion) -> bool:
+	return ch.casting == null and ch.charging == null and not ch.attack_starting and ch.windup_left <= 0.0 and ch.forced == null \
+		and not (ch.anim_lock > 0.0 and ch.anim_lock_kind == Unit.ANIM_ATTACK) and not LinkKit.shielding(ch) \
+		and int(LinkKit.state(ch).perch) == 0 and ch.lift < 5.0
+
+
 func _caught(ch: Champion) -> void:
 	var v := "boomerang"
 	if ch.banks.has("e") and ch.banks.e.has(v):
 		ch.banks.e[v] = maxf(float(ch.banks.e[v]) - Effects.num(e.get("catch_refund"), ctx, 1.5), 0.0)
 		ch._sync_select_cd("e")
-	if ch.casting == null and ch.charging == null and not ch.attack_starting and ch.windup_left <= 0.0 and ch.forced == null:
+	if not _reached and _hands_free(ch):
 		ch.play_clip("boomerang_catch", 0.0)
 	world.fx("link_vfx", {"k": "catch", "p": ch.global_position, "v": ch.net_id})
 	LinkKit.sfx(ch, "catch")
@@ -194,28 +231,50 @@ func _end() -> void:
 
 
 func net_state() -> PackedFloat32Array:
-	return PackedFloat32Array([global_position.x, global_position.y])
+	return PackedFloat32Array([global_position.x, global_position.y, 1.0 if back else 0.0])
 
 
 func apply_net_state(s: PackedFloat32Array) -> void:
 	net_from = global_position
 	net_to = Vector2(s[0], s[1])
 	net_t = 0.0
+	if s.size() >= 3:
+		back = s[2] > 0.5
 
 
 func _process(delta: float) -> void:
 	spin += delta * 22.0
+	_vis_t += delta
 	if puppet:
 		net_t = minf(net_t + delta / World.SNAP_DT, 1.0)
 		global_position = net_from.lerp(net_to, net_t)
 	queue_redraw()
 
 
+## Where it is drawn (local): at flight height; out of his hand at first; on the way back it homes into his
+## catching hand over the last stretch.
+func _drawn_at() -> Vector2:
+	var up := Vector2(0, -FLY_H)
+	if _vis_off != Vector2.ZERO and _vis_t < VIS_EASE:
+		var k := _vis_t / VIS_EASE
+		up += _vis_off * (1.0 - k * k * (3.0 - 2.0 * k))
+	var o = world.entities.get(owner_id) if back and world != null else null
+	if o is Unit:
+		var d: float = o.global_position.distance_to(global_position)
+		var k := clampf(1.0 - (d - CATCH_R) / 170.0, 0.0, 1.0)
+		if k > 0.0:
+			var hand: Vector2 = o.socket("hand_item")
+			if not hand.is_finite():
+				hand = o.global_position + Vector2(0, -40.0 - o.lift)
+			up = up.lerp(to_local(hand), k * k)
+	return up
+
+
 func _draw() -> void:
 	draw_set_transform(Vector2(0, 14), 0.0, Vector2(1.0, 0.45))
 	draw_circle(Vector2.ZERO, 16.0, Color(0, 0, 0, 0.25))
 	draw_set_transform(Vector2.ZERO)
-	var up := Vector2(0, -34)
+	var up := _drawn_at()
 	draw_texture_rect(Vfx.glow(), Rect2(up - Vector2(26, 26), Vector2(52, 52)), false, Color(1.0, 0.85, 0.5, 0.35))
 	if LinkVisuals.draw_prop(self, char_id, "boomerang", up, 0.0, spin):
 		return

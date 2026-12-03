@@ -1017,16 +1017,20 @@ func cancel_charge(cooldown := -1.0) -> void:
 
 
 ## The sprite clip an ability's cast plays ("anim": a name, or a list that takes turns); a fully charged
-## release plays "<anim>_full" if the sprite has it.
+## release plays "<anim>_full" if the sprite has it. A kit's "cast_clip" hook can swap it (e.g. an air version).
 func _cast_clip(ab: Dictionary, ctx: Dictionary) -> String:
 	var a = ab.get("anim")
 	if a is Array and not a.is_empty():
 		a = a[_cast_serial % a.size()]
 	if not (a is String) or a == "":
 		return ""
-	if float(ctx.get("charge", 0.0)) >= 0.999 and sprite_info != null and sprite_info.clips.has(a + "_full"):
-		return a + "_full"
-	return a
+	var clip: String = a
+	if float(ctx.get("charge", 0.0)) >= 0.999 and sprite_info != null and sprite_info.clips.has(clip + "_full"):
+		clip += "_full"
+	var hk = hooks.get("cast_clip")
+	if hk is Callable:
+		clip = str(hk.call(self, ab, clip))
+	return clip
 
 
 ## "buffer": a press up to that many seconds before the ability is ready (its cooldown, a cast or an

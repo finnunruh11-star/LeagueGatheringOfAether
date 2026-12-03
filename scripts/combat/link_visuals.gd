@@ -16,8 +16,17 @@ static var _node: LinkVisuals = null
 static var _props := {}        # char id -> {prop name: {tex, fw, fh, frames, fps, anchor, scale}} (props/props.json)
 static var _props_src := {}    # char id -> the character definition the table was read from
 
-var fairies: Array = []      # {v (Link net id), until, t0}
+var fairies: Array = []      # {v (Link net id), until, t0, from (where it left the bottle, from Link)}
 var w: World
+
+
+## A four-pointed sparkle: a glint on metal.
+static func _twinkle(n: CanvasItem, c: Vector2, s: float, rot: float, col: Color) -> void:
+	n.draw_texture_rect(Vfx.glow(), Rect2(c - Vector2(s, s) * 0.9, Vector2(s, s) * 1.8), false, Color(col, col.a * 0.5))
+	for i in 2:
+		var d := Vector2.from_angle(rot + i * PI * 0.5)
+		var o := d.orthogonal() * s * 0.13
+		n.draw_colored_polygon(PackedVector2Array([c + d * s, c + o, c - d * s, c - o]), col)
 
 
 ## A prop from the character's props/props.json ({} if it has none): {"bomb": {"sheet", "frame_width",
@@ -87,27 +96,20 @@ func _process(_delta: float) -> void:
 
 # ---------------------------------------------------------------- one-shots ---
 
-## A "link_vfx" event: {k: kind, ...}.
+## A "link_vfx" event: {k: kind, ...}. Effects that come from his hands, shield, blade or bow start at that socket
+## of his sprite (where it is drawn right now on this screen).
 static func play(world: World, d: Dictionary) -> void:
 	var lay := world.fx_layer
 	var u = world.entities.get(int(d.get("v", 0)))
 	var at: Vector2 = d.get("p", u.global_position if u is Node2D else Vector2.ZERO)
 	var ang := float(d.get("a", 0.0))
 	match str(d.get("k", "")):
-		"swing":
-			var col := COL_GOLD if d.get("c", false) else Color(0.85, 0.97, 1.0)
-			_burst(lay, "swing", at, {"a": ang, "r": float(d.get("r", 300.0)), "an": float(d.get("an", 130.0)), "col": col,
-				"rev": int(d.get("st", 1)) == 2, "dur": 0.2})
-			if d.get("c", false):
-				Vfx.flash(lay, at, Color(1.0, 0.9, 0.5, 0.7), 90.0, 0.2)
-		"spin":
-			var full: bool = d.get("full", false)
-			var r := float(d.get("r", 340.0))
-			_burst(lay, "spin", at, {"r": r, "col": COL_GOLD if full else Color(0.85, 0.97, 1.0), "dur": 0.32 if full else 0.24, "full": full})
-			Vfx.flash(lay, at, Color(COL_BEAM, 0.55), r * 0.8, 0.3, Vfx.ring(), 1.4)
-			if full:
-				Vfx.particles(lay, at, COL_GOLD, 40, 620.0, 0.55, 4.0, Vector2.ZERO, Vector2.UP, 180.0, true)
-				world.shake_at(at, 7.0)
+		"glint":
+			# The Great Spin at full charge: a sparkle runs up the blade.
+			var p := _sock(u, "sword_tip", at + Vector2(0, -60))
+			Vfx.play(lay, "star", p, randf() * TAU, 0.9, Color(1.0, 0.97, 0.8), true)
+			Vfx.flash(lay, p, Color(1.0, 0.98, 0.85, 0.95), 46.0, 0.22)
+			Vfx.particles(lay, p, Color(1.0, 0.95, 0.7), 10, 160.0, 0.35, 2.0, Vector2.ZERO, Vector2.UP, 180.0, true)
 		"beam_ring":
 			_burst(lay, "ring", at, {"r": float(d.get("r", 600.0)), "col": COL_BEAM, "dur": 0.45})
 		"plunge":
@@ -118,22 +120,20 @@ static func play(world: World, d: Dictionary) -> void:
 			world.shake_at(at, 8.0)
 		"parry":
 			var dir := Vector2.from_angle(ang)
-			var p := at + dir * 70.0 + Vector2(0, -40)
+			var p := _sock(u, "shield", at + dir * 70.0 + Vector2(0, -40))
 			Vfx.flash(lay, p, Color(1.0, 0.95, 0.65, 1.0), 120.0 if d.get("first", true) else 70.0, 0.22)
 			Vfx.flash(lay, p, Color(1.0, 0.9, 0.5, 0.9), 150.0, 0.3, Vfx.ring(), 1.6)
 			Vfx.play(lay, "star", p, randf() * TAU, 1.6, COL_GOLD, true)
 			Vfx.particles(lay, p, COL_GOLD, 30, 560.0, 0.45, 3.5, Vector2(0, 300), dir, 70.0, true)
 			world.shake_at(at, 4.0)
 		"block":
-			var p := at + Vector2.from_angle(ang) * 60.0 + Vector2(0, -40)
+			var p := _sock(u, "shield", at + Vector2.from_angle(ang) * 60.0 + Vector2(0, -40))
 			Vfx.particles(lay, p, Color(0.75, 0.88, 1.0), 12, 320.0, 0.3, 3.0, Vector2(0, 400), Vector2.from_angle(ang), 60.0, true)
 			Vfx.flash(lay, p, Color(0.6, 0.8, 1.0, 0.6), 50.0, 0.15)
 			# The shield takes the hit: a short shove back ("hurt@shield") unless he is busy with an action.
 			if u is Unit and u.sprite != null and not u._act_on and u._clips("hurt") != null:
 				u._oneshot = "hurt"
 				u._clip_state = ""
-		"bash":
-			_burst(lay, "cone", at, {"a": ang, "r": float(d.get("r", 200.0)), "an": 120.0, "col": Color(0.7, 0.85, 1.0), "dur": 0.22})
 		"bomb_blast":
 			var r := float(d.get("r", 275.0))
 			Vfx.flash(lay, at, Color(0.45, 0.85, 1.0, 1.0), r * 0.9, 0.25)
@@ -156,24 +156,31 @@ static func play(world: World, d: Dictionary) -> void:
 			Vfx.particles(lay, at + Vector2(0, 30), Color(0.6, 0.55, 0.5, 0.8), 18, 260.0, 0.5, 6.0, Vector2(0, -40), Vector2.UP, 180.0)
 			_burst(lay, "ring", at + Vector2(0, 30), {"r": 90.0, "col": Color(0.85, 0.8, 0.7), "dur": 0.3, "flat": true})
 		"catch":
-			Vfx.flash(lay, at + Vector2(0, -40), Color(1.0, 0.9, 0.6, 0.6), 40.0, 0.15)
+			Vfx.flash(lay, _sock(u, "hand_item", at + Vector2(0, -40)), Color(1.0, 0.9, 0.6, 0.6), 40.0, 0.15)
 		"stasis_lock":
+			# The Sheikah Slate's lock-on ray (played locally: every peer draws it from its own view of the Slate).
 			var to: Vector2 = d.get("to", at)
-			world.fx("line", {"from": at + Vector2(0, -40), "to": to, "color": COL_STASIS})
+			world._play_fx("line", {"from": _sock(u, "item_tip", at + Vector2(0, -40), true), "to": to, "color": COL_STASIS})
 			Vfx.flash(lay, to, Color(COL_STASIS, 0.8), 70.0, 0.25, Vfx.ring(), 1.3)
+		"slate_ray":
+			world._play_fx("line", {"from": _sock(u, "item_tip", at + Vector2(0, -40), true), "to": d.get("to", at), "color": COL_ICE})
 		"stasis_release":
 			Vfx.flash(lay, at, Color(1.0, 0.6, 0.25, 0.9), 110.0, 0.3, Vfx.ring(), 1.6)
 			Vfx.particles(lay, at, Color(1.0, 0.75, 0.3), 24, 520.0, 0.4, 3.5, Vector2.ZERO, Vector2.from_angle(ang), 50.0, true)
 		"fairy":
-			node(world).fairies.append({"v": int(d.get("v", 0)), "until": world.time + float(d.get("d", 3.0)), "t0": world.time})
-			Vfx.flash(lay, at + Vector2(0, -50), Color(COL_FAIRY, 0.9), 90.0, 0.4)
-			Vfx.particles(lay, at + Vector2(0, -50), COL_FAIRY, 26, 300.0, 0.8, 3.0, Vector2(0, -60), Vector2.UP, 180.0, true)
+			# It leaves the bottle in his hand (where this screen draws it) and spirals up around him.
+			var hand := _sock(u, "hand_item", at + Vector2(24, -40))
+			node(world).fairies.append({"v": int(d.get("v", 0)), "until": world.time + float(d.get("d", 3.0)), "t0": world.time,
+				"from": hand - (u.global_position if u is Node2D else at)})
+			Vfx.flash(lay, hand, Color(COL_FAIRY, 0.9), 70.0, 0.35)
+			Vfx.particles(lay, hand, COL_FAIRY, 18, 220.0, 0.7, 3.0, Vector2(0, -60), Vector2.UP, 180.0, true)
 		"bow_full":
-			Vfx.flash(lay, at + Vector2(0, -60), Color(COL_LIGHT, 0.9), 70.0, 0.3)
+			Vfx.flash(lay, _sock(u, "bow", at + Vector2(0, -60)), Color(COL_LIGHT, 0.9), 70.0, 0.3)
 		"arrow_fire":
 			var dir := Vector2.from_angle(ang)
-			Vfx.flash(lay, at + dir * 40.0 + Vector2(0, -40), Color(COL_LIGHT, 1.0), 130.0, 0.25)
-			Vfx.particles(lay, at + dir * 40.0, COL_LIGHT, 30, 700.0, 0.4, 3.5, Vector2.ZERO, dir, 30.0, true)
+			var p := _sock(u, "bow", at + dir * 40.0 + Vector2(0, -40), true)
+			Vfx.flash(lay, p, Color(COL_LIGHT, 1.0), 130.0, 0.25)
+			Vfx.particles(lay, p, COL_LIGHT, 30, 700.0, 0.4, 3.5, Vector2.ZERO, dir, 30.0, true)
 		"arrow_hit":
 			Vfx.flash(lay, at, Color(COL_LIGHT, 1.0), 110.0, 0.3)
 			Vfx.flash(lay, at, Color(1.0, 0.9, 0.55, 0.8), 160.0, 0.4, Vfx.ring(), 1.5)
@@ -185,6 +192,15 @@ static func play(world: World, d: Dictionary) -> void:
 			Vfx.particles(lay, at + Vector2(0, 30), Color(0.7, 0.85, 1.0, 0.8), 20, 340.0, 0.4, 4.0, Vector2(0, 200), Vector2.UP, 90.0)
 
 
+## Where socket `sock` of `u`'s sprite is drawn right now (`action`: in the hit frame of the action it shows, for
+## things released on that frame), else `fallback`.
+static func _sock(u, sock: String, fallback: Vector2, action := false) -> Vector2:
+	if not (u is Unit):
+		return fallback
+	var p: Vector2 = u.action_socket(sock) if action else u.socket(sock)
+	return p if p.is_finite() else fallback
+
+
 static func _burst(lay: Node, kind: String, at: Vector2, d: Dictionary) -> void:
 	var b := Burst.new()
 	b.kind = kind
@@ -194,7 +210,7 @@ static func _burst(lay: Node, kind: String, at: Vector2, d: Dictionary) -> void:
 	lay.add_child(b)
 
 
-## A short procedural effect: a sword arc, a spin ring, an expanding light ring or a cone blast.
+## A short procedural effect: an expanding light ring (flat on the ground with "flat").
 class Burst extends Node2D:
 	var kind := ""
 	var d := {}
@@ -213,42 +229,12 @@ class Burst extends Node2D:
 		var col: Color = d.get("col", Color.WHITE)
 		var fade := 1.0 - p
 		match kind:
-			"swing":
-				# A crescent sweeping across the cone, brightest at its leading edge.
-				var half := deg_to_rad(float(d.get("an", 130.0))) * 0.5
-				var a0 := float(d.get("a", 0.0))
-				var sweep := clampf(p * 1.8, 0.0, 1.0)
-				var from := -half if not d.get("rev", false) else half
-				var to := lerpf(from, -from, sweep)
-				var r := float(d.get("r", 300.0)) * 0.78
-				var steps := 14
-				for i in steps:
-					var k0 := float(i) / steps
-					var k1 := float(i + 1) / steps
-					var aa := a0 + lerpf(from, to, k0)
-					var ab := a0 + lerpf(from, to, k1)
-					var al := fade * (0.25 + 0.75 * k1)
-					draw_line(Vector2.from_angle(aa) * r + Vector2(0, -30), Vector2.from_angle(ab) * r + Vector2(0, -30), Color(col, al), 10.0 * (0.4 + 0.6 * k1), true)
-					draw_line(Vector2.from_angle(aa) * r * 0.82 + Vector2(0, -30), Vector2.from_angle(ab) * r * 0.82 + Vector2(0, -30), Color(1, 1, 1, al * 0.7), 3.0, true)
-			"spin":
-				var r := float(d.get("r", 340.0)) * (0.55 + 0.45 * minf(p * 2.0, 1.0))
-				var a := p * TAU * (2.0 if d.get("full", false) else 1.2)
-				draw_arc(Vector2(0, -20), r, a, a + PI * 1.4, 48, Color(col, 0.85 * fade), 14.0 * fade + 2.0, true)
-				draw_arc(Vector2(0, -20), r * 0.88, a + PI, a + PI * 2.2, 40, Color(1, 1, 1, 0.6 * fade), 4.0, true)
 			"ring":
 				var r := float(d.get("r", 600.0)) * (0.2 + 0.8 * p)
 				if d.get("flat", false):
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.45))
 				draw_arc(Vector2.ZERO, r, 0.0, TAU, 96, Color(col, 0.8 * fade), 6.0 * fade + 1.0, true)
 				draw_arc(Vector2.ZERO, r * 0.96, 0.0, TAU, 96, Color(1, 1, 1, 0.5 * fade), 2.0, true)
-			"cone":
-				var half := deg_to_rad(float(d.get("an", 120.0))) * 0.5
-				var dir := Vector2.from_angle(float(d.get("a", 0.0)))
-				var r := float(d.get("r", 200.0)) * (0.6 + 0.4 * p)
-				var pts := PackedVector2Array([Vector2.ZERO])
-				for i in 13:
-					pts.append(dir.rotated(-half + 2.0 * half * i / 12.0) * r)
-				draw_colored_polygon(pts, Color(col, 0.4 * fade))
 
 
 # ------------------------------------------------------------- what lasts ---
@@ -282,23 +268,49 @@ func _draw() -> void:
 			var side := dir.orthogonal() * (8.0 + 8.0 * k)
 			draw_line(base, tip - dir * 16.0, Color(col, 0.9), 6.0 + 6.0 * k, true)
 			draw_colored_polygon(PackedVector2Array([tip, tip - dir * 26.0 + side * 1.6, tip - dir * 26.0 - side * 1.6]), col)
-	# Fairies circling the Link they came out for.
+	# Fairies spiraling around the Link they came out for (dimmer while behind him).
 	for f in fairies:
 		var u = w.entities.get(int(f.v))
 		if not (u is Unit) or not u.visible:
 			continue
 		var t := now - float(f.t0)
-		var center: Vector2 = u.global_position + Vector2(0, -50 - u.lift)
-		var p := center + Vector2(cos(t * 5.0) * 46.0, sin(t * 5.0) * 20.0 - 10.0 * sin(t * 2.0))
-		draw_texture_rect(Vfx.glow(), Rect2(p - Vector2(18, 18), Vector2(36, 36)), false, Color(COL_FAIRY, 0.9))
-		if not draw_prop(self, u.char_id, "fairy", p, t, 0.0, 1.0):
-			draw_circle(p, 5.0, Color(1, 1, 1))
+		var dur := float(f.until) - float(f.t0)
+		var base: Vector2 = u.global_position + Vector2(0, -u.lift)
+		var from: Vector2 = f.get("from", Vector2(24, -40))
+		for i in range(5, 0, -1):
+			var q := _fairy_at(t - i * 0.03, dur, from)
+			draw_circle(base + Vector2(q[0]), 2.6 - 0.35 * i, Color(1.0, 0.85, 0.95, float(q[2]) * (0.5 - 0.08 * i)))
+		var s := _fairy_at(t, dur, from)
+		var p: Vector2 = base + Vector2(s[0])
+		var near := 0.6 + 0.4 * (0.5 + 0.5 * float(s[1]))
+		var a := float(s[2]) * near
+		draw_texture_rect(Vfx.glow(), Rect2(p - Vector2(18, 18) * near, Vector2(36, 36) * near), false, Color(COL_FAIRY, 0.9 * a))
+		if not draw_prop(self, u.char_id, "fairy", p, t, 0.0, near, Color(1, 1, 1, a)):
+			draw_circle(p, 5.0 * near, Color(1, 1, 1, a))
+
+
+## The fairy's path, `t` s after it left the bottle (at `from` from Link): it spirals up around him, circles while it
+## heals, then flies off upward. [offset from Link, depth (-1 behind him .. 1 in front), alpha].
+static func _fairy_at(t: float, dur: float, from: Vector2) -> Array:
+	t = maxf(t, 0.0)
+	var rise := 1.0 - pow(1.0 - clampf(t / 0.8, 0.0, 1.0), 3.0)
+	var ang := 1.4 + t * 6.5
+	var r := lerpf(10.0, 50.0, rise)
+	var h := lerpf(-30.0, -64.0, rise) + 6.0 * sin(t * 3.3)
+	var out := clampf((t - (dur - 0.5)) / 0.5, 0.0, 1.0)
+	h -= 160.0 * out * out
+	r *= 1.0 - 0.7 * out
+	var depth := sin(ang)
+	var p := Vector2(cos(ang) * r, h + depth * r * 0.35)
+	var k := clampf(t / 0.25, 0.0, 1.0)
+	return [from.lerp(p, k * k * (3.0 - 2.0 * k)), depth, 1.0 - out]
 
 
 # ------------------------------------------------------------ on Link ---
 
-## The "draw" hook: drawn over Link's health bar layer, in his local coordinates. The shield arc, the glow of
-## the Master Sword while beams are ready, the Light Arrow's aim thread and charge glyph, the spin charge.
+## The "draw" hook: drawn on Link's overlay, in his local coordinates. Nothing here shows a hit area: a glint on
+## the raised shield during its Perfect Parry window, the Light Arrow's aim thread and Triforce, and the Vantage
+## sight ring for his player. (The Great Spin's growing area is the charge indicator, shown to his player only.)
 static func draw_link(ch: Champion, n: Node2D) -> void:
 	var w := Game.world
 	if w == null or ch.dead:
@@ -307,35 +319,13 @@ static func draw_link(ch: Champion, n: Node2D) -> void:
 	var now: float = w.time
 	var face := Vector2.from_angle(ch.face_angle)
 	var mine: bool = w.local_champion == ch
-	# Master Sword ready: a cyan glint orbiting the sword arm (everyone sees it: poke him below 90% to stop it).
-	if v.get("b", false):
-		var a := now * 3.0
-		var hand := Vector2(face.x * 26.0, -46.0 + face.y * 12.0)
-		n.draw_texture_rect(Vfx.glow(), Rect2(hand - Vector2(20, 20), Vector2(40, 40)), false, Color(COL_BEAM, 0.45 + 0.15 * sin(now * 6.0)))
-		for i in 3:
-			var p := hand + Vector2.from_angle(a + i * TAU / 3.0) * 16.0
-			n.draw_circle(p, 2.5, Color(1, 1, 1, 0.9))
-	# The raised shield: its guarded arc in front, gold while a Perfect Parry is possible.
-	var sh_to := float(v.get("s", -1.0))
-	if now < sh_to:
-		var parry := now < float(v.get("p", -1.0))
-		var half := deg_to_rad(float(v.get("a", 140.0))) * 0.5
-		var col := COL_GOLD if parry else Color(0.55, 0.78, 1.0)
-		var r: float = ch.radius + 22.0
-		var pts := PackedVector2Array()
-		for i in 17:
-			pts.append(Vector2(0, -20) + Vector2.from_angle(ch.face_angle - half + 2.0 * half * i / 16.0) * r)
-		for i in 17:
-			pts.append(Vector2(0, -20) + Vector2.from_angle(ch.face_angle + half - 2.0 * half * i / 16.0) * (r - 14.0))
-		n.draw_colored_polygon(pts, Color(col, 0.28 if parry else 0.16))
-		n.draw_arc(Vector2(0, -20), r, ch.face_angle - half, ch.face_angle + half, 24, Color(col, 0.95 if parry else 0.6), 7.0 if parry else 4.0, true)
-		if parry:
-			n.draw_arc(Vector2(0, -20), r + 9.0, ch.face_angle - half, ch.face_angle + half, 24, Color(1, 1, 1, 0.6), 2.0, true)
-	# Charging: the spin glow, or the bow's light (a Triforce at full charge) and its aim thread.
-	if ch.charge_slot == "q":
-		var k := ch.charge_amount
-		n.draw_arc(Vector2(0, -20), ch.radius + 10.0 + 25.0 * k, 0.0, TAU * k, 40, Color(COL_BEAM if k < 0.999 else COL_GOLD, 0.8), 4.0, true)
-	elif ch.charge_slot == "r":
+	var parry_left := float(v.get("p", -1.0)) - now
+	if parry_left > 0.0 and now < float(v.get("s", -1.0)):
+		var sp: Vector2 = ch.socket("shield")
+		var at: Vector2 = n.to_local(sp) if sp.is_finite() else Vector2(face.x * 30.0, -40.0 + face.y * 10.0)
+		var k := clampf(parry_left / 0.3, 0.0, 1.0)
+		_twinkle(n, at, 9.0 + 9.0 * k, now * 3.0, Color(1.0, 0.97, 0.82, 0.35 + 0.6 * k))
+	if ch.charge_slot == "r":
 		var k := ch.charge_amount
 		var rng := 1500.0 + 1500.0 * k
 		if mine or k >= 0.5:

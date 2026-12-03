@@ -22,6 +22,7 @@ var owner_id := 0
 var char_id := "link"
 var phase := LOB
 var height := 0.0
+var h0 := 0.0                    # height the current lob starts at (his hand, the Boomerang carrying it)
 var fuse := FUSE
 var life := 0.0
 var from := Vector2.ZERO
@@ -47,6 +48,8 @@ func setup(d: Dictionary) -> void:
 	global_position = d.pos
 	from = d.pos
 	to = d.get("to", d.pos)
+	h0 = float(d.get("h0", 0.0))
+	height = h0
 	team = int(d.get("team", 0))
 	owner_id = int(d.get("owner", 0))
 	char_id = str(d.get("char", "link"))
@@ -82,7 +85,7 @@ func _physics_process(delta: float) -> void:
 			lob_t += delta
 			var k := clampf(lob_t / lob_dur, 0.0, 1.0)
 			global_position = from.lerp(to, k)
-			height = 4.0 * LOB_HEIGHT * (lob_dur / LOB_TIME) * k * (1.0 - k)
+			height = h0 * (1.0 - k) + 4.0 * LOB_HEIGHT * (lob_dur / LOB_TIME) * k * (1.0 - k)
 			if k >= 1.0:
 				_land()
 		REST:
@@ -130,6 +133,7 @@ func _physics_process(delta: float) -> void:
 func _land() -> void:
 	phase = REST
 	height = 0.0
+	h0 = 0.0
 	if world.map.blocked_at(global_position, 6.0):
 		global_position = world.map.nearest_open(global_position)
 	var ch := owner()
@@ -192,6 +196,7 @@ func drop(at: Vector2, delay := 0.25) -> void:
 	carrier = null
 	from = global_position
 	to = world.map.clamp_inside(at)
+	h0 = height
 	lob_t = 0.0
 	lob_dur = 0.22
 	phase = LOB
