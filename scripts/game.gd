@@ -16,7 +16,7 @@ signal suggestion_status_changed(text: String)
 const CharacterSuggestions = preload("res://scripts/character_suggestions.gd")
 const Mayhem = preload("res://scripts/mayhem.gd")
 const ARURF_MAP_ID := "arurf"
-const PROTOCOL := 12
+const PROTOCOL := 13
 const DEFAULT_PORT := 7777
 const MAX_APPROVED_SUGGESTIONS := 8
 const SUGGESTION_INTERVAL_MS := 3000
@@ -116,6 +116,11 @@ func is_host() -> bool:
 
 func _process(_delta: float) -> void:
 	Content.pump()
+	if not _joining.is_empty() or not _download.is_empty():
+		# Content moves in small confirmed steps, so it gets several network rounds per frame instead of one.
+		for i in SEND_ROUNDS:
+			_send_content()
+			multiplayer.poll()
 
 
 func _exit_tree() -> void:
@@ -206,6 +211,219 @@ static func _packs_size(packs: Dictionary) -> String:
 			files += 1
 			bytes += (packs[id].files[f] as PackedByteArray).size()
 	return "%d files, %.1f MB" % [files, bytes / 1048576.0]
+
+
+# ------------------------------------------------- sending content to guests ---
+# A joining guest first gets a list of the host's character files with their sizes and hashes, asks for the
+# ones it doesn't already have, and receives those in chunks (a whole character can be far bigger than one
+# network message may be). The guest enters the lobby when it has everything.
+
+const FILE_CHUNK := 256 * 1024        # bytes of a file per message
+const SEND_WINDOW := 4 * 1024 * 1024  # bytes on their way to one guest and not confirmed yet
+const SEND_ROUNDS := 8                # network rounds per frame while content is being sent or received
+
+var _joining := {}    # host: peer -> {name, files: [[cid, file]...], at, offset, sent, acked, done}
+var _download := {}   # guest: {list (the host's), have (cid -> {file: bytes}), want (cid -> files left), got, total}
+var _content_ready := false   # guest: has the host's content (lobby messages before that are for the others)
+
+
+## The host's list for a joining guest: character id -> {file: [size, hash]}.
+func _content_list() -> Dictionary:
+	var began := Time.get_ticks_usec()
+	Content.hash_packs(character_packs)
+	var list := {}
+	for cid in character_packs:
+		var hashes := Content.file_hashes(character_packs[cid])
+		var files := {}
+		for f in hashes:
+			files[f] = [(character_packs[cid].files[f] as PackedByteArray).size(), hashes[f]]
+		list[cid] = files
+	if Perf.on:
+		Perf.step("join: listed the content for a guest", began, _packs_size(character_packs))
+	return list
+
+
+## Host, every frame: sends each joining guest the next chunks of what it asked for, never more than
+## SEND_WINDOW ahead of what the guest confirmed.
+func _send_content() -> void:
+	for id in _joining:
+		var s: Dictionary = _joining[id]
+		if not s.has("files") or bool(s.done):
+			continue
+		var budget := 16
+		while int(s.at) < s.files.size() and int(s.sent) - int(s.acked) < SEND_WINDOW and budget > 0:
+			var cid: String = s.files[s.at][0]
+			var file: String = s.files[s.at][1]
+			var bytes: PackedByteArray = character_packs[cid].files[file]
+			var n := mini(FILE_CHUNK, bytes.size() - int(s.offset))
+			_rpc_file_chunk.rpc_id(id, cid, file, int(s.offset), bytes.slice(int(s.offset), int(s.offset) + n))
+			s.offset += n
+			s.sent += n
+			budget -= 1
+			if int(s.offset) >= bytes.size():
+				s.at += 1
+				s.offset = 0
+		if int(s.at) >= s.files.size():
+			s.done = true
+			_rpc_content_end.rpc_id(id)
+
+
+## Guest: asks the host for the listed files it doesn't have. Characters it already has completely are
+## available at once.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_content_begin(list: Dictionary) -> void:
+	Content.cancel_sprite_requests()
+	var began := Time.get_ticks_usec()
+	var local_packs := character_packs.duplicate()
+	var local_defs := characters.duplicate()
+	characters.clear()
+	character_packs.clear()
+	content_errors = PackedStringArray()
+	using_host_content = true
+	_content_t = began
+	_download = {"list": list, "have": {}, "want": {}, "got": 0, "total": 0}
+	Content.hash_packs(local_packs)
+	var ask := []
+	for cid in list:
+		if not (cid is String) or not (list[cid] is Dictionary):
+			continue
+		var mine = local_packs.get(cid)
+		var my_hashes: Dictionary = Content.file_hashes(mine) if mine != null else {}
+		var have := {}
+		var want := {}
+		for f in list[cid]:
+			var entry = list[cid][f]
+			if not (f is String) or not (entry is Array) or entry.size() != 2 or int(entry[0]) < 0 or int(entry[0]) > Content.MAX_FILE_BYTES:
+				continue
+			if int(entry[0]) == 0:
+				have[f] = PackedByteArray()
+			elif my_hashes.get(f, "") == str(entry[1]):
+				have[f] = mine.files[f]
+			else:
+				have[f] = PackedByteArray()
+				want[f] = true
+				ask.append([cid, f])
+				_download.total += int(entry[0])
+		_download.have[cid] = have
+		if not want.is_empty():
+			_download.want[cid] = want
+		elif mine != null and local_defs.has(cid) and mine.files.size() == have.size():
+			# Exactly the host's files: the character that is already built can be used as it is.
+			character_packs[cid] = mine
+			characters[cid] = local_defs[cid]
+		else:
+			_add_host_character(cid)
+	if Perf.on:
+		Perf.step("join: compared %d characters with the host's" % list.size(), began,
+			"%d files to fetch, %.1f MB" % [ask.size(), int(_download.total) / 1048576.0])
+		Perf.take_decode()
+	_show_download()
+	_rpc_request_files.rpc_id(1, ask)
+
+
+## Host: the files a joining guest is missing.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_files(ask: Array) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not is_host() or not _joining.has(id) or _joining[id].has("files"):
+		return
+	var files := []
+	var seen := {}
+	for e in ask:
+		if e is Array and e.size() == 2 and e[0] is String and e[1] is String and character_packs.has(e[0]) \
+				and character_packs[e[0]].files.has(e[1]) and not seen.has(e[0] + "\n" + e[1]):
+			seen[e[0] + "\n" + e[1]] = true
+			files.append(e)
+	_joining[id].merge({"files": files, "at": 0, "offset": 0, "sent": 0, "acked": 0, "done": false})
+
+
+## Guest: the next piece of a file it asked for. Pieces of a file arrive in order.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_file_chunk(cid: String, file: String, offset: int, bytes: PackedByteArray) -> void:
+	if _download.is_empty() or not _download.want.has(cid) or not _download.want[cid].has(file):
+		return
+	var buf: PackedByteArray = _download.have[cid][file]
+	var size := int(_download.list[cid][file][0])
+	if offset != buf.size() or offset + bytes.size() > size:
+		leave()
+		left_game.emit("The host's characters did not arrive intact. Try joining again.")
+		return
+	buf.append_array(bytes)
+	_download.have[cid][file] = buf
+	_download.got += bytes.size()
+	_rpc_file_ack.rpc_id(1, int(_download.got))
+	_show_download()
+	if buf.size() == size:
+		_download.want[cid].erase(file)
+		if _download.want[cid].is_empty():
+			_download.want.erase(cid)
+			_add_host_character(cid)
+
+
+## Host: how many bytes a joining guest has received so far.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_file_ack(got: int) -> void:
+	var s = _joining.get(multiplayer.get_remote_sender_id())
+	if s is Dictionary and s.has("files"):
+		s.acked = clampi(got, int(s.acked), int(s.sent))
+
+
+## Guest: builds a character whose files are all here (its own copies and the fetched ones).
+func _add_host_character(cid: String) -> void:
+	var pack := {"id": cid, "files": _download.have[cid]}
+	character_packs[cid] = pack
+	var def = Content.build_character(pack, content_errors)
+	if def != null:
+		characters[cid] = def
+
+
+func _show_download() -> void:
+	if int(_download.total) > 0:
+		net_status.emit("Downloading characters... %d%% (%.0f of %.0f MB)" % [int(100.0 * int(_download.got) / int(_download.total)),
+			int(_download.got) / 1048576.0, int(_download.total) / 1048576.0])
+
+
+## Guest: everything has arrived. The characters are put in the host's order and the host lets us into the lobby.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_content_end() -> void:
+	if _download.is_empty():
+		return
+	for cid in _download.list:
+		if characters.has(cid):
+			var def = characters[cid]
+			characters.erase(cid)
+			characters[cid] = def
+		if character_packs.has(cid):
+			var pack = character_packs[cid]
+			character_packs.erase(cid)
+			character_packs[cid] = pack
+	if Perf.on:
+		Perf.step("join: fetched %.1f MB and built %d characters" % [int(_download.got) / 1048576.0, characters.size()], _content_t,
+			_packs_size(character_packs) + "; " + Perf.take_decode())
+		Perf.step("join: from Join to having the host's content", _join_t)
+	_download = {}
+	_content_ready = true
+	content_changed.emit()
+	net_status.emit("")
+	_rpc_content_ready.rpc_id(1)
+
+
+## Host: a joining guest has all the content and enters the lobby.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_content_ready() -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not is_host() or not _joining.has(id):
+		return
+	var pname: String = _joining[id].name
+	_joining.erase(id)
+	if in_match:
+		_rpc_kicked.rpc_id(id, "A match is in progress. Try again when it ends.")
+		return
+	players[id] = {"name": pname, "team": _smaller_team(), "character": default_character(), "bot": false,
+		"summoners": valid_summoners([])}
+	if uses_random_draft(settings.map):
+		_deal_champion_cards(id)
+	_broadcast_lobby()
 
 
 func _build_items() -> void:
@@ -325,6 +543,9 @@ func leave(reload := true) -> void:
 	in_match = false
 	players.clear()
 	_ready_peers.clear()
+	_joining.clear()
+	_download = {}
+	_content_ready = false
 	pending_suggestions.clear()
 	_last_suggestion_at.clear()
 	suggestion_status = ""
@@ -365,6 +586,7 @@ func _on_peer_disconnected(id: int) -> void:
 	var pname: String = players.get(id, {}).get("name", "Someone")
 	players.erase(id)
 	_ready_peers.erase(id)
+	_joining.erase(id)
 	_last_suggestion_at.erase(id)
 	if pending_suggestions.erase(id):
 		suggestions_changed.emit()
@@ -401,35 +623,17 @@ func _rpc_register(pname: String, protocol: int) -> void:
 	if in_match:
 		_rpc_kicked.rpc_id(id, "A match is in progress. Try again when it ends.")
 		return
-	players[id] = {"name": pname.substr(0, 20), "team": _smaller_team(), "character": default_character(), "bot": false,
-		"summoners": valid_summoners([])}
-	if uses_random_draft(settings.map):
-		_deal_champion_cards(id)
-	_rpc_content_begin.rpc_id(id)
-	for cid in character_packs:
-		_rpc_character_pack.rpc_id(id, cid, character_packs[cid])
+	# The guest enters the lobby once it has the content (see _rpc_content_ready).
+	_joining[id] = {"name": pname.substr(0, 20)}
 	_rpc_item_pack.rpc_id(id, item_pack)
 	_rpc_summoner_pack.rpc_id(id, summoner_pack)
-	_rpc_content_end.rpc_id(id)
-	_broadcast_lobby()
+	_rpc_content_begin.rpc_id(id, _content_list())
 
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_kicked(reason: String) -> void:
 	leave()
 	left_game.emit(reason)
-
-
-@rpc("authority", "call_remote", "reliable")
-func _rpc_content_begin() -> void:
-	Content.cancel_sprite_requests()
-	characters.clear()
-	character_packs.clear()
-	content_errors = PackedStringArray()
-	using_host_content = true
-	_content_t = Time.get_ticks_usec()
-	if Perf.on:
-		Perf.take_decode()
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -450,16 +654,6 @@ func _rpc_item_pack(pack: Dictionary) -> void:
 func _rpc_summoner_pack(pack: Dictionary) -> void:
 	summoner_pack = pack
 	_build_summoners()
-
-
-@rpc("authority", "call_remote", "reliable")
-func _rpc_content_end() -> void:
-	if Perf.on:
-		Perf.step("join: received and built %d characters" % characters.size(), _content_t,
-			_packs_size(character_packs) + "; " + Perf.take_decode())
-		Perf.step("join: from Join to having the host's content", _join_t)
-	content_changed.emit()
-	net_status.emit("")
 
 
 # -------------------------------------------------------- guest suggestions ---
@@ -579,6 +773,8 @@ func _broadcast_lobby() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_lobby(p: Dictionary, s: Dictionary) -> void:
+	if not _content_ready:
+		return
 	var first := players.is_empty()
 	players = p
 	settings = s
@@ -735,6 +931,9 @@ func start_match() -> void:
 	}
 	in_match = true
 	_ready_peers.clear()
+	for id in _joining:
+		_rpc_kicked.rpc_id(id, "The match started while you were joining. Try again when it ends.")
+	_joining.clear()
 	if Perf.on:
 		Perf.note("match: start requested")
 	if online:

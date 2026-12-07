@@ -1027,6 +1027,50 @@ static func _decode(img: Image, file: String, bytes: PackedByteArray) -> Error:
 	return ERR_FILE_UNRECOGNIZED
 
 
+## A hash of every file of a character pack ({file: hex}), computed once and kept in the pack. Host and guest
+## compare these so that a guest only fetches the files it doesn't have.
+static func file_hashes(pack: Dictionary) -> Dictionary:
+	if not (pack.get("hashes") is Dictionary):
+		hash_packs({pack.id: pack})
+	return pack.hashes
+
+
+## Fills in file_hashes() for all of `packs` (id -> pack) that lack them, on the worker threads.
+static func hash_packs(packs: Dictionary) -> void:
+	_hash_jobs = []
+	for id in packs:
+		if packs[id].get("hashes") is Dictionary:
+			continue
+		for f in packs[id].files:
+			_hash_jobs.append({"pack": id, "file": f, "bytes": packs[id].files[f], "hash": ""})
+	if _hash_jobs.is_empty():
+		return
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_hash_job, _hash_jobs.size(), -1, true, "File hashes"))
+	for job in _hash_jobs:
+		var pack: Dictionary = packs[job.pack]
+		if not (pack.get("hashes") is Dictionary):
+			pack.hashes = {}
+		pack.hashes[job.file] = job.hash
+	for id in packs:
+		if not (packs[id].get("hashes") is Dictionary):
+			packs[id].hashes = {}   # a pack without files
+	_hash_jobs = []
+
+
+static var _hash_jobs: Array = []
+
+
+## Worker thread: hashes job `i`. Each job is only touched by the one thread that has it.
+static func _hash_job(i: int) -> void:
+	var job: Dictionary = _hash_jobs[i]
+	var bytes: PackedByteArray = job.bytes
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	if not bytes.is_empty():
+		ctx.update(bytes)
+	job.hash = ctx.finish().hex_encode()
+
+
 # ----------------------------------------------------------- sprite sheets ---
 # Sprite sheets are big (a rendered character is 150-500 megapixels), so building a character doesn't decode
 # them: _sheet() only reads their size. request_character() / request_sprite() queue them, and pump() - called
