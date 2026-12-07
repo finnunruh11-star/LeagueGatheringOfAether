@@ -8,6 +8,7 @@ extends Node2D
 
 const PX := 2.0  # world pixels per texel
 const FACE := 40.0  # cliff front-face height (20 texels)
+const STRIP := 24.0  # width of the strips a cliff's edges are sorted into (see _strips)
 const PAD := 320.0  # baked out-of-bounds margin around the map
 const TILE := 4096  # max render-target edge in texels
 const BAYER := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -31,6 +32,7 @@ var floors: Array = []  # [polygon, kind]: trampled camp spots and pit floors
 var flat: Array = []  # [dest, src, modulate] ground clutter
 var tall: Array = []  # bushes, boulders and trees, drawn above the cliffs
 var leaves: Array = []  # brush foliage, drawn over the ground (units stand "in" it)
+var _path_boxes: Array = []  # for each of `paths`, the box it lies in (with its width)
 
 
 func build(m: GameMap) -> void:
@@ -264,10 +266,11 @@ func _cliff_poly(p: PackedVector2Array) -> Dictionary:
 	var inner := _grow(outline, -2.0)
 	var raised := Transform2D(0.0, Vector2(0.0, -FACE)) * inner
 	var faces := []
+	var strips := _strips(inner)
 	for f in _outer(Geometry2D.clip_polygons(inner, raised)):
 		var vs := PackedFloat32Array()
 		for q in f:
-			vs.append(_face_v(q, inner))
+			vs.append(_face_v(q, inner, strips))
 		faces.append([f, vs])
 	return {"outline": outline, "top": _outer(Geometry2D.intersect_polygons(inner, raised)), "faces": faces, "box": GameMap._box(p)}
 
@@ -286,12 +289,48 @@ static func _drawable(p: PackedVector2Array) -> bool:
 	return p.size() >= 3 and not Geometry2D.triangulate_polygon(p).is_empty()
 
 
-## Face texture row at `q`: 0 at the lip, 1 at the foot of the cliff (FACE further down).
-static func _face_v(q: Vector2, poly: PackedVector2Array) -> float:
-	var d := 0.0
-	while d < FACE and Geometry2D.is_point_in_polygon(q + Vector2(0.0, d + 2.0), poly):
+## Face texture row at `q`: 0 at the lip, 1 at the foot of the cliff (FACE further down). That is how far the
+## cliff goes on straight below `q`: the spots 2, 6, 10 ... below it are tried until one is outside `poly`.
+## Only the first is really asked for; the others follow from the edges that cross the line below `q`, which are
+## among the few of its strip (see _strips).
+static func _face_v(q: Vector2, poly: PackedVector2Array, strips: Dictionary) -> float:
+	var from := q.y + 2.0
+	if not Geometry2D.is_point_in_polygon(Vector2(q.x, from), poly):
+		return 1.0
+	var cuts := PackedFloat64Array()    # where the line straight down from there crosses an edge, within FACE
+	var n := poly.size()
+	for i: int in strips.get(floori(q.x / STRIP), []):
+		var a := poly[i]
+		var b := poly[(i + 1) % n]
+		if (a.x <= q.x) != (b.x <= q.x):
+			var y := a.y + (q.x - a.x) / (b.x - a.x) * (b.y - a.y)
+			if y > from and y < from + FACE:
+				cuts.append(y)
+	var d := 4.0
+	while d < FACE:
+		var crossed := 0
+		for y in cuts:
+			crossed += int(y < from + d)
+		if crossed % 2 == 1:
+			break    # an odd number of edges on the way: this spot is outside
 		d += 4.0
 	return clampf(1.0 - d / FACE, 0.0, 1.0)
+
+
+## The edges of `poly` (by the index of their first corner) sorted into vertical strips of the map, STRIP wide:
+## {strip number: edges that pass through it}. What lies straight above or below a point is then found among
+## the few edges of its strip instead of all of them.
+static func _strips(poly: PackedVector2Array) -> Dictionary:
+	var strips := {}
+	var n := poly.size()
+	for i in n:
+		var x0 := poly[i].x
+		var x1 := poly[(i + 1) % n].x
+		for s in range(floori(minf(x0, x1) / STRIP), floori(maxf(x0, x1) / STRIP) + 1):
+			if not strips.has(s):
+				strips[s] = PackedInt32Array()
+			strips[s].append(i)
+	return strips
 
 
 ## Jagged rock outline a little inside polygon `p` (edges subdivided and nudged inward).
@@ -414,13 +453,14 @@ func _scatter() -> void:
 				var p := Vector2(rng.randf_range(r.position.x + 24.0, r.end.x - 24.0), rng.randf_range(r.position.y + 34.0, cut - 12.0))
 				_add(tall, "rock" if rng.randf() < 0.65 else "bush", p)
 	for ci in range(map.walls.size(), cliffs.size()):
-		_dress_poly(cliffs[ci])
+		_dress_poly(cliffs[ci], map.polys[ci - map.walls.size()])
 	_plant_brush()
 	_plant_forest()
 
 
-## Bushes and boulders along a polygon cliff's foot (bottom and side edges), a few on top.
-func _dress_poly(cl: Dictionary) -> void:
+## Bushes and boulders along a polygon cliff's foot (bottom and side edges), a few on top, and trees on the
+## inside of a big one. `wall` is the map polygon the cliff was made from.
+func _dress_poly(cl: Dictionary, wall: PackedVector2Array) -> void:
 	var o: PackedVector2Array = cl.outline
 	var sgn := signf(_area(o))
 	var n := o.size()
@@ -449,9 +489,11 @@ func _dress_poly(cl: Dictionary) -> void:
 			var p := Vector2(rng.randf_range(box.position.x, box.end.x), rng.randf_range(box.position.y, box.end.y))
 			if Geometry2D.is_point_in_polygon(p, top) and Geometry2D.is_point_in_polygon(p + Vector2(0.0, -30.0), top):
 				_add(tall, "rock" if rng.randf() < 0.65 else "bush", p)
-		# Jungle walls are forested: trees fill the interior, away from the cliff edges.
-		var deep := Geometry2D.offset_polygon(top, -70.0)
-		for d in deep:
+	# Jungle walls are forested: trees fill the interior, away from the cliff edges. Where the interior is, is
+	# taken from the wall's own shape (its front face cut off) and not from the jagged rock outline made of it:
+	# that has fifty times the corners, and a big map has tens of thousands of spots to check against them.
+	for top: PackedVector2Array in _outer(Geometry2D.intersect_polygons(wall, Transform2D(0.0, Vector2(0.0, -FACE)) * wall)):
+		for d in Geometry2D.offset_polygon(top, -75.0):
 			var dbox := GameMap._box(d)
 			var y := dbox.position.y + rng.randf_range(0.0, 40.0)
 			while y < dbox.end.y + 60.0:
@@ -535,7 +577,12 @@ func _free(p: Vector2, m: float, walls := true) -> bool:
 	for d in map.dummies:
 		if p.distance_to(d) < 44.0 + m:
 			return false
-	for pth in paths:
+	if _path_boxes.size() != paths.size():
+		_path_boxes = paths.map(func(pth): return GameMap._box(pth[0]).grow(pth[1]))
+	for k in paths.size():
+		if not _path_boxes[k].grow(m).has_point(p):
+			continue    # nowhere near this path
+		var pth: Array = paths[k]
 		var line: PackedVector2Array = pth[0]
 		for i in line.size() - 1:
 			if p.distance_to(Geometry2D.get_closest_point_to_segment(p, line[i], line[i + 1])) < pth[1] + m:
