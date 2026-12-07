@@ -818,6 +818,11 @@ Without a sprite you get a colored circle. Options:
 ```
 Only `idle` is required. See `honk_lord/` for a working example.
 
+Sheets (PNG or WebP) are not loaded until a match needs the character, and then in the background, so a big set
+of sheets doesn't slow the game's start. The game also keeps a compressed copy of each sheet for the graphics
+card (README, "Loading"): nothing to do for you, but leave a pixel or two of empty space between frames so
+neighbours don't bleed into each other.
+
 ### Directional sheets, more animations and transitions
 Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Character Knight" pack
 (`2D HD Character Knight/build_sir_bonk.py` crops and packs it). The extra options:
@@ -915,6 +920,55 @@ Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Charac
 Clorinde (`clorinde/`) is pre-rendered from a 3D model that is built, rigged and animated entirely by
 Python scripts for Blender 4.5 (`clorinde/art/`, see the header of `clorinde_render.py`), then packed
 into sheets by `clorinde_sheets.py` - a template for making your own 3D-rendered character.
+
+### Models (a trial: `--models`)
+A character whose sheets are rendered from a 3D model can bring the model along, and the game started with
+`--models` (`Play.bat --models`) draws it live instead of the sheets: sharp at any zoom, a few megabytes instead
+of hundreds of megabytes of video memory, at about 0.2 ms a frame for every model on screen. `--models=smooth`
+also lets it face exactly where the unit faces instead of along one of the sheet's directions (sockets and blade
+trails still come from the nearest direction). Clorinde is the one character that has a model so far.
+
+Everything else stays with the sprite: the unit runs its sprite logic as always and the model is posed at the
+frame a sheet would show (between two frames where the clip's clock allows), so `hit` marks, wind-ups, sockets
+and trails are those of the sheets. The sheets are still needed - as the fallback without `--models`, for any
+clip the model has no animation for (those are loaded the first time one is shown), and for portraits.
+
+What the folder needs:
+- **`model.json`** (found by its name; `"model": "other.json"` in the sprite block names another file):
+```jsonc
+{
+  "file": "model.glb",
+  "keys_per_second": 30,       // an animation has one key per sheet frame, this many a second
+  "frame": 320, "ortho": 4.2857,   // the sheets' uncropped frame in pixels, and its width in meters
+  "tilt": 48, "target": 0.85,  // the camera: degrees from straight down, and the height it looks at
+  "anchor": [160, 207.2],      // the pixel of that frame where the feet (the model's origin) are
+  "pistol": ["Pistol"], "holster": ["Holster"],   // meshes shown / hidden on the frames listed below
+  "clips": {"idle": {"frames": 20, "fps": 10, "loop": true, "pistol": [0, 0, ...], "hidden": [0, 0, ...]}}
+}
+```
+  The camera is orthographic, stands in front of the model (+Z in the file) and looks down at it; direction 0
+  of the sheets is the model facing +X. `clips` is keyed like the animations; `pistol` and `hidden` (the whole
+  model is not drawn) have one entry per frame and may be left out.
+- **`model.glb`**: a glTF 2.0 binary (at most 8 MB, like every file of a character) with one skin and one
+  animation per sheet, named like the sheet file without its extension (`sprites/cast_q_vigil.webp` ->
+  `cast_q_vigil`); a looping one has one more key at its end, equal to its first. The meshes carry no
+  materials - the game shades them itself (`ModelView.SHADE`) from what each face has in its corners:
+  - vertex colour `COLOR_0`: the colour, as it looks on screen;
+  - `TEXCOORD_0`: (how strongly the face catches the rim light, how strongly the highlight), each 0..1;
+  - `TEXCOORD_1`: (0 = shaded, 1 = glowing, 2 = outline, how strongly it glows). An outline is a slightly
+    bigger copy of a part turned inside out (Blender's Solidify with flipped normals).
+  Keep the number of meshes small (Clorinde has three: body, pistol in hand, pistol on the hip): each one is
+  skinned and drawn on its own, and that, not the number of triangles, is what a model costs.
+
+`characters/clorinde/art/clorinde_gltf.py` writes both files from the same model and clips the sheets are
+rendered from:
+```
+blender -b --factory-startup -P art/clorinde_gltf.py -- <path to characters/clorinde>
+```
+Run it again whenever the model or a clip changes (and render the sheets as usual). What a model does not do
+yet: effects painted into the sheets (flashes, slash crescents) are not part of it, a change of animation is
+not cross-faded, afterimages and a kit's copies of the sprite follow the live model instead of holding a
+pose, and its ground shadow is the model's outline laid flat.
 - **Clip variants:** a kit's `clip_variant` hook can add a suffix to a cast animation's name; G.'s kit
   plays `cast_q_emp` ... `cast_r_emp` once that ability is empowered (falls back to `cast_q` if missing).
   His R spin uses the forms `spin` / `spin_emp` (rule `"sprite_spin": "r"`: while R's recast is open).
