@@ -44,7 +44,8 @@ Optional `attack` keys (numbers or expressions, checked when each attack starts)
 `damage` replaces the attack's damage (default: your AD), e.g. `"0.6 * ad + 0.3 * ap"`;
 `damage_type` "physical" (default) / "magic" / "true" (or an expression returning one);
 `pierce` (true or an expression) also hits every enemy in a line behind the target for the same damage
-(no on-hit), `pierce_range` 350 long and `pierce_width` 60 wide.
+(no on-hit), `pierce_range` 350 long and `pierce_width` 60 wide; `pierce_silent` (true) draws that line without
+its sound, for an attack that brings its own.
 A `buff` can swap your basic attack for its duration (see `buff`'s `attack`).
 `leap` (true): a melee attack started from further away than melee range jumps to the target (across walls)
 and lands when it arrives, at `leap_speed` (1800) - e.g. a buff `"attack": {"leap": true}` with `"add":
@@ -152,6 +153,8 @@ More ability keys:
 - `"interrupt_cooldown": 3` - stun, knockback, suppression and the like cancel the cast time;
   the mana stays spent and the ability goes on this cooldown instead of its full one.
 - `"uninterruptible": true` - crowd control doesn't cancel the cast time (only death does).
+- `"show_windup": false` - no ring and arrow on the ground during the `cast_time`: for short wind-ups that the
+  cast animation shows by itself (Clorinde's abilities). Bots still see the cast.
 - `"hide_aim": true` - the caster doesn't turn toward the target and the cast-time arrow doesn't point at it, so
   enemies can't tell where it goes (Wynn's E).
 - `"manual_recast": true` - casting doesn't open the `recast` by itself; a character kit opens it.
@@ -309,7 +312,7 @@ and math functions, but cannot access object properties or call arbitrary engine
 | `invulnerable`, `stasis`, `untargetable`, `stealth` | `duration` 1. Stasis = invulnerable + untargetable + can't act (Zhonya's) |
 | `disarm` | `duration` 1: can't basic attack (not crowd control - e.g. Null's Q wind-up). Give it an `id` to `remove` it early |
 | `no_summoners` | `duration` 1: can't use summoner spells (Null can't Flash once his R dash started) |
-| `busy` | `duration` 1: can't move, attack or cast (not crowd control - for an ability that plays itself out, e.g. Clorinde's R) |
+| `busy` | `duration` 1: can't move, attack or cast (not crowd control - for an ability that plays itself out, e.g. Clorinde's R, or end lag after a dash). `keep_orders` (true): the move or attack order from before is kept and goes on afterwards; `buffer_casts` (true): ability keys pressed meanwhile are remembered (see `buffer`) and cast when it ends |
 | `spellshield` | blocks the next enemy ability hit; `duration` (default: until popped) |
 | `grievous` | healing reduction: `amount` 0.4, `duration` 3 |
 | `slow` | `amount` 0.3 (0-1), `duration` 2, `decay` (fades out over the duration), `additive` (adds on top of the strongest other slow instead of only the strongest counting) |
@@ -335,7 +338,9 @@ ability effects (not basic attacks or item effects).
 
 More effect keys: `damage` takes `force_crit` (an expression; while true the hit always crits for your crit
 damage, e.g. `"t_facing_away()"`) and `hitstop` (seconds: a landed hit freezes the attacker's and the victim's
-poses for a moment and kicks the camera - purely visual, the game keeps running). `dot` takes `live` (true:
+poses for a moment and kicks the camera - purely visual, the game keeps running) and `"hit_dir": "aim"` (the hit
+effect, its sparks and the victim's flinch go the way the cast was aimed instead of away from where the hit came
+from: for a dash that cuts through its victims, so the effect lies along the dash). `dot` takes `live` (true:
 `amount` is worked out again on every tick, so it can use the target's health right then; `damage_type` can be
 an expression). A `dash` with `phase_terrain` (true) crosses walls; if it ends inside a wall you land on the
 nearest open ground. `dash` and `knockback` take `arc` (a height: the body visibly jumps along a curve while
@@ -365,13 +370,13 @@ completely fires the `bond_cleared` trigger.
 ### Movement (you)
 | type | keys |
 |---|---|
-| `dash` | `to` "aim" (toward the target point) / "direction" (full distance) / "back" / "target" / "behind_target" (continue `distance` units past the target's center); `distance` 350, `min_distance` (aim dashes go at least this far), `speed` 1400, `on_hit` [effects on each unit passed through], `stop_on_hit`, `on_end` [effects at the landing spot], `phase_terrain` (default true: dashes fly over walls and land on the nearest open ground; false stops at walls) |
+| `dash` | `to` "aim" (toward the target point) / "direction" (full distance) / "back" / "target" / "behind_target" (continue `distance` units past the target's center); `distance` 350, `min_distance` (aim dashes go at least this far), `speed` 1400, `on_hit` [effects on each unit passed through], `stop_on_hit`, `on_end` [effects at the landing spot], `phase_terrain` (default true: dashes fly over walls and land on the nearest open ground; false stops at walls), `buffer_casts` (true: ability keys pressed during the dash are remembered, see `buffer`, and cast when it is over) |
 | `teleport` | `to` "pos" (default) / "target" (behind the target) / "around_target" (a random spot `min_distance` 120 - `distance` 220 from the target's edge, on a different side than now, facing it) / "home"; `show` false hides the blink effect |
 
 ### Spawners
 | type | keys |
 |---|---|
-| `projectile` | `speed` 900, `range` (ability range), `radius` 12, `color`, `sprite` (an image in your folder, drawn instead of the orb; `sprite_size` its size in units, `spin` degrees per second it turns, e.g. G.'s thrown axe), `count` 1, `spread` (degrees, 360 = ring), `pierce` false/true/number, `stop_on_champion` (pierce, but stop at the first champion), `hit_radius` (collision radius if wider than the visual `radius`), `homing`, `returns` (boomerang; with `"return_hits": false` the way back hits nothing and `on_end` runs where it turns), `through_walls` (default true: projectiles fly over terrain; false stops them at walls), `affects` "enemies"/"allies"/"all", `hits_structures`, `on_hit` [...], `on_end` [... when it stops] |
+| `projectile` | `speed` 900, `range` (ability range), `radius` 12, `color`, `sprite` (an image in your folder, drawn instead of the orb; `sprite_size` its size in units, `spin` degrees per second it turns, e.g. G.'s thrown axe), `count` 1, `spread` (degrees, 360 = ring), `pierce` false/true/number, `stop_on_champion` (pierce, but stop at the first champion), `hit_radius` (collision radius if wider than the visual `radius`), `homing`, `returns` (boomerang; with `"return_hits": false` the way back hits nothing and `on_end` runs where it turns), `through_walls` (default true: projectiles fly over terrain; false stops them at walls), `affects` "enemies"/"allies"/"all", `hits_structures`, `offset` (it starts this far ahead along the aim: released in front of you, not inside you), `from_socket` (e.g. "muzzle": it leaves from that socket of your sprite in the cast's hit frame, see Sprites), `on_hit` [...], `on_end` [... when it stops] |
 | `area` | instant explosion. `at` "pos" (default) / "self" / "target", `radius` 150, `delay` (shows a warning circle first), `scatter` (random offset), `angle` (cone toward the aim, e.g. 70), `affects`, `hits_structures`, `color`, `show` (false = no blast visual, for auras), `filter` "champions"/"minions"/"summons"/"non_champions", `offset` (move the center forward along your aim), `exclude_target`, `exclude_self`, `sort` "nearest"/"farthest"/"lowest_hp"/"lowest_hp_percent"/"champions_first"/"champions_lowest_hp"/"random", `max_targets`, `wards` (also hit wards - normally abilities ignore them), `inner_radius` (only units at least this far from the center: the outer ring; on a cone the aiming indicator marks it), `outer_cut` (only units closer than this), `effects` [... per unit inside]. `"shape": "cross"`: instead of a circle, `arms` (4) arms from the center turned `rotation` degrees from the aim (45 = an X), each `arm_length` (300) long and `arm_width` (120) wide at the center, thinning to a point (`"taper": false` keeps them straight); a unit counts when its hitbox touches an arm or the center (Lilly's Q). `"affects": "all"` also hits allies (friendly fire): the attacker gets no healing, kill credit or item procs from it, and an ally it kills counts as an execution |
 | `beam` | instant line from you. `length` (ability range), `width` 70, `delay`, `affects`, `effects` [...] |
 | `zone` | lingering circle. `radius` 160, `duration` 4, `interval` 0.5, `follow` (true = aura around you), `affects`, `effects` [... each tick], `on_expire` [...] |
@@ -682,6 +687,23 @@ Null's visuals (NullKit, `scripts/combat/null_kit.gd`; drawn by `scripts/vfx/nul
   `sounds/` in his folder; `fx/tab.png` is Q's projectile `sprite`. The sprites are rendered by
   `tools/null_sprites/` (null_blender.py, pack.py).
 
+Clorinde's kit (`ClorindeKit`, `scripts/combat/clorinde_kit.gd`; drawn effects `scripts/vfx/clorinde_fx.gd`). Her
+abilities are plain JSON effects; the kit only adds looks, and any character can use it:
+- The `clorinde_vfx` effect plays one of her drawn effects on every client: `{"type": "clorinde_vfx", "fx": "flash",
+  "at": "self", "r": 300, "ang": 60}`. `fx` is `flash` (`r`, `ang`: a muzzle flash throwing a fan of light - no
+  hitbox outline), `dazzle` (on `at: "target"`), `release` / `fade` (a blade wave leaving the sword / burning out),
+  `shade` (a violet copy of the caster's own sword attack striking the target, `i` alternates its side), `vigil`,
+  `coil` (`tier`, `dur`), `lunge` (`len`, `speed`, `tier`: the streak follows the caster's blade as drawn on each
+  screen), `cut` (`i`), `land` (`tier`), `bond`, `blink` (`i`) or `fall`. `at` is `self`, `target`, `pos` or
+  `origin`; the numbers may be expressions. The effects sit on the weapons: the host sends where the caster's
+  `muzzle`, `sword_tip` and `sword_base` sockets are in the cast's hit frame, and lasting ones follow the sockets.
+  They make no sound - sounds are ordinary `sound` effects next to them, so each belongs to a game moment.
+- `"rules": {"cast_clips": [{"slot": "e", "clip": "cast_e_recast", "to": "cast_e_pact", "if": "bond >= max_hp"}]}`:
+  a cast in `slot` that would play `clip` (its `anim`) plays `to` instead while `if` is true when the key is
+  pressed (her lunge at full Bond of Life).
+- `"rules": {"trail_colors": {"": "#e8dcff", "cast_e_pact": "#ff8fb0"}}`: the color of the blade trail per clip
+  name (without `@set` and `#variant`); `""` is every other clip.
+
 Wynn's kit (`WynnKit`, `scripts/combat/wynn_kit.gd`; any character can use all of it):
 - Effect type `channel`: the caster stands still and channels (Master Yi's W style).
   `{"type": "channel", "id": "my_channel", "interval": 0.5, "duration": 0, "first_tick": true, "tick_cost": [20, 25, ...],
@@ -868,6 +890,7 @@ Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Charac
   Like `attack`, any cast animation can be a list of variants that take turns.
 - **Afterimages:** `"afterimage": "#b48cff"` (or `true`) on an attack/cast animation leaves a fading,
   tinted copy of the previous pose where she was whenever it starts - for snapping between poses or blinking.
+  Such a clip also snaps to its facing: `turn_rate` doesn't turn it through the rows in between.
 - **Animation sets:** a `buff` effect with `"anim_set": "vigil"` switches the sprite to its `@vigil`
   animations while the buff lasts: `idle@vigil`, `run@vigil`, `attack@vigil`, `cast_q@vigil`... replace
   the plain ones (anything without an `@vigil` version stays as is). When the set ends, `exit@vigil`
@@ -904,17 +927,30 @@ Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Charac
     `unit.socket(name)` (where it is drawn now), `unit.action_socket(name)` (in the hit frame of the action shown:
     where a thrown thing leaves the hand), `unit.weapon_tip()` and `unit.socket_offset(clip, frame, row, name)`; basic
     attacks use them for `lunge` and `impact`. Link's Blender pipeline writes them (`characters/link/art/`).
+  - A socket named `muzzle` is where ranged basic attacks leave from (in the attack clip's hit frame); without
+    one they start at a fixed spot beside the body. `unit.action_point(name)` gives a kit any socket in the hit
+    frame of the latest attack or cast, worked out from the clip data alone (safe on the host).
   - `"trail": {"from": 2, "to": 5, "fade": 0.12, "width": 0.6}` on a clip with `blade` sockets: a ribbon follows
     the blade over those frames, fades out in `fade` s (holding still during hit-stop) and is drawn behind the
     sprite where the blade is behind the body. A kit's `trail_color`(unit, clip name) -> Color hook colors each
     swing (asked once when it starts).
+  - `"aim": ["sword_base", "sword_tip"]` on an attack/cast clip of a directional sheet: a pose drawn in 8
+    directions points the weapon up to 34 degrees away from where the cast really goes (the directions are 45
+    degrees apart, and seen from above at an angle the diagonal ones lie flatter still), so a thrust looks skewed
+    against its own dash. With `aim` the sprite is turned about the unit's position until the line from the first
+    socket to the second (averaged over the clip's `hit`..`land` frames) points exactly along the cast; the row
+    shown is the one that needs the least turning. The turn holds up to `land` (`hit` without one), then eases
+    back upright over the rest of the clip. Sockets, blade trails, afterimages and `from_socket` turn with it.
+    Meant for thrusts and dashes; a standing pose would look like it is leaning. (Clorinde's lunge.)
 - **Checking sizes:** run with `--debug_hitboxes` (any mode, dev only) to see every unit's radius and body box, the
   melee attack reach, the blade path of the clip shown with its hit-frame tip, and the true area of a cast or
   charge in progress (inner ring: the ability's radius; outer ring: where a champion's center is still hit).
 
 Clorinde (`clorinde/`) is pre-rendered from a 3D model that is built, rigged and animated entirely by
 Python scripts for Blender 4.5 (`clorinde/art/`, see the header of `clorinde_render.py`), then packed
-into sheets by `clorinde_sheets.py` - a template for making your own 3D-rendered character.
+into sheets by `clorinde_sheets.py` - a template for making your own 3D-rendered character. The same scripts
+write her `sockets.json` (muzzle, blade tip and hilt, chest) and the blade paths of her sword clips; rendering
+only some clips and packing leaves the others as they are. `clorinde_sounds.py` synthesizes her sounds.
 - **Clip variants:** a kit's `clip_variant` hook can add a suffix to a cast animation's name; G.'s kit
   plays `cast_q_emp` ... `cast_r_emp` once that ability is empowered (falls back to `cast_q` if missing).
   His R spin uses the forms `spin` / `spin_emp` (rule `"sprite_spin": "r"`: while R's recast is open).
@@ -1021,6 +1057,12 @@ automatically. Itemtest steps added for her (any character can
 use them): `cast_self:r` / `cast_ally:r` (cast on yourself / on the `ally`, for `ally` and `champion` targeting),
 `cast_beyond:w=D` (cast at the spot D units past the enemy, seen from A; negative = in front of it) and `walls`
 (the `wall` effect's walls standing right now). `--aitest=watch` reports also count every champion's casts per slot.
+
+### Scripted tests for Clorinde
+`characters/clorinde/TEST.md` lists them with the expected numbers; `godot --headless --path .
+res://tests/clorinde_rework.tscn` checks them. With a window (not `--headless`), `--char=clorinde
+--selftest=clorinde_show --shot=C:/tmp/show` saves screenshots of every ability in motion (`--show=q,w,...` picks
+stages, `--show_dir=DEG` turns the scene, to check that effects sit on her weapons from every side).
 
 ### Scripted tests for Link
 `--char=link --selftest=link_engine` checks the generic engine features first used by Link (recast chains,

@@ -74,7 +74,7 @@ const EFFECT_TYPES := [
 ]
 const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break", "on_wall"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).
-const ATTACK_EXTRA_KEYS := ["damage", "damage_type", "pierce", "pierce_range", "pierce_width", "leap", "leap_speed"]
+const ATTACK_EXTRA_KEYS := ["damage", "damage_type", "pierce", "pierce_range", "pierce_width", "pierce_silent", "leap", "leap_speed"]
 ## Optional basic-attack keys for how an attack feels (plain values, see MODDING.md "How a basic attack feels").
 const ATTACK_FEEL_KEYS := ["windup_ratio", "lunge", "hitstop", "knock", "impact", "punch"]
 const ITEM_RARITIES := ["basic", "epic", "legendary", "mythic", "boots", "starter", "consumable", "jungle", "transform"]
@@ -881,6 +881,9 @@ static func _load_sockets(info: Dictionary, def: Dictionary, file: String, error
 				errors.append("%s/%s: clip '%s' needs %d arrays of %d values" % [def.id, file, key, dirs, clip.frames * nn])
 				continue
 			clip.sockets = {"d": d}
+			clip.aim_rows = _aim_rows(clip, d, index, names.size())
+			if not (clip.aim as Array).is_empty() and clip.aim_rows.is_empty():
+				errors.append("%s/%s: clip '%s' aims along sockets it doesn't have (%s)" % [def.id, file, key, ", ".join(clip.aim)])
 			var b = s.get("blade")
 			if b is Dictionary:
 				var sub := maxi(int(b.get("sub", 1)), 1)
@@ -893,6 +896,28 @@ static func _load_sockets(info: Dictionary, def: Dictionary, file: String, error
 					clip.blade = {"sub": sub, "from": from, "to": to, "d": bd}
 	info.socket_names = names
 	info.socket_index = index
+
+
+## A clip's "aim": [socket, socket] (see characters/MODDING.md "Sockets"): the direction on screen, in radians, of
+## the line from the first socket to the second in every row, averaged over the clip's hit..land frames. Empty
+## without "aim" or without those sockets.
+static func _aim_rows(clip: Dictionary, d: Array, index: Dictionary, count: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var aim: Array = clip.aim
+	if aim.size() != 2 or not index.has(aim[0]) or not index.has(aim[1]):
+		return out
+	var f0 := maxi(int(clip.hit), 0)
+	var f1: int = clampi(int(clip.land), f0, int(clip.frames) - 1) if int(clip.land) > f0 else f0
+	for arr in d:
+		var sum := Vector2.ZERO
+		for f in range(f0, f1 + 1):
+			var i: int = (f * count + int(index[aim[0]])) * 3
+			var j: int = (f * count + int(index[aim[1]])) * 3
+			sum += Vector2(arr[j] - arr[i], arr[j + 1] - arr[i + 1]).normalized()
+		if sum.length() < 0.01:
+			return PackedFloat32Array()
+		out.append(sum.angle())
+	return out
 
 
 ## One PackedFloat32Array per direction, each `size` long ([] if the data doesn't fit).
@@ -958,7 +983,16 @@ static func _clip_info(key: String, a: Dictionary, fw: int, fh: int, n: int, loo
 		"afterimage": _afterimage_color(a.get("afterimage")),
 		"shift": Vector2(fw * 0.5, fh * 0.5) - anchor, "h": fh, "anchor_y": anchor.y,
 		"sockets": {}, "blade": {},
+		# "aim": two sockets whose line is turned onto the action's direction (see Unit.aim_turn); "aim_rows": where
+		# that line points in each row (filled in with the sockets).
+		"aim": _aim_spec(a.get("aim")), "aim_rows": PackedFloat32Array(),
 	}
+
+
+static func _aim_spec(v) -> Array:
+	if v is Array and v.size() == 2 and v[0] is String and v[1] is String and v[0] != v[1]:
+		return [v[0], v[1]]
+	return []
 
 
 ## A clip's "trail": {"from", "to", "fade", "width"} (frames the blade trail is drawn over, see BladeTrails).

@@ -1,26 +1,30 @@
 {
   "name": "Clorinde",
   "title": "Champion Duelist",
-  "description": "Sword in one hand, pistol in the other. Night Vigil turns her attacks into pistol shots that build Bond of Life, and her lunge cashes it in for damage and healing. Sword, Q and W scale with AD; pistol and R with AP; the lunge with whichever is higher.",
+  "description": "Sword in one hand, pistol in the other. Night Vigil turns her attacks into pistol shots that build Bond of Life, and her lunge cashes it in for damage and healing. Sword, Q and W favour AD (W also takes AP); pistol and R scale with AP; the lunge with whichever is higher.",
   "color": "#6f5bd6",
   "portrait": "portrait.png",
-  "sprite": {"directions": 8, "scale": 1.0, "offset": [0, 49], "top": 125, "blend": 0.1, "filter": "linear", "shadow": false,
+  "sprite": {"directions": 8, "scale": 1.0, "offset": [0, 49], "top": 125, "blend": 0.1, "blend_out": 0.16, "sockets": "sockets.json", "turn_rate": 1440, "filter": "linear", "shadow": false,
     "animations": {
       "idle": {"sheet": "sprites/idle.webp", "frame_width": 152, "frame_height": 182, "frames": 20, "fps": 10, "anchor": [79.0, 127.2]},
       "run": {"sheet": "sprites/run.webp", "frame_width": 133, "frame_height": 167, "frames": 12, "fps": 18, "anchor": [69.0, 123.2], "speed": 269},
+      "run_start": {"sheet": "sprites/run_start.webp", "frame_width": 149, "frame_height": 178, "frames": 6, "fps": 24, "anchor": [77.0, 127.2]},
+      "run_stop": {"sheet": "sprites/run_stop.webp", "frame_width": 149, "frame_height": 181, "frames": 8, "fps": 24, "anchor": [77.0, 127.2]},
       "attack": [
-        {"sheet": "sprites/attack.webp", "frame_width": 293, "frame_height": 258, "frames": 14, "fps": 20, "anchor": [154.0, 153.2], "hit": 6},
-        {"sheet": "sprites/attack_slash.webp", "frame_width": 216, "frame_height": 236, "frames": 14, "fps": 20, "anchor": [114.0, 162.2], "hit": 5}
+        {"sheet": "sprites/attack.webp", "frame_width": 291, "frame_height": 257, "frames": 14, "fps": 20, "anchor": [154.0, 152.2], "hit": 6, "strike": 5, "trail": {"from": 4, "to": 8, "fade": 0.12, "width": 0.6}},
+        {"sheet": "sprites/attack_slash.webp", "frame_width": 216, "frame_height": 236, "frames": 14, "fps": 20, "anchor": [114.0, 162.2], "hit": 5, "strike": 4, "trail": {"from": 3, "to": 7, "fade": 0.14, "width": 0.7}}
       ],
-      "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 215, "frame_height": 227, "frames": 17, "fps": 20, "anchor": [107.0, 163.2]},
-      "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 306, "frame_height": 266, "frames": 24, "fps": 20, "anchor": [160.0, 156.2]},
-      "cast_e": {"sheet": "sprites/cast_e.webp", "frame_width": 165, "frame_height": 191, "frames": 14, "fps": 20, "anchor": [88.0, 127.2]},
-      "cast_e_recast": {"sheet": "sprites/cast_e_recast.webp", "frame_width": 306, "frame_height": 268, "frames": 14, "fps": 20, "anchor": [160.0, 155.2], "hit": 1, "land": 6},
+      "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 270, "frame_height": 254, "frames": 15, "fps": 24, "anchor": [135.0, 172.2], "hit": 4},
+      "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 260, "frame_height": 273, "frames": 16, "fps": 24, "anchor": [139.0, 175.2], "hit": 6, "strike": 4, "trail": {"from": 4, "to": 8, "fade": 0.2, "width": 0.85}},
+      "cast_e": {"sheet": "sprites/cast_e.webp", "frame_width": 168, "frame_height": 192, "frames": 12, "fps": 24, "anchor": [90.0, 128.2], "hit": 6},
+      "cast_e_recast": {"sheet": "sprites/cast_e_recast.webp", "frame_width": 300, "frame_height": 261, "frames": 16, "fps": 24, "anchor": [159.0, 151.2], "hit": 2, "land": 7, "afterimage": "#c9a2ff", "trail": {"from": 6, "to": 9, "fade": 0.14, "width": 0.6}, "aim": ["sword_base", "sword_tip"]},
+      "cast_e_pact": {"sheet": "sprites/cast_e_pact.webp", "frame_width": 291, "frame_height": 271, "frames": 18, "fps": 24, "anchor": [151.0, 164.2], "hit": 2, "land": 7, "afterimage": "#ff8fb0", "trail": {"from": 6, "to": 12, "fade": 0.16, "width": 0.8}, "aim": ["sword_base", "sword_tip"]},
       "cast_r": [
-        {"sheet": "sprites/cast_r.webp", "frame_width": 204, "frame_height": 202, "frames": 18, "fps": 30, "anchor": [102.0, 138.2], "afterimage": "#c9a2ff"},
-        {"sheet": "sprites/cast_r_1.webp", "frame_width": 208, "frame_height": 208, "frames": 18, "fps": 30, "anchor": [104.0, 141.2], "afterimage": "#c9a2ff"},
-        {"sheet": "sprites/cast_r_2.webp", "frame_width": 218, "frame_height": 201, "frames": 18, "fps": 30, "anchor": [109.0, 135.2], "afterimage": "#c9a2ff"}
+        {"sheet": "sprites/cast_r.webp", "frame_width": 204, "frame_height": 198, "frames": 5, "fps": 30, "anchor": [102.0, 134.2], "afterimage": "#c9a2ff"},
+        {"sheet": "sprites/cast_r_1.webp", "frame_width": 208, "frame_height": 204, "frames": 5, "fps": 30, "anchor": [104.0, 137.2], "afterimage": "#c9a2ff"},
+        {"sheet": "sprites/cast_r_2.webp", "frame_width": 218, "frame_height": 197, "frames": 5, "fps": 30, "anchor": [109.0, 131.2], "afterimage": "#c9a2ff"}
       ],
+      "cast_r_end": {"sheet": "sprites/cast_r_end.webp", "frame_width": 222, "frame_height": 200, "frames": 16, "fps": 24, "anchor": [111.0, 133.2], "afterimage": "#c9a2ff"},
       "hurt": {"sheet": "sprites/hurt.webp", "frame_width": 149, "frame_height": 180, "frames": 8, "fps": 20, "anchor": [77.0, 127.2]},
       "stun": {"sheet": "sprites/stun.webp", "frame_width": 149, "frame_height": 177, "frames": 14, "fps": 10, "anchor": [77.0, 126.2], "loop_from": 4},
       "death": {"sheet": "sprites/death.webp", "frame_width": 312, "frame_height": 252, "frames": 20, "fps": 14, "anchor": [156.0, 139.2]},
@@ -29,18 +33,16 @@
       "fidget": {"sheet": "sprites/fidget.webp", "frame_width": 150, "frame_height": 189, "frames": 24, "fps": 15, "anchor": [78.0, 135.2]},
       "idle@vigil": {"sheet": "sprites/idle_vigil.webp", "frame_width": 149, "frame_height": 181, "frames": 16, "fps": 10, "anchor": [81.0, 123.2]},
       "run@vigil": {"sheet": "sprites/run_vigil.webp", "frame_width": 141, "frame_height": 177, "frames": 12, "fps": 18, "anchor": [77.0, 123.2], "speed": 269},
+      "run_start@vigil": {"sheet": "sprites/run_start_vigil.webp", "frame_width": 149, "frame_height": 181, "frames": 6, "fps": 24, "anchor": [81.0, 123.2]},
+      "run_stop@vigil": {"sheet": "sprites/run_stop_vigil.webp", "frame_width": 149, "frame_height": 181, "frames": 8, "fps": 24, "anchor": [81.0, 123.2]},
       "attack@vigil": [
         {"sheet": "sprites/attack_vigil.webp", "frame_width": 204, "frame_height": 201, "frames": 14, "fps": 12, "anchor": [102.0, 137.2], "hit": 1, "land": 3, "afterimage": "#b48cff"},
         {"sheet": "sprites/attack_vigil_1.webp", "frame_width": 208, "frame_height": 206, "frames": 14, "fps": 12, "anchor": [104.0, 139.2], "hit": 1, "land": 3, "afterimage": "#b48cff"},
         {"sheet": "sprites/attack_vigil_2.webp", "frame_width": 218, "frame_height": 200, "frames": 14, "fps": 12, "anchor": [109.0, 134.2], "hit": 1, "land": 3, "afterimage": "#b48cff"}
       ],
-      "cast_q@vigil": {"sheet": "sprites/cast_q_vigil.webp", "frame_width": 215, "frame_height": 227, "frames": 16, "fps": 20, "anchor": [107.0, 163.2]},
-      "cast_w@vigil": {"sheet": "sprites/cast_w_vigil.webp", "frame_width": 306, "frame_height": 266, "frames": 24, "fps": 20, "anchor": [160.0, 156.2]},
-      "cast_r@vigil": [
-        {"sheet": "sprites/cast_r_vigil.webp", "frame_width": 204, "frame_height": 202, "frames": 16, "fps": 30, "anchor": [102.0, 138.2], "afterimage": "#c9a2ff"},
-        {"sheet": "sprites/cast_r_vigil_1.webp", "frame_width": 208, "frame_height": 208, "frames": 16, "fps": 30, "anchor": [104.0, 141.2], "afterimage": "#c9a2ff"},
-        {"sheet": "sprites/cast_r_vigil_2.webp", "frame_width": 218, "frame_height": 201, "frames": 16, "fps": 30, "anchor": [109.0, 135.2], "afterimage": "#c9a2ff"}
-      ],
+      "cast_q@vigil": {"sheet": "sprites/cast_q_vigil.webp", "frame_width": 262, "frame_height": 249, "frames": 12, "fps": 24, "anchor": [131.0, 170.2], "hit": 3},
+      "cast_w@vigil": {"sheet": "sprites/cast_w_vigil.webp", "frame_width": 254, "frame_height": 270, "frames": 16, "fps": 24, "anchor": [134.0, 176.2], "hit": 6, "strike": 4, "trail": {"from": 4, "to": 8, "fade": 0.2, "width": 0.85}},
+      "cast_r_end@vigil": {"sheet": "sprites/cast_r_end_vigil.webp", "frame_width": 222, "frame_height": 200, "frames": 12, "fps": 24, "anchor": [111.0, 133.2], "afterimage": "#c9a2ff"},
       "hurt@vigil": {"sheet": "sprites/hurt_vigil.webp", "frame_width": 149, "frame_height": 181, "frames": 8, "fps": 20, "anchor": [81.0, 123.2]},
       "exit@vigil": {"sheet": "sprites/exit_vigil.webp", "frame_width": 153, "frame_height": 185, "frames": 10, "fps": 18, "anchor": [81.0, 127.2]}
     }
@@ -56,7 +58,12 @@
     "magic_resist": 30
   },
   "per_level": {"max_hp": 96, "attack_damage": 3.4, "armor": 3.0, "magic_resist": 1.3},
-  "attack": {"ranged": false, "projectile_color": "#c9a2ff"},
+  "attack": {"ranged": false, "projectile_color": "#c9a2ff", "lunge": {"max": 40, "max_vertical": 60, "bite": 10},
+    "hitstop": 0.035, "knock": 5, "impact": "contact", "punch": 2},
+  "rules": {
+    "cast_clips": [{"slot": "e", "clip": "cast_e_recast", "to": "cast_e_pact", "if": "bond >= max_hp"}],
+    "trail_colors": {"": "#e8dcff", "cast_e_pact": "#ff8fb0"}
+  },
   "passive": {
     "name": "Lawful Remuneration",
     "short_description": "Healing pays off Bond of Life before restoring health. Clearing it grants attack speed.",
@@ -64,102 +71,148 @@
     "triggers": [
       {"on": "bond_cleared", "effects": [
         {"type": "buff", "target": "self", "id": "lawful_remuneration", "duration": 6, "max_stacks": 2, "add": {"bonus_attack_speed": 0.15}},
-        {"type": "vfx", "kind": "ring", "at": "self", "radius": 70, "color": "#ff6f9a"}
+        {"type": "clorinde_vfx", "fx": "bond"},
+        {"type": "sound", "file": "sfx/bond.wav", "volume": -13}
       ]}
     ]
   },
   "abilities": {
     "q": {
-      "name": "Suppressing Shots",
-      "short_description": "Stun enemies in a cone, then shoot them.",
-      "description": "A blinding flash in a cone in front of her stuns enemies for 0.6s, then a fan of pistol shots hits the same cone for 60/95/130/165/200 (+70% AD) physical damage.",
+      "name": "Dark-Shattering Flame",
+      "short_description": "A blinding point-blank shot: damage and a brief stun in a short cone.",
+      "description": "After 0.14s Clorinde fires a blinding shot. Enemies in a short cone in front of her take 65/100/135/170/205 (+75% AD) physical damage and are stunned for 0.35s.",
       "cooldown": [13, 12, 11, 10, 9],
       "targeting": "direction",
-      "range": 380,
+      "range": 300,
+      "cast_time": 0.14,
+      "show_windup": false,
+      "buffer": 0.4,
+      "start_effects": [
+        {"type": "sound", "file": "sfx/cock.wav", "volume": -15}
+      ],
       "effects": [
-        {"type": "area", "at": "self", "radius": 380, "angle": 70, "color": "#fff3c4", "vfx": "star", "effects": [
-          {"type": "stun", "duration": 0.6}
-        ]},
-        {"type": "delay", "time": 0.15, "effects": [
-          {"type": "projectile", "count": 5, "spread": 60, "speed": 2600, "range": 380, "radius": 5, "color": "#d9c2ff", "pierce": true},
-          {"type": "area", "at": "self", "radius": 380, "angle": 70, "color": "#b48cff", "show": false, "effects": [
-            {"type": "damage", "amount": "[60, 95, 130, 165, 200][rank - 1] + 0.7 * ad", "damage_type": "physical", "vfx": "streaks"}
-          ]}
+        {"type": "sound", "file": "sfx/flash.wav", "volume": -6},
+        {"type": "clorinde_vfx", "fx": "flash", "r": 300, "ang": 60},
+        {"type": "area", "at": "self", "radius": 300, "angle": 60, "show": false, "effects": [
+          {"type": "damage", "amount": "[65, 100, 135, 170, 205][rank - 1] + 0.75 * ad", "damage_type": "physical", "vfx": "star", "color": "#fff3c4"},
+          {"type": "stun", "duration": 0.35},
+          {"type": "clorinde_vfx", "fx": "dazzle", "at": "target"}
         ]}
       ]
     },
     "w": {
-      "name": "Riposte",
-      "short_description": "Block incoming attacks, then thrust. A successful parry turns the thrust's slow into a stun.",
-      "description": "Clorinde parries for 0.75s: she can't move, but takes no damage and ignores stuns, roots, slows and silences. Then she thrusts in the chosen direction for 70/110/150/190/230 (+80% AD) physical damage, slowing by 50% for 1.5s. If she parried an enemy champion's attack, ability or crowd control (damage over time doesn't count), the thrust stuns for 1s instead.",
-      "cooldown": [18, 16.5, 15, 13.5, 12],
+      "name": "Surging Blade",
+      "short_description": "Cut a crescent of lightning forward that damages and slows. If it hits, her Nightvigil Shade joins her next 3 attacks.",
+      "description": "After 0.2s Clorinde cuts a crescent of lightning forward. It passes through enemies, dealing 60/90/120/150/180 (+80% AD) (+30% AP) damage and slowing them by 30% for 1.5s (fading). If it hits anything, her Nightvigil Shade joins her next 3 basic attacks within 5s - sword or pistol - striking the target for 15/22/29/36/43 (+30% AD) (+15% AP) damage. Both are physical, or magic once the AP part is the larger one.",
+      "cooldown": [14, 13, 12, 11, 10],
       "targeting": "direction",
-      "range": 450,
+      "range": 700,
+      "cast_time": 0.2,
+      "show_windup": false,
+      "buffer": 0.4,
+      "start_effects": [
+        {"type": "sound", "file": "sfx/swing.wav", "volume": -15}
+      ],
       "effects": [
-        {"type": "invulnerable", "target": "self", "duration": 0.75},
-        {"type": "buff", "target": "self", "id": "riposte_stance", "duration": 0.75, "multiply": {"move_speed": 0}, "triggers": [
-          {"on": "blocked", "if": "t_champion and not is_dot", "cooldown": 0.4, "effects": [
-            {"type": "mark", "target": "self", "id": "riposte_parried", "duration": 1.5, "max_stacks": 1},
-            {"type": "text", "text": "Parried!", "at": "self", "color": "#fff3c4", "size": 22}
+        {"type": "counter", "id": "blade_rank", "set": "rank"},
+        {"type": "sound", "file": "sfx/cut.wav", "volume": -9},
+        {"type": "clorinde_vfx", "fx": "release", "len": 46},
+        {"type": "projectile", "speed": 1750, "range": 700, "offset": 46, "radius": 12, "hit_radius": 55, "pierce": true, "color": "#c9a2ff",
+          "sprite": "fx/surging_blade.png", "sprite_size": 150, "on_end": [
+            {"type": "clorinde_vfx", "fx": "fade", "at": "pos", "speed": 1750},
+            {"type": "sound", "file": "sfx/fizz.wav", "at": "pos", "volume": -17}
+          ], "on_hit": [
+            {"type": "damage", "amount": "[60, 90, 120, 150, 180][rank - 1] + 0.8 * ad + 0.3 * ap", "vfx": "streaks+sparks", "hit_dir": "aim", "color": "#c9a2ff",
+              "damage_type": "'physical' if 0.8 * ad >= 0.3 * ap else 'magic'"},
+            {"type": "slow", "amount": 0.3, "duration": 1.5, "decay": true},
+            {"type": "buff", "target": "self", "id": "nightvigil_shade", "duration": 5, "triggers": [
+              {"on": "attack", "charges": 3, "effects": [
+                {"type": "clorinde_vfx", "fx": "shade", "at": "target", "i": "i"},
+                {"type": "sound", "file": "sfx/shade.wav", "at": "target", "volume": -12, "pitch_var": 0.05},
+                {"type": "delay", "time": 0.12, "effects": [
+                  {"type": "damage", "amount": "[15, 22, 29, 36, 43][counter('blade_rank') - 1] + 0.3 * ad + 0.15 * ap", "vfx": "none",
+                    "damage_type": "'physical' if 0.8 * ad >= 0.3 * ap else 'magic'"}
+                ]}
+              ]}
+            ]}
           ]}
-        ]},
-        {"type": "text", "text": "En garde", "at": "self", "color": "#e8dcff", "size": 20},
-        {"type": "delay", "time": 0.75, "effects": [
-          {"type": "beam", "length": 450, "width": 80, "color": "#e8dcff", "vfx": "slash", "effects": [
-            {"type": "damage", "amount": "[70, 110, 150, 190, 230][rank - 1] + 0.8 * ad", "damage_type": "physical", "vfx": "slash"},
-            {"type": "stun", "duration": 1, "if": "has('riposte_parried')"},
-            {"type": "slow", "amount": 0.5, "duration": 1.5, "if": "not has('riposte_parried')"}
-          ]},
-          {"type": "remove", "target": "self", "id": "riposte_parried"}
-        ]}
       ]
     },
     "e": {
       "name": "Hunter's Vigil",
-      "short_description": "Switch to pistol shots that build Bond of Life. Recast to lunge and spend it.",
-      "description": "Night Vigil for 7s: her attacks become pistol shots (425 range, +300/335/370/405/440% attack speed, attack speed cap raised to 5.0) dealing 5.3/6.1/7.4/10.5/13 (+7.4% AP) magic damage. A shot gives her Bond of Life equal to 35% of her max HP while she has less than 100%. Shots fired while she has Bond of Life deal 50% more damage and pierce enemies behind the target. Recast: Impale the Night. The cooldown starts when Night Vigil ends.",
-      "cooldown": [16, 15, 14, 13, 12],
+      "short_description": "Draw the pistol: attacks become rapid shots that build Bond of Life. Recast to lunge and spend it.",
+      "description": "After 0.2s, Night Vigil for 8s: her attacks become pistol shots (450 range, +300/335/370/405/440% attack speed, attack speed cap raised to 5.0) dealing 6/8/10/12/14 (+8% AP) magic damage. A shot gives her Bond of Life equal to 35% of her max HP while she has less than 100%. Shots fired while she has Bond of Life deal 50% more damage and pierce enemies behind the target. Recast: Impale the Night. The cooldown starts when Night Vigil ends.",
+      "cooldown": [15, 14, 13, 12, 11],
       "targeting": "self",
+      "cast_time": 0.2,
+      "show_windup": false,
+      "buffer": 0.4,
+      "start_effects": [
+        {"type": "sound", "file": "sfx/draw.wav", "volume": -13}
+      ],
       "effects": [
-        {"type": "buff", "target": "self", "id": "night_vigil", "duration": 7, "anim_set": "vigil",
-          "add": {"attack_range": 300, "bonus_attack_speed": "[3.0, 3.35, 3.7, 4.05, 4.4][rank - 1]", "attack_speed_cap": 2.5, "heal_to_bond": 1},
+        {"type": "buff", "target": "self", "id": "night_vigil", "duration": 8, "anim_set": "vigil",
+          "add": {"attack_range": 325, "bonus_attack_speed": "[3.0, 3.35, 3.7, 4.05, 4.4][rank - 1]", "attack_speed_cap": 2.5, "heal_to_bond": 1},
           "attack": {
-            "ranged": true, "projectile_speed": 2200, "projectile_color": "#c9a2ff", "projectile_size": 5, "hit_vfx": "streaks",
-            "damage": "([5.3, 6.1, 7.4, 10.5, 13][rank - 1] + 0.074 * ap) * (1.5 if bond > 0 else 1.0)",
+            "ranged": true, "projectile_speed": 2600, "projectile_color": "#c9a2ff", "projectile_size": 5, "hit_vfx": "streaks", "windup_ratio": 0.25,
+            "knock": 0, "impact": "", "pierce_silent": true,
+            "damage": "([6, 8, 10, 12, 14][rank - 1] + 0.08 * ap) * (1.5 if bond > 0 else 1.0)",
             "damage_type": "magic",
             "pierce": "bond > 0", "pierce_range": 350,
             "on_hit": [
               {"type": "bond_of_life", "target": "self", "amount": "0.35 * max_hp", "if": "bond < max_hp"}
             ]
-          }},
-        {"type": "text", "text": "Night Vigil", "at": "self", "color": "#c9a2ff", "size": 24}
+          },
+          "triggers": [
+            {"on": "attack_launch", "effects": [
+              {"type": "sound", "file": "sfx/shot.wav", "volume": -11, "pitch_var": 0.06}
+            ]}
+          ]},
+        {"type": "sound", "file": "sfx/vigil.wav", "volume": -10},
+        {"type": "clorinde_vfx", "fx": "vigil"}
       ],
       "recast": {
         "name": "Impale the Night",
         "short_description": "Lunge through enemies and spend Bond of Life to heal. More Bond strengthens the lunge.",
-        "description": "Lunge through enemies. With no Bond of Life: travel 180 and deal 44% damage. With Bond below max HP: travel 260 and deal 57%. With Bond at or above max HP: travel 260 and strike three times for 66% each, 0.12s apart. Base damage: 0/3/6/12/20 + the higher of 35% AD (physical) or 60% AP (magic). Heal for 110% of Bond and clear any remaining Bond. Unlimited uses during Night Vigil, subject to the recast cooldown.",
+        "description": "After 0.12s Clorinde lunges through enemies, then recovers for 0.12s. With no Bond of Life: travel 220 and deal 50% damage. With Bond below max HP: travel 300 and deal 70%. With Bond at or above max HP (Pact): travel 340 and cut three times for 60% each, 0.12s apart, recovering for 0.16s. Base damage: 10/20/30/40/50 + the higher of 45% AD (physical) or 70% AP (magic). Heal for 110% of Bond and clear any remaining Bond. Unlimited uses during Night Vigil, 0.8s apart.",
         "status": "night_vigil",
         "cancels_attacks": true,
         "charges": 0,
-        "cooldown": 0.5,
+        "cooldown": 0.8,
         "targeting": "direction",
-        "range": 260,
-        "effects": [
+        "range": 340,
+        "cast_time": 0.12,
+        "show_windup": false,
+        "buffer": 0.4,
+        "anim": "cast_e_recast",
+        "indicator": {"shape": "dash", "length": "220 if bond <= 0 else (340 if bond >= max_hp else 300)", "full": true},
+        "start_effects": [
           {"type": "counter", "id": "lunge_tier", "set": "0 if bond <= 0 else (2 if bond >= max_hp else 1)"},
-          {"type": "dash", "to": "direction", "distance": "180 if bond <= 0 else 260", "speed": 1700, "on_hit": [
-            {"type": "damage", "if": "counter('lunge_tier') == 0", "vfx": "claw", "color": "#c9a2ff",
-              "amount": "0.44 * ([0, 3, 6, 12, 20][rank - 1] + max(0.35 * ad, 0.6 * ap))",
-              "damage_type": "'physical' if 0.35 * ad >= 0.6 * ap else 'magic'"},
-            {"type": "damage", "if": "counter('lunge_tier') == 1", "vfx": "slash", "color": "#c9a2ff",
-              "amount": "0.57 * ([0, 3, 6, 12, 20][rank - 1] + max(0.35 * ad, 0.6 * ap))",
-              "damage_type": "'physical' if 0.35 * ad >= 0.6 * ap else 'magic'"},
+          {"type": "clorinde_vfx", "fx": "coil", "tier": "counter('lunge_tier')", "dur": 0.16},
+          {"type": "sound", "file": "sfx/coil.wav", "volume": -16, "pitch": "0.9 if counter('lunge_tier') == 2 else 1.0"}
+        ],
+        "effects": [
+          {"type": "sound", "file": "sfx/lunge.wav", "volume": -9, "pitch": "0.9 if counter('lunge_tier') == 2 else 1.0"},
+          {"type": "clorinde_vfx", "fx": "lunge", "len": "[220, 300, 340][counter('lunge_tier')]", "speed": 1500, "tier": "counter('lunge_tier')"},
+          {"type": "dash", "to": "direction", "distance": "[220, 300, 340][counter('lunge_tier')]", "speed": 1500,
+            "hit_radius": "[80, 92, 105][counter('lunge_tier')]", "buffer_casts": true, "on_hit": [
+            {"type": "damage", "if": "counter('lunge_tier') == 0", "vfx": "streaks+sparks", "hit_dir": "aim", "color": "#c9a2ff", "hitstop": 0.045,
+              "amount": "0.5 * ([10, 20, 30, 40, 50][rank - 1] + max(0.45 * ad, 0.7 * ap))",
+              "damage_type": "'physical' if 0.45 * ad >= 0.7 * ap else 'magic'"},
+            {"type": "damage", "if": "counter('lunge_tier') == 1", "vfx": "streaks+sparks", "hit_dir": "aim", "color": "#c9a2ff", "hitstop": 0.045,
+              "amount": "0.7 * ([10, 20, 30, 40, 50][rank - 1] + max(0.45 * ad, 0.7 * ap))",
+              "damage_type": "'physical' if 0.45 * ad >= 0.7 * ap else 'magic'"},
             {"type": "repeat", "if": "counter('lunge_tier') == 2", "count": 3, "interval": 0.12, "effects": [
-              {"type": "damage", "vfx": "slash", "color": "#ff6f9a",
-                "amount": "0.66 * ([0, 3, 6, 12, 20][rank - 1] + max(0.35 * ad, 0.6 * ap))",
-                "damage_type": "'physical' if 0.35 * ad >= 0.6 * ap else 'magic'"}
+              {"type": "clorinde_vfx", "fx": "cut", "at": "target", "i": "i"},
+              {"type": "sound", "file": "sfx/pact.wav", "at": "target", "volume": -11, "pitch": "1.0 + 0.09 * i"},
+              {"type": "damage", "vfx": "none", "hit_dir": "aim", "hitstop": 0.04,
+                "amount": "0.6 * ([10, 20, 30, 40, 50][rank - 1] + max(0.45 * ad, 0.7 * ap))",
+                "damage_type": "'physical' if 0.45 * ad >= 0.7 * ap else 'magic'"}
             ]}
           ], "on_end": [
-            {"type": "text", "text": "Pact!", "at": "self", "color": "#ff6f9a", "size": 24, "if": "counter('lunge_tier') == 2"}
+            {"type": "busy", "target": "self", "duration": "0.16 if counter('lunge_tier') == 2 else 0.12", "keep_orders": true, "buffer_casts": true},
+            {"type": "clorinde_vfx", "fx": "land", "tier": "counter('lunge_tier')"},
+            {"type": "sound", "file": "sfx/land.wav", "volume": -12}
           ]},
           {"type": "heal", "target": "self", "amount": "1.1 * bond", "convert": false, "if": "bond > 0"},
           {"type": "bond_of_life", "target": "self", "set": 0}
@@ -168,23 +221,32 @@
     },
     "r": {
       "name": "Last Lightfall",
-      "short_description": "Flicker around an enemy, shooting 10 times in under a second while invulnerable.",
-      "description": "Clorinde gains Bond of Life equal to 66% of her max HP, then strikes the chosen enemy from every side: 10 instant blinks around them in 0.9s, each followed by a shot dealing 34/51/68 (+11% AP) magic damage. She is invulnerable and can't move, attack or cast meanwhile, and ends next to them.",
+      "short_description": "Flicker around an enemy, shooting 10 times in half a second while invulnerable.",
+      "description": "Clorinde gains Bond of Life equal to 66% of her max HP, then strikes the chosen enemy from every side: 10 instant blinks around them in 0.45s, each followed by a shot dealing 34/51/68 (+11% AP) magic damage. She is invulnerable and can't move, attack or cast for 0.55s, and ends next to them.",
       "cooldown": [90, 75, 60],
       "targeting": "unit",
       "range": 600,
+      "buffer": 0.4,
       "effects": [
         {"type": "bond_of_life", "target": "self", "amount": "0.66 * max_hp"},
-        {"type": "invulnerable", "target": "self", "duration": 1.0},
-        {"type": "busy", "target": "self", "duration": 0.95},
-        {"type": "camera", "focus": "target", "duration": 1.05},
+        {"type": "invulnerable", "target": "self", "duration": 0.6},
+        {"type": "busy", "target": "self", "duration": 0.55, "keep_orders": true, "buffer_casts": true},
+        {"type": "camera", "focus": "target", "duration": 0.7},
         {"type": "text", "text": "Last Lightfall", "at": "self", "color": "#c9a2ff", "size": 30},
-        {"type": "repeat", "count": 10, "interval": 0.09, "effects": [
-          {"type": "teleport", "to": "around_target", "min_distance": 110, "distance": 230, "show": false},
-          {"type": "animation", "action": "cast_r"},
-          {"type": "projectile", "homing": true, "speed": 3600, "range": 700, "radius": 5, "color": "#e8dcff", "on_hit": [
+        {"type": "repeat", "count": 10, "interval": 0.05, "effects": [
+          {"type": "teleport", "to": "around_target", "min_distance": 110, "distance": 220, "show": false},
+          {"type": "animation", "action": "cast_r", "if": "i < 9"},
+          {"type": "animation", "clip": "cast_r_end", "if": "i == 9"},
+          {"type": "clorinde_vfx", "fx": "blink", "i": "i"},
+          {"type": "sound", "file": "sfx/blink.wav", "volume": -17, "pitch": "1.0 + 0.035 * i"},
+          {"type": "sound", "file": "sfx/shot.wav", "volume": -13, "pitch": 1.12, "pitch_var": 0.05},
+          {"type": "projectile", "homing": true, "from_socket": "muzzle", "speed": 4200, "range": 700, "radius": 5, "color": "#e8dcff", "on_hit": [
             {"type": "damage", "amount": "[34, 51, 68][rank - 1] + 0.11 * ap", "damage_type": "magic", "vfx": "streaks"}
           ]}
+        ]},
+        {"type": "delay", "time": 0.5, "effects": [
+          {"type": "clorinde_vfx", "fx": "fall", "at": "target"},
+          {"type": "sound", "file": "sfx/lightfall.wav", "at": "target", "volume": -5}
         ]}
       ]
     }

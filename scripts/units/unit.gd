@@ -793,8 +793,11 @@ func perform_attack(t: Unit, _elapsed_windup: float) -> void:
 		land_attack(t, dmg, crit, a, pierce)
 
 
-## Where ranged attacks leave from.
+## Where ranged attacks leave from: the sprite's "muzzle" socket in the attack's hit frame if it has one.
 func muzzle() -> Vector2:
+	var m := action_point("muzzle")
+	if m.is_finite():
+		return m
 	return global_position + Vector2(facing * radius * 0.6, -radius * 0.3)
 
 
@@ -861,7 +864,8 @@ func _pierce(t: Unit, dmg: float, dtype: String, a: Dictionary, crit: bool, shot
 		dir = Vector2(facing, 0)
 	var ctx := attack_ctx(t, a)
 	var end := at + dir * Effects.num(a.get("pierce_range"), ctx, 350.0)
-	world.fx("beam", {"from": at, "to": end, "color": a.color, "width": 10.0, "team": team})
+	# "pierce_silent": the line is drawn without its sound (the attack brings its own).
+	world.fx("beam", {"from": at, "to": end, "color": a.color, "width": 10.0, "team": team, "silent": bool(a.get("pierce_silent", false))})
 	for u in world.query_line(at, end, Effects.num(a.get("pierce_width"), ctx, 60.0) * 0.5, team):
 		if u != t:
 			u.take_damage(dmg, self, dtype, {"vfx": attack_hit_style(a), "col": a.color, "dir": dir.angle(), "crit": crit, "aoe": true})
@@ -1687,7 +1691,7 @@ func socket(socket_name: String) -> Vector2:
 	var o := socket_offset(shown_clip, sprite.frame, _row, socket_name)
 	if o == Vector3.INF:
 		return Vector2.INF
-	return global_position + _body_offset() + Vector2(o.x, o.y)
+	return global_position + _body_offset() + Vector2(o.x, o.y).rotated(_aim_shown)
 
 
 ## Where socket `socket_name` is in the hit frame of the action shown right now (else in the frame shown), in world
@@ -1700,13 +1704,64 @@ func action_socket(socket_name: String) -> Vector2:
 	var o := socket_offset(shown_clip, f, _row, socket_name)
 	if o == Vector3.INF:
 		return Vector2.INF
-	return global_position + _body_offset() + Vector2(o.x, o.y)
+	var turn := aim_turn(shown_clip, _row, face_angle) if _act_on and aims(shown_clip) else _aim_shown
+	return global_position + _body_offset() + Vector2(o.x, o.y).rotated(turn)
 
 
 ## Where the weapon tip ("sword_tip") is in the hit frame of the action shown right now (else in the frame shown),
 ## in world space with the sprite's lean; Vector2.INF without sockets.
 func weapon_tip() -> Vector2:
 	return action_socket("sword_tip")
+
+
+## Where socket `socket_name` is in the hit frame of the latest attack / cast (its first frame without a "hit"
+## mark), toward the way the unit faces. Worked out from the clip data alone, so the host can use it for where
+## a shot leaves a weapon even while its own sprite is off-screen. Vector2.INF without sockets.
+func action_point(socket_name: String) -> Vector2:
+	if sprite_info == null or not sprite_info.get("socket_index", {}).has(socket_name):
+		return Vector2.INF
+	var c = _action_clip()
+	if not (c is Dictionary):
+		return Vector2.INF
+	var row := aim_row(c, face_angle) if aims(c) else sprite_row(face_angle)
+	var o := socket_offset(c, maxi(int(c.hit), 0), row, socket_name)
+	if o == Vector3.INF:
+		return Vector2.INF
+	return global_position + Vector2(o.x, o.y).rotated(aim_turn(c, row, face_angle) if aims(c) else 0.0)
+
+
+## Aimed clips (a clip's "aim": two sockets, e.g. a sword's base and tip): a pose drawn in a few directions is
+## turned so the line between the two sockets points exactly along the action (face_angle) - a thrust then
+## lines up with a dash in any direction. True if `c` is one and the sprite has the sockets for it.
+func aims(c) -> bool:
+	return c is Dictionary and sprite_info != null and int(sprite_info.dirs) > 1 \
+			and (c.get("aim_rows", PackedFloat32Array()) as PackedFloat32Array).size() == int(sprite_info.dirs)
+
+
+## The row of aimed clip `c` whose line points closest to `angle` on screen (it needs the least turning).
+func aim_row(c: Dictionary, angle: float) -> int:
+	var rows: PackedFloat32Array = c.aim_rows
+	var best := 0
+	for r in rows.size():
+		if absf(angle_difference(rows[r], angle)) < absf(angle_difference(rows[best], angle)):
+			best = r
+	return best
+
+
+## How far (radians) row `row` of aimed clip `c` is turned to point along `angle`.
+func aim_turn(c: Dictionary, row: int, angle: float) -> float:
+	var rows: PackedFloat32Array = c.aim_rows
+	return angle_difference(rows[clampi(row, 0, rows.size() - 1)], angle)
+
+
+## How much of an aimed clip's turn shows at fractional frame `f`: all of it up to its "land" frame (its "hit"
+## without one), then it eases back upright over the frames that are left.
+static func aim_weight(c: Dictionary, f: float) -> float:
+	var hold := float(c.land) if int(c.land) > int(c.hit) else maxf(float(c.hit), 0.0)
+	var last := float(c.frames) - 1.0
+	if f <= hold or last <= hold:
+		return 1.0
+	return 1.0 - smoothstep(hold, last, f)
 
 
 ## The sheet row that shows direction `angle` (radians).
@@ -1742,6 +1797,7 @@ func blade_path(clip, row: int, f0: float, f1: float) -> Array:
 
 # ----------------------------------------------------------- blade trails ---
 
+var _aim_shown := 0.0           # how far the sprite is turned right now (aimed clips, see aims())
 var _trail: Array = []          # blade trail points: {tip, base (world), z, age, fade, seg, col}
 var _trail_seg := 0
 var _trail_f := -1.0            # the last fractional frame already emitted
@@ -1782,7 +1838,7 @@ func _tick_trail(ad: float) -> void:
 				var tip: Vector3 = s[1]
 				var base: Vector3 = s[2]
 				var b2 := Vector2(tip.x, tip.y).lerp(Vector2(base.x, base.y), clampf(w, 0.1, 1.0))
-				_trail.append({"tip": at + Vector2(tip.x, tip.y), "base": at + b2, "z": tip.z, "seg": _trail_seg, "fade": fade,
+				_trail.append({"tip": at + Vector2(tip.x, tip.y).rotated(_aim_shown), "base": at + b2.rotated(_aim_shown), "z": tip.z, "seg": _trail_seg, "fade": fade,
 					"age": maxf((f1 - float(s[0])) / float(c.fps), 0.0), "col": _trail_col})
 			_trail_f = f1
 	if _trail.is_empty() and _trail_nodes.is_empty():
@@ -1959,6 +2015,7 @@ func _ghost(at: Vector2, col: Color, life: float) -> void:
 	s.texture_filter = sprite.texture_filter
 	s.flip_h = sprite.flip_h
 	s.scale = sprite.scale
+	s.rotation = sprite.rotation
 	s.position = at
 	s.modulate = col
 	world.under_layer.add_child(s)
@@ -2042,9 +2099,14 @@ func _update_sprite(delta: float) -> void:
 		var ac = _action_clip()
 		_act_on = ac != null
 		_clip_state = ""
-		if _act_on and ac.afterimage.a > 0.0 and _presented and sprite.visible and not dead and prev_pos != Vector2.INF:
-			var g: Color = ac.afterimage
-			_ghost(prev_pos + sprite.position, Color(g.r * 2.2, g.g * 2.2, g.b * 2.2, g.a), 0.22)    # brightened: reads as a glow
+		if _act_on and ac.afterimage.a > 0.0:
+			if _presented and sprite.visible and not dead and prev_pos != Vector2.INF:
+				var g: Color = ac.afterimage
+				_ghost(prev_pos + sprite.position, Color(g.r * 2.2, g.g * 2.2, g.b * 2.2, g.a), 0.22)    # brightened: reads as a glow
+			# A clip that snaps into its pose also snaps to its facing: "turn_rate" doesn't turn it through the rows.
+			_vis_face = face_angle
+		if _act_on and aims(ac):
+			_vis_face = face_angle
 		if not _lean.is_empty() and not bool(_lean.on) and int(_lean.seq) == anim_seq:
 			_lean.on = true
 			_lean.t = 0.0
@@ -2369,7 +2431,12 @@ func _turn_visual(delta: float) -> void:
 func _present(c: Dictionary, frame: int, delta: float) -> void:
 	var info: Dictionary = sprite_info
 	var dirs: int = info.dirs
-	var anim_name: String = c.name if dirs == 1 else "%s/%d" % [c.name, _dir_row(dirs)]
+	var turn := 0.0
+	var aimed := _clip_state.begins_with("act") and aims(c)
+	if aimed:
+		_row = aim_row(c, face_angle)
+		turn = aim_turn(c, _row, face_angle) * aim_weight(c, _frame_f)
+	var anim_name: String = c.name if dirs == 1 else "%s/%d" % [c.name, _row if aimed else _dir_row(dirs)]
 	if sprite.animation != StringName(anim_name):
 		if _fade != null and sprite.visible and _presented:
 			var turn_only: bool = str(sprite.animation).get_slice("/", 0) == c.name
@@ -2384,7 +2451,10 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 	var shift: Vector2 = c.shift
 	if flip:
 		shift.x = -shift.x
-	sprite.position = (info.offset + shift * info.scale) * stats.size + _body_offset()
+	# An aimed clip turns about the unit's position (the point gameplay moves), so its pose stays on the dash's line.
+	_aim_shown = turn
+	sprite.rotation = turn
+	sprite.position = ((info.offset + shift * info.scale) * stats.size).rotated(turn) + _body_offset()
 	if _stop > 0.0:
 		sprite.position += Vector2(randf_range(-2.0, 2.0), randf_range(-1.0, 1.0))
 	sprite.scale = Vector2.ONE * info.scale * stats.size * _squash_scale()
@@ -2406,6 +2476,7 @@ func _begin_fade(length: float) -> void:
 	_fade.texture = sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
 	_fade.flip_h = sprite.flip_h
 	_fade.position = sprite.position
+	_fade.rotation = sprite.rotation
 	_fade.scale = sprite.scale
 	_fade.modulate = sprite.modulate
 	_fade.visible = true

@@ -562,7 +562,8 @@ func _play_fx(kind: String, data: Dictionary) -> void:
 		"ring":
 			_sfx("pop", data.get("pos"), -16.0)
 		"line", "beam":
-			_sfx("zap", data.get("from"), -12.0)
+			if not data.get("silent", false):
+				_sfx("zap", data.get("from"), -12.0)
 	if kind == "beam":
 		Vfx.particles(fx_layer, data.to, Color(data.get("color", Color.WHITE)).lightened(0.3), 10, 260.0, 0.4, 3.0)
 

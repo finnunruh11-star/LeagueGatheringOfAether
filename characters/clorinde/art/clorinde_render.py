@@ -3,8 +3,27 @@
     blender -b -P clorinde_render.py -- preview <out_dir>       rest pose, 8 directions + face close-ups
     blender -b -P clorinde_render.py -- clips <out_dir> <all|name,name> [directions] [samples]
                                                                 render clips to <out_dir>/<clip>/<dir>_<frame>.png
+    blender -b -P clorinde_render.py -- sockets <out_dir>       no rendering: <out_dir>/sockets_raw.json (see below)
     blender -b -P clorinde_render.py -- portrait <out_dir>/portrait_raw.png
-then `python clorinde_sheets.py <out_dir> ..` packs the sheets, the portrait and the sprite JSON.
+then `python clorinde_sheets.py <out_dir> <character_dir>` packs the sheets, the socket file, the portrait and the sprite JSON.
+
+`clips` takes clip names or animation families ("attack" renders "attack" and "attack#slash"), so a
+few clips can be re-rendered on their own: <out_dir>/manifest.json remembers every clip rendered into
+that folder so far (re-rendered ones are replaced) and lists all clips that exist ("all"), and the
+packer only touches the animations it finds there. [directions] (e.g. 0,2,5) is for quick looks while
+posing; the packer needs all 8. Effect seeds do not depend on the process (no hash()), so a re-render
+gives the same frames.
+
+`sockets` bakes every clip (a few seconds) and writes where the game anchors its effects, for every clip, direction and
+frame: SOCKET_NAMES = the pistol's muzzle (left hand; also while it is holstered: where the drawn pistol's muzzle would
+be), the sword's tip and base (right hand) and the middle of her chest. Each point is turned like the rig is for that
+direction and projected by the render camera: x, y = pixels from her feet (the manifest's "anchor"; +x right, +y down),
+z = pixels toward the camera from the depth of her feet, one decimal. Clips with a "trail" (Clip.extra) also get the
+blade (tip, base) every quarter frame over the trail's frames: the game draws the sword trail along it. Run it again
+whenever clorinde_clips.py changes; the packer refuses socket data that does not belong to the rendered frames.
+`sockets` also updates the marks (fps, hit, land, strike, trail, aim, afterimage ...) of the clips already rendered into
+<out_dir> in its manifest.json, as long as their poses are unchanged: changing a mark needs no new render, only `sockets`
+and the packer.
 The model is in clorinde_model.py, the pose solver / cloth / effects in clorinde_anim.py and the
 animations in clorinde_clips.py.
 """
@@ -14,6 +33,7 @@ import random
 import os
 import sys
 import time
+import zlib
 
 import bpy
 from mathutils import Vector
@@ -205,7 +225,7 @@ def portrait(out_png):
 # ------------------------------------------------------------------------- baking clips ---
 
 SUB = 8                 # simulation substeps per frame
-TRAIL_LEN = 2.2         # frames of sword trail kept
+TRAIL_LEN = 2.2         # frames of baked sword trail kept (only `spawn` bakes one: the game draws the others, see sockets)
 
 
 def bake(R, clip, weapons):
@@ -258,7 +278,7 @@ def bake(R, clip, weapons):
             sim.apply(M)
             trail = [(b, t) for (tt, b, t) in hist if tt >= T - TRAIL_LEN - 1e-6]
             out.append({"basis": A.to_basis(R, M), "M": {k: m.copy() for k, m in M.items()}, "pistol": clip.pistol_at(f),
-                        "trail": trail if len(trail) >= 3 else [], "fx": clip.fx.get(f, []), "form": clip.form.get(f), "f": f})
+                        "trail": trail if len(trail) >= 3 else [], "fx": clip.fx.get(f, []), "f": f})
         if clip.loop and ps == 0:
             T = 0.0
             hist.clear()
@@ -268,19 +288,18 @@ def bake(R, clip, weapons):
 def apply_frame(rig, weapons, fr):
     for name, m in fr["basis"].items():
         rig.pose.bones[name].matrix_basis = m
-    hidden = fr.get("form") is not None          # e.g. turned into a lightning spear
-    for o in weapons["body"]:
-        o.hide_render = hidden
     for o in weapons["pistol"]:
-        o.hide_render = hidden or not fr["pistol"]
+        o.hide_render = not fr["pistol"]
     for o in weapons["holster"]:
-        o.hide_render = hidden or bool(fr["pistol"])
+        o.hide_render = bool(fr["pistol"])
 
 
 FX_MATS = {}
 
 
 def fx_mats():
+    """Effect materials. Emission is clipped per channel when it is shown, so a strength well above 1 turns any color
+    white: the bright ones (hot, flash, glint, bolt, trail) are meant to, the tinted ones stay near 1.5."""
     if not FX_MATS:
         FX_MATS.update({
             "trail": A._fx_material("fx_trail", (236, 226, 255), 2.2, True, 1.0),
@@ -288,19 +307,29 @@ def fx_mats():
             "flash": A._fx_material("fx_flash", (255, 250, 228), 6.0, False, 0.92),
             "flash_fade": A._fx_material("fx_flash_fade", (255, 246, 220), 4.0, False, 0.45),
             "spark": A._fx_material("fx_spark", (206, 150, 255), 5.0, False, 1.0),
-            "streak": A._fx_material("fx_streak", (214, 188, 255), 2.5, True, 0.9),
             "smoke": A._fx_material("fx_smoke", (214, 206, 236), 1.0, False, 0.4),
             "glint": A._fx_material("fx_glint", (255, 255, 255), 6.0, False, 1.0),
             "streak_dim": A._fx_material("fx_streak_dim", (214, 188, 255), 2.0, True, 0.45),
-            "spear_glow": A._fx_material("fx_spear_glow", (150, 90, 255), 4.0, False, 0.7),
             "crescent": A._fx_material("fx_crescent", (230, 214, 255), 4.5, True, 1.0),
             "aura": A._fx_material("fx_aura", (190, 140, 255), 3.0, False, 0.35),
             "bolt": A._fx_material("fx_bolt", (236, 220, 255), 6.0, False, 1.0),
+            # flashbang (Q): white-gold star over a soft warm glow
+            "flash_gold": A._fx_material("fx_flash_gold", (255, 222, 132), 1.25, False, 0.66),
+            "flash_halo": A._fx_material("fx_flash_halo", (255, 218, 128), 1.2, False, 0.3),
+            "flash_gold_fade": A._fx_material("fx_flash_gold_fade", (255, 222, 132), 1.25, False, 0.34),
+            # the blade lighting up as the Surging Blade (W) lets go of its crescent
+            "lance_core": A._fx_material("fx_lance_core", (255, 250, 255), 4.0, False, 1.0),
+            "lance_glow": A._fx_material("fx_lance_glow", (176, 120, 255), 1.4, False, 0.58),
+            # sparks in the Bond of Life crimson of the Pact lunge
+            "spark_crimson": A._fx_material("fx_spark_crimson", (255, 130, 175), 2.0, False, 1.0),
         })
     return FX_MATS
 
 
 def build_fx(rig, R, weapons, fr):
+    """The effects of one frame, as objects in rig space. A name can end in "_crimson" for the Bond of Life colored
+    variant (spark_blade, launch_flash, electro_flash_small). The lunge (E) has no streaks, trail or glow in its frames:
+    the game draws those along the dash; only sparks and the cracks of lightning of its kick-off and landing are baked."""
     mats = fx_mats()
     M = fr["M"]
     objs = []
@@ -344,6 +373,8 @@ def build_fx(rig, R, weapons, fr):
         add("Crescent", (verts, faces), alpha_mat, uvs)
 
     for i, name in enumerate(fr["fx"]):
+        tint = "_crimson" if name.endswith("_crimson") else ""
+        name = name[:len(name) - len(tint)]
         if name == "star":
             hot = muzzle + aim * 0.05
             add("Star", A.star_geo(hot + cam * 0.05, cam, 0.34, 4, 0.11), "glint")
@@ -364,13 +395,23 @@ def build_fx(rig, R, weapons, fr):
             big = name == "electro_flash"
             r = 0.55 if big else 0.3
             add("Flash", A.star_geo(chest + cam * 0.25, cam, r, 4, 0.14), "glint")
-            add("FlashGlow", A.star_geo(chest + cam * 0.22, cam, r * 0.6, 14, 0.8), "aura")
             out = []
             for k in range(6 if big else 3):
                 a = rnd.uniform(0, 2 * math.pi)
                 d = Vector((math.cos(a), math.sin(a), rnd.uniform(-0.5, 0.7))).normalized()
                 out.append((chest + d * 0.08, chest + d * r * 1.1))
-            bolts(out, 0.012)
+            bolts(out, 0.012, "spark_crimson" if tint else "bolt")
+        elif name == "launch_flash":
+            # the kick-off of the lunge: a crack of lightning under the driving (rear) foot, up the leg to the hip
+            foot = M["foot.R"].translation
+            c = Vector((foot.x, foot.y, 0.03))
+            add("Launch", A.star_geo(c + Vector((0, 0, 0.1)) + cam * 0.2, cam, 0.2, 4, 0.14, twist=0.3), "glint")
+            out = []
+            for k in range(5):
+                a = math.pi * (0.55 + 0.9 * k / 4) + rnd.uniform(-0.2, 0.2)             # fanning out behind her
+                out.append((c + Vector((math.cos(a) * 0.06, math.sin(a) * 0.06, 0)), c + Vector((math.cos(a), math.sin(a), 0)) * rnd.uniform(0.28, 0.42)))
+            out.append((c + Vector((0, 0, 0.05)), hips + Vector((-0.05, 0, -0.1))))
+            bolts(out, 0.011, "spark_crimson" if tint else "bolt")
         elif name == "spark_burst_body":
             bolts([(hips + Vector((rnd.uniform(-.15, .15), rnd.uniform(-.2, .2), rnd.uniform(-.6, 0))),
                     hips + Vector((rnd.uniform(-.4, .4), rnd.uniform(-.4, .4), rnd.uniform(-.2, .7)))) for _ in range(5)], 0.009)
@@ -382,17 +423,15 @@ def build_fx(rig, R, weapons, fr):
                    for _ in range(3)], 0.01)
             add("Aura", A.star_geo(chest + cam * 0.2, cam, 0.5, 16, 0.75), "aura")
             add("Glint", A.star_geo(chest + cam * 0.25, cam, 0.22, 4, 0.15), "glint")
-        elif name == "spear":
-            # the lightning lance she becomes while dashing: hot core, violet sheath, crackling bolts
-            y0, z0 = hips.y, hips.z + 0.18
-            tail, tip = Vector((hips.x - 0.85, y0, z0 + 0.04)), Vector((hips.x + 0.95, y0, z0))
-            add("SpearCore", A.lance_geo(tail, tip, 0.055, 0.62), "hot")
-            add("SpearGlow", A.lance_geo(tail - Vector((0.15, 0, 0)), tip + Vector((0.1, 0, 0)), 0.15, 0.55), "spear_glow")
-            add("SpearTip", A.star_geo(tip + cam * 0.05, cam, 0.2, 4, 0.14, twist=rnd.uniform(0, 0.5)), "glint")
-            pts = [tail.lerp(tip, k / 6) + Vector((0, rnd.uniform(-.12, .12), rnd.uniform(-.12, .12))) for k in range(7)]
-            bolts([(pts[k], pts[k + 1]) for k in range(6)], 0.012)
-            bolts([(tail.lerp(tip, rnd.uniform(0.1, 0.8)), tail.lerp(tip, rnd.uniform(0, 0.6)) + Vector((-0.2, rnd.uniform(-.3, .3), rnd.uniform(-.25, .25))))
-                   for _ in range(3)], 0.009)
+        elif name == "blade_flare":
+            # the blade lights up as the cut lets go of the crescent
+            u = (st - sb).normalized()
+            add("FlareGlow", A.lance_geo(sb - u * 0.08, st + u * 0.1, 0.06, 0.55, 8), "lance_glow")
+            add("FlareCore", A.lance_geo(sb - u * 0.02, st + u * 0.05, 0.024, 0.55), "lance_core")
+        elif name == "blade_glint":
+            c = sb.lerp(st, 0.72)
+            add("Glint", A.star_geo(c + cam * 0.05, cam, 0.13, 4, 0.16), "glint")
+            add("Glint2", A.star_geo(c + cam * 0.06, cam, 0.07, 4, 0.18, twist=math.pi / 4), "glint")
         elif name == "muzzle":
             add("Muzzle", A.star_geo(muzzle + aim * 0.03, aim, 0.12, 8, 0.35, 0.36), "hot")
         elif name == "muzzle_small":
@@ -401,13 +440,29 @@ def build_fx(rig, R, weapons, fr):
             for k in range(3):
                 c = muzzle + aim * (0.06 + 0.07 * k) + Vector((0, 0, 0.03 * k))
                 add("Smoke", A.star_geo(c, Vector((0, 0, 1)), 0.035 + 0.015 * k, 10, 0.9), "smoke")
+        elif name == "smoke_rise":                  # a frame later: thinner, higher, drifting apart
+            for k in range(3):
+                c = muzzle + aim * (0.05 + 0.09 * k) + Vector((0, 0, 0.05 + 0.05 * k))
+                add("Smoke", A.star_geo(c, Vector((0, 0, 1)), 0.045 + 0.02 * k, 10, 0.9), "smoke")
         elif name == "flashbang":
-            add("Flash", A.star_geo(muzzle + aim * 0.3, aim, 0.42, 12, 0.3, 0.0), "flash")
-            add("Flash2", A.star_geo(muzzle + aim * 0.26, Vector((0, 0, 1)), 0.3, 12, 0.3, 0.0, 0.2), "flash")
+            # the flash going off at the muzzle: a white-gold four-point star over an eight-point one and a soft glow,
+            # all facing the camera (the game draws the cone of light)
+            hot = muzzle + aim * 0.1
+            add("FlashHalo", A.star_geo(hot + cam * 0.02, cam, 0.44, 16, 0.96), "flash_halo")
+            add("FlashHalo2", A.star_geo(hot + cam * 0.03, cam, 0.36, 16, 0.96), "flash_halo")
+            add("FlashGlow", A.star_geo(hot + cam * 0.04, cam, 0.27, 16, 0.96), "flash_gold")
+            add("Flash8", A.star_geo(hot + cam * 0.06, cam, 0.34, 8, 0.3, twist=math.pi / 8), "flash")
+            add("Flash4", A.star_geo(hot + cam * 0.08, cam, 0.45, 4, 0.13), "glint")
+            add("FlashCore", A.star_geo(hot + cam * 0.1, cam, 0.15, 14, 0.9), "glint")
+            add("Muzzle", A.star_geo(muzzle + aim * 0.03, aim, 0.12, 8, 0.35, 0.36), "hot")
         elif name == "flashbang_fade":
-            add("Flash", A.star_geo(muzzle + aim * 0.38, aim, 0.56, 12, 0.5, 0.0, 0.13), "flash_fade")
+            hot = muzzle + aim * 0.1
+            add("FlashHalo", A.star_geo(hot + cam * 0.02, cam, 0.3, 16, 0.96), "flash_halo")
+            add("FlashGlow", A.star_geo(hot + cam * 0.03, cam, 0.2, 16, 0.96), "flash_gold_fade")
+            add("Flash4", A.star_geo(hot + cam * 0.06, cam, 0.3, 4, 0.14), "flash_fade")
+            add("FlashCore", A.star_geo(hot + cam * 0.08, cam, 0.09, 12, 0.88), "flash_fade")
         elif name in ("spark_pistol", "spark_burst", "spark_blade"):
-            seed = hash((name, i, len(objs), tuple(round(x, 2) for x in muzzle))) & 0xFFFF
+            seed = zlib.crc32(repr((name, i, len(objs), tuple(round(x, 2) for x in muzzle))).encode()) & 0xFFFF
             if name == "spark_pistol":
                 pairs = [(muzzle - aim * 0.22 + Vector((0, 0, 0.03)), muzzle + Vector((0, 0, 0.05)))]
             elif name == "spark_burst":
@@ -420,13 +475,7 @@ def build_fx(rig, R, weapons, fr):
                 pairs = [(sb.lerp(st, 0.1 + 0.3 * k), sb.lerp(st, 0.35 + 0.3 * k) + Vector((0, 0, 0.04))) for k in range(3)]
             for j, (a, b) in enumerate(pairs):
                 g1 = A.bolt_geo(a, b, seed + j, 0.01, 6, 0.04)
-                add("Spark", g1, "spark")
-        elif name == "streak":
-            hips = M["hips"].translation
-            for k, (dy, dz, ln) in enumerate(((0.18, 0.55, 0.9), (-0.16, 0.8, 1.1), (0.05, 1.15, 0.8), (-0.06, 0.35, 0.7), (0.12, 1.4, 0.6))):
-                a = hips + Vector((-0.15, dy, dz - 0.94))
-                verts = [a + Vector((0, 0, -0.012)), a + Vector((0, 0, 0.012)), a + Vector((-ln, 0, -0.012)), a + Vector((-ln, 0, 0.012))]
-                add("Streak", (verts, [(0, 1, 3, 2)]), "streak", [(0, 0.5), (0, 1), (1, 0.5), (1, 1)])
+                add("Spark", g1, "spark" + tint)
         elif name == "glint":
             c = sb.lerp(st, 0.72)
             add("Glint", A.star_geo(c, Vector((0, -1, 0.6)), 0.09, 4, 0.18), "glint")
@@ -441,6 +490,136 @@ def clear_fx(objs):
         bpy.data.meshes.remove(me)
 
 
+# ------------------------------------------------------------------------------ sockets ---
+
+SOCKET_NAMES = ("muzzle", "sword_tip", "sword_base", "chest")
+BLADE_SUB = 4                       # blade samples per frame (every second step of the bake)
+CHEST_REST = (0.0, 0.0, 1.30)       # the middle of the chest bone (rest pose)
+
+
+def socket_points(R, M, weapons):
+    """Armature-space points of SOCKET_NAMES in one solved frame."""
+    base, tip = weapons["sword_line"]
+    return [A.bone_point(R, M, "hand.L", weapons["muzzle"]), A.bone_point(R, M, "hand.R", tip), A.bone_point(R, M, "hand.R", base),
+            A.bone_point(R, M, "chest", CHEST_REST)]
+
+
+def _num(v):
+    v = round(v, 1)
+    return int(v) if v == int(v) else v
+
+
+class Projector:
+    """Armature-space point -> [x, y, z] in pixels of the rendered frame relative to the anchor (her feet, as anchor_px):
+    +x right, +y down, z = toward the camera from the depth of the anchor. The rig is turned like set_direction does."""
+
+    def __init__(self, sc, cam, rig):
+        from bpy_extras.object_utils import world_to_camera_view
+        self.w2c, self.sc, self.cam = world_to_camera_view, sc, cam
+        bpy.context.view_layer.update()
+        self.ax, self.ay = anchor_px(sc, cam)
+        self.z0 = world_to_camera_view(sc, cam, Vector((0, 0, 0))).z
+        self.k = FRAME_PX / ORTHO
+        self.dirs = []
+        for d in range(8):
+            set_direction(rig, d)
+            bpy.context.view_layer.update()
+            self.dirs.append(rig.matrix_world.copy())
+        set_direction(rig, 0)
+        bpy.context.view_layer.update()
+
+    def __call__(self, d, p):
+        co = self.w2c(self.sc, self.cam, self.dirs[d] @ p)
+        return [_num(co.x * FRAME_PX - self.ax), _num((1 - co.y) * FRAME_PX - self.ay), _num((self.z0 - co.z) * self.k)]
+
+
+def clip_sockets(R, proj, clip, weapons, frames=None):
+    """Socket data of one clip: {"frames", "d": [per direction: x, y, z of every socket of every frame]} and, if the clip
+    has a "trail", "blade": {"sub", "from", "to", "d": [per direction: tip x, y, z, base x, y, z of every sample]}."""
+    frames = frames or bake(R, clip, weapons)
+    pts = [socket_points(R, fr["M"], weapons) for fr in frames]
+    entry = {"frames": clip.frames, "d": [[v for f in pts for p in f for v in proj(d, p)] for d in range(8)]}
+    tr = clip.extra.get("trail")
+    if tr:
+        f0, f1 = int(tr["from"]), int(tr["to"])
+        if not 0 <= f0 < f1 <= clip.frames - 1:
+            raise ValueError(f"{clip.name}: trail {tr} is not inside the clip's {clip.frames} frames")
+        base, tip = weapons["sword_line"]
+        samples = []
+        for i in range((f1 - f0) * BLADE_SUB + 1):          # the poses the bake steps through between the frames
+            M = A.solve(R, A.sample(clip.keys, f0 + i / BLADE_SUB, clip.frames if clip.loop else None))
+            samples.append((A.bone_point(R, M, "hand.R", tip), A.bone_point(R, M, "hand.R", base)))
+        entry["blade"] = {"sub": BLADE_SUB, "from": f0, "to": f1,
+                          "d": [[v for q in samples for p in q for v in proj(d, p)] for d in range(8)]}
+    return entry
+
+
+def sockets_crc(entry):
+    """Fingerprint of a clip's poses (its socket points): the manifest keeps the one of the rendered frames, so the
+    packer can tell socket data that was baked from other poses."""
+    return zlib.crc32(json.dumps(entry["d"], separators=(",", ":")).encode())
+
+
+def refresh_marks(out_dir, clips, crcs):
+    """The marks (fps, hit, land, extra: strike, trail, aim ...) of the rendered clips in <out_dir>/manifest.json, without
+    rendering: a clip whose poses are still the ones of its frames gets the marks it has now, so a change of marks only
+    needs `sockets` and the packer. A clip whose poses changed since it was rendered is left alone and reported."""
+    path = os.path.join(out_dir, "manifest.json")
+    if not os.path.exists(path):
+        return
+    with open(path) as fh:
+        man = json.load(fh)
+    by_name = {c.name: c for c in clips}
+    changed, stale = [], []
+    for e in man.get("clips", []):
+        clip = by_name.get(e["name"])
+        if clip is None or "sockets_crc" not in e:
+            continue
+        if e["sockets_crc"] != crcs[clip.name] or e["frames"] != clip.frames:
+            stale.append(clip.name)
+            continue
+        new = {"fps": clip.fps, "loop": clip.loop, "hit": clip.hit, "land": clip.land, "extra": clip.extra, "stride": clip.stride}
+        if any(e.get(k) != v for k, v in new.items()):
+            e.update(new)
+            changed.append(clip.name)
+    if changed:
+        with open(path + ".tmp", "w") as fh:
+            json.dump(man, fh, indent=1)
+        os.replace(path + ".tmp", path)
+        print("MARKS updated in manifest.json: " + ", ".join(changed), flush=True)
+    if stale:
+        print("NOTE: the frames in this folder are from other poses, render again: " + ", ".join(stale), flush=True)
+
+
+def sockets(out_dir):
+    """Bake every clip (no rendering) and write <out_dir>/sockets_raw.json, keyed by clip name; also brings the marks
+    of the clips rendered into <out_dir> up to date (refresh_marks)."""
+    import clorinde_clips as C
+    sc, cam, rig, parts, weapons = build()
+    R = A.RigData(rig)
+    proj = Projector(sc, cam, rig)
+    t0 = time.time()
+    lines = []
+    crcs = {}
+    clips = C.all_clips()
+    for clip in clips:
+        entry = clip_sockets(R, proj, clip, weapons)
+        crcs[clip.name] = sockets_crc(entry)
+        lines.append(json.dumps(clip.name) + ":" + json.dumps(entry, separators=(",", ":")))
+        b = entry.get("blade")
+        print(f"SOCKETS {clip.name}: {clip.frames} frames" + (f", blade {b['from']}-{b['to']} ({len(b['d'][0]) // 6} samples)" if b else ""),
+              flush=True)
+    head = json.dumps({"version": 1, "names": list(SOCKET_NAMES), "anchor": [proj.ax, proj.ay], "frame": FRAME_PX}, separators=(",", ":"))
+    text = head[:-1] + ',"clips":{\n' + ",\n".join(lines) + "\n}}\n"
+    json.loads(text)
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, "sockets_raw.json")
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    print(f"WROTE {path}: {len(lines)} clips, {len(text) // 1024} KB in {time.time() - t0:.1f}s", flush=True)
+    refresh_marks(out_dir, clips, crcs)
+
+
 def render_clips(names, out_dir, dirs=range(8), samples=16):
     import clorinde_clips as C
     sc, cam, rig, parts, weapons = build()
@@ -449,10 +628,11 @@ def render_clips(names, out_dir, dirs=range(8), samples=16):
     except AttributeError:
         pass
     R = A.RigData(rig)
-    special = {id(o) for o in weapons["pistol"] + weapons["holster"]}
-    weapons["body"] = [o for o in model.COLLECTION.objects if o.type == "MESH" and id(o) not in special]
+    proj = Projector(sc, cam, rig)
     clips = [c for c in C.all_clips() if not names or c.name in names or c.name.split("#")[0] in names]
-    manifest = {"anchor": anchor_px(sc, cam), "frame": FRAME_PX, "px_per_m": FRAME_PX / ORTHO, "clips": []}
+    head = {"anchor": anchor_px(sc, cam), "frame": FRAME_PX, "px_per_m": FRAME_PX / ORTHO}
+    current = [c.name for c in C.all_clips()]
+    os.makedirs(out_dir, exist_ok=True)
     for clip in clips:
         t0 = time.time()
         frames = bake(R, clip, weapons)
@@ -465,30 +645,56 @@ def render_clips(names, out_dir, dirs=range(8), samples=16):
                 objs = build_fx(rig, R, weapons, fr)
                 render_to(sc, os.path.join(cdir, f"{d}_{f:02d}.png"))
                 clear_fx(objs)
-        manifest["clips"].append({"name": clip.name, "dir": os.path.basename(cdir), "frames": clip.frames, "fps": clip.fps,
-                                  "loop": clip.loop, "hit": clip.hit, "land": clip.land, "extra": clip.extra, "stride": clip.stride})
+        entry = {"name": clip.name, "dir": os.path.basename(cdir), "frames": clip.frames, "fps": clip.fps,
+                 "loop": clip.loop, "hit": clip.hit, "land": clip.land, "extra": clip.extra, "stride": clip.stride,
+                 "sockets_crc": sockets_crc(clip_sockets(R, proj, clip, weapons, frames))}
+        write_manifest(out_dir, head, entry, current)       # after every clip: an interrupted render keeps what it finished
         print(f"CLIP {clip.name}: {clip.frames} frames x {len(list(dirs))} dirs in {time.time() - t0:.1f}s", flush=True)
+
+
+def write_manifest(out_dir, head, entry, current):
+    """Put one rendered clip into <out_dir>/manifest.json. A lock file keeps several render processes that share the
+    folder (each with its own clips) from losing each other's entries."""
     path = os.path.join(out_dir, "manifest.json")
-    old = {}
-    if os.path.exists(path):
-        with open(path) as fh:
-            old = {c["name"]: c for c in json.load(fh).get("clips", [])}
-    for c in manifest["clips"]:
-        old[c["name"]] = c
-    current = {c.name for c in C.all_clips()}
-    manifest["clips"] = [c for c in old.values() if c["name"] in current]     # drop clips that no longer exist
-    with open(path, "w") as fh:
-        json.dump(manifest, fh, indent=1)
+    lock = path + ".lock"
+    fd = None
+    for _ in range(200):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            time.sleep(0.05)            # (a lock left behind by a killed process is ignored after 10 s)
+    try:
+        old = {}
+        if os.path.exists(path):
+            with open(path) as fh:
+                old = {c["name"]: c for c in json.load(fh).get("clips", [])}
+        old[entry["name"]] = entry
+        manifest = dict(head)
+        manifest["clips"] = [c for c in old.values() if c["name"] in current]     # drop clips that no longer exist
+        manifest["all"] = current       # every clip there is: the packer drops animations that are not in here
+        with open(path + ".tmp", "w") as fh:
+            json.dump(manifest, fh, indent=1)
+        os.replace(path + ".tmp", path)
+    finally:
+        if fd is not None:
+            os.close(fd)
+        if os.path.exists(lock):
+            os.remove(lock)
 
 
 if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if len(argv) > 1:
+        argv[1] = os.path.abspath(argv[1])          # Blender resolves a relative output path against the drive, not the cwd
     if argv and argv[0] == "preview":
         preview(argv[1])
     elif argv and argv[0] == "portrait":
         portrait(argv[1])
+    elif argv and argv[0] == "sockets":
+        sockets(argv[1])
     elif argv and argv[0] == "clips":
-        # clips <out_dir> <name,name|all> [dirs e.g. 1,2,3] [samples]
+        # clips <out_dir> <name,name|all> [dirs e.g. 0,2,5] [samples]
         names = [] if argv[2] == "all" else argv[2].split(",")
         dirs = [int(x) for x in argv[3].split(",")] if len(argv) > 3 else range(8)
         samples = int(argv[4]) if len(argv) > 4 else 16

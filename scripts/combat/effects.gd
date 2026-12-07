@@ -808,8 +808,13 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 		"invulnerable", "stasis", "stealth", "untargetable", "busy", "no_summoners":
 			var u := _unit(e, ctx)
 			if u:
-				_add(u, {"type": type, "time": num(e.get("duration"), ctx, 1.0)}, e, ctx)
-				if type == "stasis" or type == "busy":
+				var st := {"type": type, "time": num(e.get("duration"), ctx, 1.0)}
+				# "buffer_casts" (on "busy"): ability keys pressed meanwhile are buffered instead of dropped.
+				if type == "busy" and bool(e.get("buffer_casts", false)):
+					st.buffer_casts = true
+				_add(u, st, e, ctx)
+				# "keep_orders" (on "busy"): the move / attack order survives and resumes afterwards (end lag).
+				if (type == "stasis" or type == "busy") and not bool(e.get("keep_orders", false)):
 					u.attack_target = null
 					u.move_goal = null
 		"spellshield":
@@ -1167,6 +1172,10 @@ static func _add(u: Unit, s: Dictionary, e: Dictionary, ctx: Dictionary) -> void
 static func _hit(e: Dictionary, ctx: Dictionary, u: Unit) -> Dictionary:
 	var from: Vector2 = ctx.get("origin", u.global_position)
 	var ang: float = (u.global_position - from).angle() if from.distance_to(u.global_position) > 1.0 else Vector2(ctx.get("dir", Vector2.RIGHT)).angle()
+	# "hit_dir": "aim": the hit goes the way the cast was aimed, not away from where it came from (a dash that cuts
+	# through its victims: its hit effect, sparks and the victim's flinch run along the dash).
+	if str(e.get("hit_dir", "")) == "aim" and ctx.get("dir") is Vector2 and Vector2(ctx.dir).length() > 0.01:
+		ang = Vector2(ctx.dir).angle()
 	var hit := {"vfx": str(e.get("vfx", "ability")), "col": _color(e, ctx), "dir": ang,
 		"ability": str(ctx.get("src_slot", "")), "item": str(ctx.get("item", "")), "aoe": bool(ctx.get("aoe", false)),
 		"proc": bool(ctx.get("proc", false)), "onhit": bool(e.get("onhit", ctx.get("onhit", false))),
@@ -1497,6 +1506,14 @@ static func _projectile(e: Dictionary, ctx: Dictionary) -> void:
 	var spread := deg_to_rad(num(e.get("spread"), ctx, 0.0 if count == 1 else 30.0))
 	var start := _pos(e.get("from", "caster"), ctx)
 	var base_dir: Vector2 = ctx.get("dir", Vector2.RIGHT)
+	# "from_socket": it leaves from that socket of the caster's sprite (a gun's "muzzle") in its action's hit frame.
+	if e.has("from_socket"):
+		var fc := _caster(ctx)
+		var sp: Vector2 = fc.action_point(str(e.from_socket)) if fc != null else Vector2.INF
+		if sp.is_finite():
+			start = sp
+	# "offset": it starts this far ahead along the aim (released in front of the caster, not inside it).
+	start += base_dir * num(e.get("offset"), ctx, 0.0)
 	var homing_target = null
 	if bool(e.get("homing", false)):
 		var t = ctx.get("target")

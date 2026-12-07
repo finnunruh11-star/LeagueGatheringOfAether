@@ -570,8 +570,9 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vecto
 	if bool(ab.get("while_cc", false)) and _can_act_through_cc():
 		pass
 	elif not can_cast(over_attacks, during_dash, while_guarding):
-		if can_cast(true, during_dash, while_guarding):
-			_buffer_cast(ab, slot, aim, tid, free, approach, aim2)   # only a basic attack was in the way
+		# Only a basic attack, or an action of the champion's own that buffers casts, was in the way.
+		if can_cast(true, during_dash, while_guarding) or _own_action_left() > 0.0:
+			_buffer_cast(ab, slot, aim, tid, free, approach, aim2)
 		return false
 	if disabled_slots.has(slot):
 		return false
@@ -632,8 +633,14 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vecto
 		Effects.run(ab.start_effects, ctx)
 	if ct > 0.0:
 		casting = {"ab": ab, "ctx": ctx, "time": ct}
-		var marker: Vector2 = ctx.dir * ctx.range if ab.targeting == "direction" else ctx.pos - global_position
-		begin_windup(ANIM_CAST, ct, Vector2.ZERO if ab.targeting == "self" or hide_aim else ctx.dir, Vector2.ZERO if hide_aim else marker)
+		if bool(ab.get("show_windup", true)):
+			var marker: Vector2 = ctx.dir * ctx.range if ab.targeting == "direction" else ctx.pos - global_position
+			begin_windup(ANIM_CAST, ct, Vector2.ZERO if ab.targeting == "self" or hide_aim else ctx.dir, Vector2.ZERO if hide_aim else marker)
+		else:
+			# "show_windup": false - no ring or arrow on the ground during the cast time: the animation carries it.
+			casting.quiet = true
+			anim = ANIM_CAST
+			set_anim_lock(ANIM_CAST, ct)
 		start_action(ANIM_CAST, variant, ct, 0.0, clip)
 	else:
 		set_anim_lock(ANIM_CAST, 0.25)
@@ -1054,8 +1061,21 @@ func _buffer_cast(ab: Dictionary, slot: String, aim: Vector2, tid: int, free: bo
 		wait = maxf(wait, recovery_lock)
 		if attack_committed():
 			wait = maxf(wait, windup_left)
+	wait = maxf(wait, _own_action_left())
 	if b > 0.0 and wait <= b:
 		_buffered = {"slot": slot, "aim": aim, "aim2": aim2, "tid": tid, "approach": approach, "until": world.time + b}
+
+
+## Seconds until an action of the champion's own that buffers casts is over: a dash or a "busy" status whose
+## effect has "buffer_casts" (an ability playing itself out, its end lag). 0 when none is running.
+func _own_action_left() -> float:
+	var left := 0.0
+	if forced != null and forced.dash and bool(forced.e.get("buffer_casts", false)):
+		left = float(forced.time)
+	for s in statuses:
+		if s.type == "busy" and bool(s.get("buffer_casts", false)):
+			left = maxf(left, float(s.time))
+	return left
 
 
 ## "while_cc" abilities can be used through stuns, roots, pins, silences, taunts and sleep, but not while
@@ -2602,7 +2622,7 @@ func _think(delta: float) -> void:
 			trigger("interval", self, null, {}, r.key)
 	if casting != null:
 		casting.time -= delta
-		if not casting.has("summoner"):
+		if not casting.has("summoner") and not casting.has("quiet"):
 			windup_left = casting.time
 		if casting.time <= 0.0:
 			var c = casting

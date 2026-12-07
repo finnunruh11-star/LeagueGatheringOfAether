@@ -342,9 +342,12 @@ traps, knockbacks, beams, zones...), passives and sprites. The bundled character
 - **Honk Lord** - a goose. Custom pixel-art sprite sheet and goslings.
 - **Clorinde** - Genshin Impact's duelist: a recast ability (Night Vigil turns her sword into piercing
   pistol shots, recast to lunge), Bond of Life (healing debt that heal bonuses turn into huge heals),
-  a parry that stuns if it blocked a champion, adaptive AD/AP damage and a point-and-click ultimate that
-  blinks her around the target ten times in a second. 3D-rendered 8-direction sprites with a second
-  animation set while her pistol is drawn, afterimages and a lightning-spear dash.
+  a point-blank flashbang, a blade wave that calls her Nightvigil Shade to join her next attacks, adaptive
+  AD/AP damage and a point-and-click ultimate that blinks her around the target ten times in half a second.
+  3D-rendered 8-direction sprites with a second animation set while her pistol is drawn and afterimages;
+  her effects sit on her pistol and blade (sprite sockets), her sword trails are drawn by the engine, her
+  sounds are synthesized, and her lunge has start and end lag that keeps your attack order and buffers
+  the next key. See `characters/clorinde/TEST.md`.
 - **G.** - axe bruiser who grows stronger with every kill and empowers abilities of his choice
   at 50/100/150/200 stacks. In manual quick casting, hold Q to show its range and release to cast.
 - **Ava** - corrupted summoner with Jürgen and scarab companions, a parrying greatshield and
@@ -483,10 +486,12 @@ Sir Bonk's sprites come from the "2D HD Character Knight" pack (also `.gdignore`
 (lossless WebP, about 3 MB, since characters are sent to every client) and makes his portrait.
 
 Clorinde's sprites are rendered from an original 3D model that Python scripts build, rig and animate in
-Blender 4.5 (`characters/clorinde/art/`: model, IK pose solver with cloth/hair simulation, 23
-animations, weapon trails and muzzle flashes). `clorinde_render.py` renders the 8 directions and
-`clorinde_sheets.py` packs them into `characters/clorinde/sprites/` (lossy WebP) and updates the
-sprite block of her character.json. Godot ignores the `.py` files.
+Blender 4.5 (`characters/clorinde/art/`: model, IK pose solver with cloth/hair simulation, 33
+animations, muzzle flashes and lightning). `clorinde_render.py` renders the 8 directions and works out
+where her muzzle and blade are in every frame; `clorinde_sheets.py` packs the sheets into
+`characters/clorinde/sprites/` (lossy WebP), writes `sockets.json` and updates the sprite block of her
+character.json (clips that were not re-rendered stay as they are). `clorinde_sounds.py` synthesizes her
+sounds into `characters/clorinde/sfx/`. Godot ignores the `.py` files.
 
 Link's sprites, props, icons and portrait come the same way from an original model built, rigged and
 animated by Python scripts for Blender 4.5 (`characters/link/art/`, rebuild commands in its README); his

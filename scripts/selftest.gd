@@ -78,6 +78,9 @@ func _ready() -> void:
 	if Game.cmdline.get("selftest") == "link_show":
 		await _link_show()
 		return
+	if Game.cmdline.get("selftest") == "clorinde_show":
+		await _clorinde_show()
+		return
 	if Game.cmdline.get("selftest") == "link_net":
 		await _test_link_net()
 		return
@@ -612,11 +615,11 @@ func _test_ability_tips() -> void:
 	await get_tree().create_timer(0.65).timeout
 	var short := hud._ability_tip_text.text
 	var short_size := hud._ability_tip.size
-	var ok := _tip_check(hud._ability_tip.visible and short.contains("Stun enemies in a cone, then shoot them.") and not short.contains("70% AD"), "HUD shows summary")
+	var ok := _tip_check(hud._ability_tip.visible and short.contains("A blinding point-blank shot") and not short.contains("75% AD"), "HUD shows summary")
 	_tip_shift(true)
 	await get_tree().create_timer(0.1).timeout
 	var expanded := hud._ability_tip_text.text
-	ok = _tip_check(expanded.contains("70% AD") and expanded.contains("Cooldown: 13 s") and expanded.contains("Range: 380"), "HUD expands without moving the mouse") and ok
+	ok = _tip_check(expanded.contains("75% AD") and expanded.contains("Cooldown: 13 s") and expanded.contains("Range: 300"), "HUD expands without moving the mouse") and ok
 	_tip_shift(false)
 	await get_tree().create_timer(0.1).timeout
 	ok = _tip_check(hud._ability_tip_text.text == short and hud._ability_tip.size.is_equal_approx(short_size), "HUD collapses on Shift release") and ok
@@ -627,13 +630,13 @@ func _test_ability_tips() -> void:
 	var lobby := preload("res://scripts/ui/lobby.gd").new()
 	add_child(lobby)
 	lobby._show_details("clorinde")
-	ok = _tip_check(lobby.details.text.contains("Recast - Impale the Night") and not lobby.details.text.contains("0/3/6/12/20"), "champion select shows summaries including recasts") and ok
+	ok = _tip_check(lobby.details.text.contains("Recast - Impale the Night") and not lobby.details.text.contains("10/20/30/40/50"), "champion select shows summaries including recasts") and ok
 	_tip_shift(true)
 	await get_tree().create_timer(0.1).timeout
-	ok = _tip_check(lobby.details.text.contains("0/3/6/12/20") and lobby.details.text.contains("13/12/11/10/9"), "champion select shows scaling and per-rank cooldown on Shift") and ok
+	ok = _tip_check(lobby.details.text.contains("10/20/30/40/50") and lobby.details.text.contains("13/12/11/10/9"), "champion select shows scaling and per-rank cooldown on Shift") and ok
 	_tip_shift(false)
 	await get_tree().create_timer(0.1).timeout
-	ok = _tip_check(not lobby.details.text.contains("0/3/6/12/20"), "champion select collapses on Shift release") and ok
+	ok = _tip_check(not lobby.details.text.contains("10/20/30/40/50"), "champion select collapses on Shift release") and ok
 	get_tree().quit(0 if ok else 1)
 
 
@@ -3545,9 +3548,133 @@ func _link_show() -> void:
 ## Screenshots `n` in a row, `gap` frames apart (label_a, label_b...): for moments faster than one shot.
 func _snap_burst(label: String, n: int, gap := 2) -> void:
 	for i in n:
-		await _snap("%s_%s" % [label, "abcdefghij"[i]])
+		await _snap("%s_%s" % [label, "abcdefghijklmnopqrstuvwxyz"[i]])
 		for k in gap - 1:
 			await get_tree().process_frame
+
+
+func _cl_ready(c: Champion, b: Champion, home: Vector2, enemy_at: Vector2, bond := 0.0) -> void:
+	for s in ["q", "w", "e", "r"]:
+		if c.recasts.has(s):
+			c._close_recast(s)
+	c.casting = null
+	c.forced = null
+	c.statuses = []
+	c.stats_dirty = true
+	c.recompute_stats()
+	c.cheat("cd")
+	c.hp = c.stats.max_hp
+	c.set_bond(bond)
+	c.attack_target = null
+	c.move_goal = null
+	c.teleport(home)
+	_lk_enemy(b, enemy_at)
+	c.face(enemy_at)
+
+
+## Screenshots of Clorinde's kit in motion, for checking the visuals by eye (needs a window, not --headless):
+##   godot --path . -- --auto=practice --map=arena --char=clorinde --selftest=clorinde_show --shot=C:/tmp/show
+## --show=q,w,shade,e,lunge,pact,r,run picks the stages (default: all); --show_dir=DEG turns the scene.
+func _clorinde_show() -> void:
+	for e in world.entities.values():
+		if e is Dummy:
+			world.despawn(e)
+	var c: Champion = world.local_champion
+	var b: Champion = world.spawn("champion", {"peer": 6202, "team": 1, "character": "sir_bonk", "name": "Bonk", "pos": Vector2(1500, 900)})
+	for u in [c, b]:
+		for k in 17:
+			u.cheat("level")
+		u.max_ranks()
+	b.base_stats.max_hp = 200000.0
+	b.recompute_stats()
+	c.rune_state = null
+	world.cam_locked = false
+	world.edge_pan = false
+	world.cam_zoom = float(Game.cmdline.get("zoom", "1.25"))
+	var home := Vector2(1200, 900)
+	var dir := Vector2.from_angle(deg_to_rad(float(Game.cmdline.get("show_dir", "0"))))
+	world.camera.global_position = home + dir * 170.0
+	var only := str(Game.cmdline.get("show", ""))
+	var stages := only.split(",", false) if only != "" else PackedStringArray(["q", "w", "shade", "e", "lunge", "pact", "r", "run"])
+	await _wait(1.0)
+	if "q" in stages:
+		# Dark-Shattering Flame: the draw, the flash and its fan of light, the smoke.
+		_cl_ready(c, b, home, home + dir * 230.0)
+		await _wait(0.4)
+		print("[clorinde_show] q cast: ", c.cast("q", b.global_position, 0))
+		await _snap_burst("01_q", 24, 1)
+		await _wait(0.6)
+	if "w" in stages:
+		# Surging Blade: the coil, the cut, the crescent flying through the enemy.
+		_cl_ready(c, b, home, home + dir * 380.0)
+		await _wait(0.4)
+		print("[clorinde_show] w cast: ", c.cast("w", b.global_position, 0))
+		await _wait(0.1)
+		await _snap_burst("02_w", 24, 1)
+		await _wait(0.5)
+	if "shade" in stages:
+		# The Nightvigil Shade joining a sword attack.
+		_cl_ready(c, b, home, home + dir * 200.0)
+		var wave: Dictionary = c.def.abilities.w.effects.filter(func(e): return e.type == "projectile")[0]
+		Effects.run(wave.on_hit.filter(func(e): return e.type == "buff"), {"caster": c, "team": c.team, "target": b, "rank": 5,
+			"char": c.char_id, "color": c.color, "ability": "Surging Blade", "dir": dir, "src_slot": "w"})
+		c.counters.blade_rank = 5.0
+		c.attack_cd = 0.0
+		c.command("attack", [b.net_id])
+		await _wait(0.42)
+		await _snap_burst("03_shade", 16, 1)
+		await _wait(0.4)
+	if "e" in stages:
+		# Hunter's Vigil: the pistol comes out, then shots with Bond of Life.
+		_cl_ready(c, b, home, home + dir * 380.0)
+		await _wait(0.4)
+		c.cast("e", c.global_position, 0)
+		await _snap_burst("04_e", 14, 2)
+		c.command("attack", [b.net_id])
+		await _wait(0.5)
+		await _snap_burst("05_shots", 12, 2)
+		await _wait(0.2)
+	if "lunge" in stages:
+		# Impale the Night without Bond: wind-up, lunge, landing, back to the stance.
+		_cl_ready(c, b, home, home + dir * 150.0)
+		c.cast("e", c.global_position, 0)
+		await _wait(0.6)
+		c.cheat("cd")
+		c.set_bond(0.0)
+		c.cast("e", c.global_position + dir * 400.0, 0)
+		await _snap_burst("06_lunge", 26, 1)
+		await _wait(0.5)
+	if "pact" in stages:
+		# Impale the Night at full Bond: the crimson lunge and its three cuts.
+		_cl_ready(c, b, home, home + dir * 170.0)
+		c.cast("e", c.global_position, 0)
+		await _wait(0.6)
+		c.cheat("cd")
+		c.set_bond(c.stats.max_hp)
+		c.cast("e", c.global_position + dir * 400.0, 0)
+		await _snap_burst("07_pact", 26, 2)
+		await _wait(0.5)
+	if "r" in stages:
+		# Last Lightfall: ten flickers and the last bolt.
+		_cl_ready(c, b, home, home + dir * 300.0)
+		world.camera.global_position = b.global_position
+		await _wait(0.4)
+		c.cast("r", b.global_position, b.net_id)
+		await _snap_burst("08_r", 26, 2)
+		await _wait(0.8)
+		world.camera.global_position = home + dir * 170.0
+	if "run" in stages:
+		# Starting and stopping a run, and a turn on the spot.
+		_cl_ready(c, b, home - dir * 150.0, home + dir * 600.0)
+		await _wait(0.5)
+		c.command("move", [home + dir * 150.0])
+		await _snap_burst("09_run_start", 12, 2)
+		await _wait(0.45)
+		await _snap_burst("10_run_stop", 14, 2)
+		c.command("move", [c.global_position - dir * 200.0 + dir.orthogonal() * 120.0])
+		await _snap_burst("11_turn", 10, 2)
+	print("[clorinde_show] done")
+	get_tree().quit(0)
 
 
 # ---------------------------------------------------------------- Link over the network ---
