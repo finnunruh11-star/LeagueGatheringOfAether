@@ -17,3 +17,8 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Characters are optional and come from the separate characters repository; only these two live here.
+/characters/*/
+!/characters/clorinde/
+!/characters/sir_bonk/
