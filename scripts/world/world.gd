@@ -131,10 +131,13 @@ func start(cfg: Dictionary) -> void:
 	local_peer = multiplayer.get_unique_id()
 	var me = cfg.players.get(local_peer)
 	local_team = int(me.team) if me != null else 0
+	var pt := Time.get_ticks_usec()
 	map = GameMap.new()
 	map.z_index = -10
 	add_child(map)
 	map.build(cfg.map_data)
+	if Perf.on:
+		pt = Perf.step("match: map built", pt)
 	if not map.camps.is_empty():
 		jungle = Jungle.new(self)
 	zone_layer = _layer(-5, false)
@@ -174,6 +177,9 @@ func start(cfg: Dictionary) -> void:
 	hud = Hud.new()
 	hud.world = self
 	add_child(hud)
+	if Perf.on:
+		Perf.step("match: fog, layers and HUD", pt)
+		Perf.note_after_frame("match: first frame drawn")
 	if is_server:
 		check_ready()
 	else:
@@ -217,6 +223,7 @@ func begin() -> void:
 	if started:
 		return
 	started = true
+	var pt := Time.get_ticks_usec()
 	if mayhem:
 		mayhem_tiers.shuffle()
 	if online:
@@ -251,6 +258,8 @@ func begin() -> void:
 	next_wave_at = map.first_wave
 	if jungle != null:
 		sync_jungle()
+	if Perf.on:
+		Perf.step("match: spawned %d structures and %d champions" % [structures.size(), champions.size()], pt, Perf.take_decode())
 
 
 ## Lanes for everyone: bots with a lobby position take that role first, everyone else fills the
@@ -950,6 +959,15 @@ func _rpc_augments(chosen: Array, offers: Array, rerolled: Array, tier: int) -> 
 func _physics_process(delta: float) -> void:
 	if not is_server:
 		return
+	if not Perf.on:
+		_simulate(delta)
+		return
+	var t0 := Time.get_ticks_usec()
+	_simulate(delta)
+	Perf.sim(&"world rules", t0)
+
+
+func _simulate(delta: float) -> void:
 	if not started:
 		_wait_t += delta
 		if _wait_t > 15.0:
@@ -968,10 +986,13 @@ func _physics_process(delta: float) -> void:
 		jungle.tick(delta)
 	_frame += 1
 	if online and _frame % SNAP_EVERY == 0:
+		var pt := Time.get_ticks_usec() if Perf.on else 0
 		_send_snapshot()
 		if not _pending_fx.is_empty():
 			_rpc_fx.rpc(_pending_fx)
 			_pending_fx = []
+		if Perf.on:
+			Perf.sim(&">snapshot", pt)
 
 
 func _waves() -> void:
@@ -2171,6 +2192,7 @@ func _stream_aim(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	var perf_t := Time.get_ticks_usec() if Perf.on else 0
 	if hud.scores.visible and not keys_free():
 		hud.show_scores(false)
 	pings.tick(delta)
@@ -2281,6 +2303,8 @@ func _process(delta: float) -> void:
 		_cursor_attack = want_attack
 		Input.set_custom_mouse_cursor(Cursors.attack() if want_attack else null, Input.CURSOR_ARROW, Vector2(15, 15) if want_attack else Vector2.ZERO)
 	indicator.queue_redraw()
+	if Perf.on:
+		Perf.draw(&"camera and input", perf_t)
 
 
 func inspect_at(pos: Vector2) -> Unit:

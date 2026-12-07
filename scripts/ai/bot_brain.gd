@@ -166,6 +166,8 @@ func tick(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	_tick(delta)
 	cost_usec += Time.get_ticks_usec() - t0
+	if Perf.on:
+		Perf.sim(&">bot brain", t0)
 
 
 func _tick(delta: float) -> void:

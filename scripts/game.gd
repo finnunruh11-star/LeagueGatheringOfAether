@@ -74,12 +74,17 @@ var prefs := {
 }
 var _ready_peers := {}
 var _next_bot := -1
+var _join_t := 0      # --perf: when join() was called and when the host's content began to arrive
+var _content_t := 0
 
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		var kv := str(a).trim_prefix("--").split("=", true, 1)
 		cmdline[kv[0]] = kv[1] if kv.size() > 1 else "true"
+	Perf.setup(get_tree(), cmdline)
+	if Perf.on:
+		Perf.note("engine and scripts loaded")
 	load_settings()
 	if cmdline.has("wasd"):
 		prefs.move_mode = "wasd"
@@ -146,13 +151,19 @@ func _sync_fullscreen_mouse() -> void:
 # ---------------------------------------------------------------- content ---
 
 func reload_content() -> void:
+	var pt := Time.get_ticks_usec()
+	var began := pt
 	content_errors = PackedStringArray()
 	character_packs = Content.read_character_packs(content_errors)
+	if Perf.on:
+		pt = Perf.step("content: read %d character folders" % character_packs.size(), pt, _packs_size(character_packs))
 	characters.clear()
 	for id in character_packs:
 		var def = Content.build_character(character_packs[id], content_errors)
 		if def != null:
 			characters[id] = def
+		if Perf.on:
+			pt = Perf.step("content:   built " + id, pt, Perf.take_decode())
 	maps = Content.read_maps(content_errors)
 	if maps.has("bridge"):
 		maps[Mayhem.STANDARD_MAP_ID] = Mayhem.map_variant(maps.bridge, false)
@@ -171,7 +182,21 @@ func reload_content() -> void:
 		settings.map = "two_lanes" if maps.has("two_lanes") else maps.keys()[0]
 	for e in content_errors:
 		push_warning("[content] " + e)
+	if Perf.on:
+		Perf.step("content: maps, items and summoners", pt)
+		Perf.step("content: everything", began)
 	content_changed.emit()
+
+
+## "N files, M MB" of the raw files in `packs` (id -> {id, files}).
+static func _packs_size(packs: Dictionary) -> String:
+	var files := 0
+	var bytes := 0
+	for id in packs:
+		for f in packs[id].files:
+			files += 1
+			bytes += (packs[id].files[f] as PackedByteArray).size()
+	return "%d files, %.1f MB" % [files, bytes / 1048576.0]
 
 
 func _build_items() -> void:
@@ -277,6 +302,7 @@ func join(ip: String, p: int) -> String:
 	last_ip = ip
 	port = p
 	save_settings()
+	_join_t = Time.get_ticks_usec()
 	net_status.emit("Connecting to %s:%d ..." % [ip, p])
 	return ""
 
@@ -339,6 +365,8 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 func _on_connected_to_server() -> void:
+	if Perf.on:
+		Perf.step("join: connected to the host", _join_t)
 	net_status.emit("Connected! Downloading characters...")
 	_rpc_register.rpc_id(1, player_name, PROTOCOL)
 
@@ -389,6 +417,9 @@ func _rpc_content_begin() -> void:
 	character_packs.clear()
 	content_errors = PackedStringArray()
 	using_host_content = true
+	_content_t = Time.get_ticks_usec()
+	if Perf.on:
+		Perf.take_decode()
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -413,6 +444,10 @@ func _rpc_summoner_pack(pack: Dictionary) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_content_end() -> void:
+	if Perf.on:
+		Perf.step("join: received and built %d characters" % characters.size(), _content_t,
+			_packs_size(character_packs) + "; " + Perf.take_decode())
+		Perf.step("join: from Join to having the host's content", _join_t)
 	content_changed.emit()
 	net_status.emit("")
 
@@ -690,6 +725,8 @@ func start_match() -> void:
 	}
 	in_match = true
 	_ready_peers.clear()
+	if Perf.on:
+		Perf.note("match: start requested")
 	if online:
 		_rpc_start.rpc(config)
 	match_started.emit(config)

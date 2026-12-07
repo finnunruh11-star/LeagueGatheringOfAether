@@ -22,6 +22,9 @@ func _ready() -> void:
 	Game.left_game.connect(show_menu)
 	if not _auto():
 		show_menu("")
+	if Perf.on:
+		Perf.note("first screen ready")
+		Perf.note_after_frame("first frame drawn")
 
 
 func show_menu(msg := "") -> void:
@@ -199,6 +202,7 @@ func _process(delta: float) -> void:
 			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
 	if _quit_at > 0.0 and _clock >= _quit_at:
 		_quit_at = -1.0
+		Perf.report()
 		_report()
 		get_tree().quit()
 

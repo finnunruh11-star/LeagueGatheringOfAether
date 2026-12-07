@@ -151,12 +151,21 @@ func build(d: Dictionary) -> void:
 		wave_ranged = int(wv.get("ranged", wave_ranged))
 		rift_waves = bool(wv.get("rift", false))
 	fountain_radius = float(d.get("fountain_radius", fountain_radius))
+	var pt := Time.get_ticks_usec()
 	_build_bodies()
+	if Perf.on:
+		pt = Perf.step("match:   map collision", pt)
 	_build_grid()
+	if Perf.on:
+		pt = Perf.step("match:   map path grid", pt, "%d x %d cells" % [cols, rows])
 	_build_sight()
+	if Perf.on:
+		pt = Perf.step("match:   map sight grid", pt, "%d x %d cells" % [sight_cols, sight_rows])
 	var art := MapArt.new()
 	add_child(art)
 	art.build(self)
+	if Perf.on:
+		Perf.step("match:   map art", pt)
 
 
 func _v(v, fallback: Vector2) -> Vector2:
@@ -534,6 +543,15 @@ func nearest_open(p: Vector2) -> Vector2:
 
 
 func find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
+	if not Perf.on:
+		return _find_path(from, to)
+	var t0 := Time.get_ticks_usec()
+	var out := _find_path(from, to)
+	Perf.sim(&">path", t0)
+	return out
+
+
+func _find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
 	to = nearest_open(to)
 	if has_los(from, to):
 		return PackedVector2Array([to])

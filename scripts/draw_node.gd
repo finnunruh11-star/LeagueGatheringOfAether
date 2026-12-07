@@ -6,5 +6,11 @@ var draw_func: Callable
 
 
 func _draw() -> void:
-	if draw_func.is_valid():
+	if not draw_func.is_valid():
+		return
+	if not Perf.on:
 		draw_func.call(self)
+		return
+	var t0 := Time.get_ticks_usec()
+	draw_func.call(self)
+	Perf.draw(&"overlays draw", t0)

@@ -10,8 +10,14 @@ class DrawControl extends Control:
 	var drop_func: Callable
 
 	func _draw() -> void:
-		if draw_func.is_valid():
+		if not draw_func.is_valid():
+			return
+		if not Perf.on:
 			draw_func.call(self)
+			return
+		var t0 := Time.get_ticks_usec()
+		draw_func.call(self)
+		Perf.draw(&"hud draw", t0)
 
 	func _make_custom_tooltip(for_text: String) -> Object:
 		return tip_func.call() if tip_func.is_valid() and for_text != "" else null
@@ -740,6 +746,7 @@ func _push_feed(e: Dictionary) -> void:
 
 
 func _process(_delta: float) -> void:
+	var pt := Time.get_ticks_usec() if Perf.on else 0
 	_update_inspection()
 	top_label.text = "%s %d  :  %d %s" % [Game.TEAM_NAMES[0], world.kills[0], world.kills[1], Game.TEAM_NAMES[1]]
 	if world.urf:
@@ -796,6 +803,8 @@ func _process(_delta: float) -> void:
 	ping_overlay.queue_redraw()
 	if scores.visible:
 		scores.queue_redraw()
+	if Perf.on:
+		Perf.draw(&"hud update", pt)
 
 
 ## Buttons a character kit puts above the ability bar (Champion.choice_buttons): each sends its

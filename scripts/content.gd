@@ -988,6 +988,7 @@ static func texture(def: Dictionary, rel, _quiet := false) -> Texture2D:
 	var tex: Texture2D = null
 	var bytes = def.pack.files.get(key)
 	if bytes is PackedByteArray:
+		var t0 := Time.get_ticks_usec()
 		var img := Image.new()
 		var err := ERR_FILE_UNRECOGNIZED
 		match key.get_extension().to_lower():
@@ -998,6 +999,10 @@ static func texture(def: Dictionary, rel, _quiet := false) -> Texture2D:
 			"svg": err = img.load_svg_from_buffer(bytes)
 		if err == OK:
 			tex = ImageTexture.create_from_image(img)
+			if Perf.on:
+				Perf.decode_usec += Time.get_ticks_usec() - t0
+				Perf.decode_count += 1
+				Perf.decode_pixels += img.get_width() * img.get_height()
 	def.textures[key] = tex
 	return tex
 

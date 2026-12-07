@@ -267,11 +267,24 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if puppet or world == null or world.ended or not world.started:
 		return
+	if not Perf.on:
+		_simulate(delta)
+		return
+	var t0 := Time.get_ticks_usec()
+	_simulate(delta)
+	Perf.sim(StringName("units." + kind), t0)
+
+
+func _simulate(delta: float) -> void:
 	life += delta
 	if dead:
 		_dead_process(delta)
 		return
+	var timed := Perf.on
+	var pt := Time.get_ticks_usec() if timed else 0
 	_update_statuses(delta)
+	if timed:
+		pt = Perf.sim(&">statuses", pt)
 	if dead:
 		return
 	if stats_dirty:
@@ -283,15 +296,23 @@ func _physics_process(delta: float) -> void:
 	recovery_lock = maxf(recovery_lock - delta, 0.0)
 	anim_lock = maxf(anim_lock - delta, 0.0)
 	_think(delta)
+	if timed:
+		pt = Perf.sim(&">think", pt)
 	if dead:
 		return
 	if forced != null:
 		_forced_process(delta)
 	elif not is_structure:
 		_act(delta)
+		if timed:
+			pt = Perf.sim(&">act", pt)
 		if separate and windup_left <= 0.0 and recovery_lock <= 0.0:
 			_separate()
+		if timed:
+			pt = Perf.sim(&">separate", pt)
 		move_and_slide()
+		if timed:
+			pt = Perf.sim(&">slide", pt)
 	else:
 		_act(delta)
 	_update_anim()
@@ -1830,6 +1851,7 @@ func _draw_trail(n: Node2D, front: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	var pt := Time.get_ticks_usec() if Perf.on else 0
 	if puppet:
 		life += delta
 		windup_left = maxf(windup_left - delta, 0.0)
@@ -1866,6 +1888,8 @@ func _process(delta: float) -> void:
 	if shown:
 		queue_redraw()
 		overlay.queue_redraw()
+	if Perf.on:
+		Perf.draw(&"units animate", pt)
 
 
 ## Visual reaction to a hit (played on every client by the hit FX). `knock`: px the sprite is shoved at least
@@ -2491,6 +2515,7 @@ func body_color() -> Color:
 func _draw() -> void:
 	if dead and not is_structure:
 		return
+	var pt := Time.get_ticks_usec() if Perf.on else 0
 	_draw_ground()
 	draw_set_transform(_body_offset(), 0.0, _squash_scale())
 	if sprite == null:
@@ -2503,6 +2528,8 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	_draw_windup()
 	_draw_extra()
+	if Perf.on:
+		Perf.draw(&"units draw", pt)
 
 
 func _draw_windup() -> void:
