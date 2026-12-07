@@ -15,16 +15,16 @@
         {"sheet": "sprites/attack_slash.webp", "frame_width": 216, "frame_height": 236, "frames": 14, "fps": 20, "anchor": [114.0, 162.2], "hit": 5, "strike": 4, "trail": {"from": 3, "to": 7, "fade": 0.14, "width": 0.7}}
       ],
       "cast_q": {"sheet": "sprites/cast_q.webp", "frame_width": 270, "frame_height": 254, "frames": 15, "fps": 24, "anchor": [135.0, 172.2], "hit": 4},
-      "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 260, "frame_height": 273, "frames": 16, "fps": 24, "anchor": [139.0, 175.2], "hit": 6, "strike": 4, "trail": {"from": 4, "to": 8, "fade": 0.12, "width": 0.3}},
-      "cast_e": {"sheet": "sprites/cast_e.webp", "frame_width": 168, "frame_height": 192, "frames": 12, "fps": 24, "anchor": [90.0, 128.2], "hit": 6},
+      "cast_w": {"sheet": "sprites/cast_w.webp", "frame_width": 260, "frame_height": 273, "frames": 16, "fps": 24, "anchor": [139.0, 175.2], "hit": 6, "strike": 4},
+      "cast_e": {"sheet": "sprites/cast_e.webp", "frame_width": 162, "frame_height": 192, "frames": 12, "fps": 24, "anchor": [90.0, 128.2], "hit": 6},
       "cast_e_recast": {"sheet": "sprites/cast_e_recast.webp", "frame_width": 300, "frame_height": 261, "frames": 16, "fps": 24, "anchor": [159.0, 151.2], "hit": 2, "land": 7, "afterimage": "#c9a2ff", "trail": {"from": 6, "to": 9, "fade": 0.14, "width": 0.6}, "aim": ["sword_base", "sword_tip"]},
       "cast_e_pact": {"sheet": "sprites/cast_e_pact.webp", "frame_width": 291, "frame_height": 271, "frames": 18, "fps": 24, "anchor": [151.0, 164.2], "hit": 2, "land": 7, "afterimage": "#ff8fb0", "trail": {"from": 6, "to": 12, "fade": 0.16, "width": 0.8}, "aim": ["sword_base", "sword_tip"]},
       "cast_r": [
-        {"sheet": "sprites/cast_r.webp", "frame_width": 204, "frame_height": 198, "frames": 5, "fps": 30, "anchor": [102.0, 134.2], "afterimage": "#c9a2ff"},
-        {"sheet": "sprites/cast_r_1.webp", "frame_width": 208, "frame_height": 204, "frames": 5, "fps": 30, "anchor": [104.0, 137.2], "afterimage": "#c9a2ff"},
-        {"sheet": "sprites/cast_r_2.webp", "frame_width": 218, "frame_height": 197, "frames": 5, "fps": 30, "anchor": [109.0, 131.2], "afterimage": "#c9a2ff"}
+        {"sheet": "sprites/cast_r.webp", "frame_width": 178, "frame_height": 198, "frames": 5, "fps": 30, "anchor": [91.0, 134.2], "afterimage": "#c9a2ff"},
+        {"sheet": "sprites/cast_r_1.webp", "frame_width": 184, "frame_height": 204, "frames": 5, "fps": 30, "anchor": [96.0, 137.2], "afterimage": "#c9a2ff"},
+        {"sheet": "sprites/cast_r_2.webp", "frame_width": 188, "frame_height": 197, "frames": 5, "fps": 30, "anchor": [95.0, 131.2], "afterimage": "#c9a2ff"}
       ],
-      "cast_r_end": {"sheet": "sprites/cast_r_end.webp", "frame_width": 222, "frame_height": 200, "frames": 16, "fps": 24, "anchor": [111.0, 133.2], "afterimage": "#c9a2ff"},
+      "cast_r_end": {"sheet": "sprites/cast_r_end.webp", "frame_width": 189, "frame_height": 200, "frames": 16, "fps": 24, "anchor": [95.0, 133.2], "afterimage": "#c9a2ff"},
       "hurt": {"sheet": "sprites/hurt.webp", "frame_width": 149, "frame_height": 180, "frames": 8, "fps": 20, "anchor": [77.0, 127.2]},
       "stun": {"sheet": "sprites/stun.webp", "frame_width": 149, "frame_height": 177, "frames": 14, "fps": 10, "anchor": [77.0, 126.2], "loop_from": 4},
       "death": {"sheet": "sprites/death.webp", "frame_width": 312, "frame_height": 252, "frames": 20, "fps": 14, "anchor": [156.0, 139.2]},
@@ -36,13 +36,13 @@
       "run_start@vigil": {"sheet": "sprites/run_start_vigil.webp", "frame_width": 149, "frame_height": 181, "frames": 6, "fps": 24, "anchor": [81.0, 123.2]},
       "run_stop@vigil": {"sheet": "sprites/run_stop_vigil.webp", "frame_width": 149, "frame_height": 181, "frames": 8, "fps": 24, "anchor": [81.0, 123.2]},
       "attack@vigil": [
-        {"sheet": "sprites/attack_vigil.webp", "frame_width": 204, "frame_height": 201, "frames": 14, "fps": 12, "anchor": [102.0, 137.2], "hit": 1, "land": 3, "afterimage": "#b48cff"},
-        {"sheet": "sprites/attack_vigil_1.webp", "frame_width": 208, "frame_height": 206, "frames": 14, "fps": 12, "anchor": [104.0, 139.2], "hit": 1, "land": 3, "afterimage": "#b48cff"},
-        {"sheet": "sprites/attack_vigil_2.webp", "frame_width": 218, "frame_height": 200, "frames": 14, "fps": 12, "anchor": [109.0, 134.2], "hit": 1, "land": 3, "afterimage": "#b48cff"}
+        {"sheet": "sprites/attack_vigil.webp", "frame_width": 180, "frame_height": 206, "frames": 14, "fps": 12, "anchor": [91.0, 142.2], "hit": 1, "land": 3, "afterimage": "#b48cff"},
+        {"sheet": "sprites/attack_vigil_1.webp", "frame_width": 187, "frame_height": 212, "frames": 14, "fps": 12, "anchor": [96.0, 145.2], "hit": 1, "land": 3, "afterimage": "#b48cff"},
+        {"sheet": "sprites/attack_vigil_2.webp", "frame_width": 194, "frame_height": 205, "frames": 14, "fps": 12, "anchor": [97.0, 139.2], "hit": 1, "land": 3, "afterimage": "#b48cff"}
       ],
       "cast_q@vigil": {"sheet": "sprites/cast_q_vigil.webp", "frame_width": 262, "frame_height": 249, "frames": 12, "fps": 24, "anchor": [131.0, 170.2], "hit": 3},
-      "cast_w@vigil": {"sheet": "sprites/cast_w_vigil.webp", "frame_width": 254, "frame_height": 270, "frames": 16, "fps": 24, "anchor": [134.0, 176.2], "hit": 6, "strike": 4, "trail": {"from": 4, "to": 8, "fade": 0.12, "width": 0.3}},
-      "cast_r_end@vigil": {"sheet": "sprites/cast_r_end_vigil.webp", "frame_width": 222, "frame_height": 200, "frames": 12, "fps": 24, "anchor": [111.0, 133.2], "afterimage": "#c9a2ff"},
+      "cast_w@vigil": {"sheet": "sprites/cast_w_vigil.webp", "frame_width": 254, "frame_height": 270, "frames": 16, "fps": 24, "anchor": [134.0, 176.2], "hit": 6, "strike": 4},
+      "cast_r_end@vigil": {"sheet": "sprites/cast_r_end_vigil.webp", "frame_width": 189, "frame_height": 200, "frames": 12, "fps": 24, "anchor": [95.0, 133.2], "afterimage": "#c9a2ff"},
       "hurt@vigil": {"sheet": "sprites/hurt_vigil.webp", "frame_width": 149, "frame_height": 181, "frames": 8, "fps": 20, "anchor": [81.0, 123.2]},
       "exit@vigil": {"sheet": "sprites/exit_vigil.webp", "frame_width": 153, "frame_height": 185, "frames": 10, "fps": 18, "anchor": [81.0, 127.2]}
     }
@@ -62,7 +62,8 @@
     "hitstop": 0.035, "knock": 5, "impact": "contact", "punch": 2},
   "rules": {
     "cast_clips": [{"slot": "e", "clip": "cast_e_recast", "to": "cast_e_pact", "if": "bond >= max_hp"}],
-    "trail_colors": {"": "#e8dcff", "cast_w": "#c9a2ff", "cast_e_pact": "#ff8fb0"}
+    "trail_colors": {"": "#e8dcff", "cast_e_pact": "#ff8fb0"},
+    "quiet_attack_sets": ["vigil"]
   },
   "passive": {
     "name": "Lawful Remuneration",
@@ -87,6 +88,7 @@
       "cast_time": 0.14,
       "show_windup": false,
       "buffer": 0.4,
+      "cast_fx": false,
       "start_effects": [
         {"type": "sound", "file": "sfx/cock.wav", "volume": -15}
       ],
@@ -110,6 +112,7 @@
       "cast_time": 0.2,
       "show_windup": false,
       "buffer": 0.4,
+      "cast_fx": false,
       "start_effects": [
         {"type": "sound", "file": "sfx/swing.wav", "volume": -15}
       ],
@@ -118,7 +121,7 @@
         {"type": "sound", "file": "sfx/cut.wav", "volume": -9},
         {"type": "clorinde_vfx", "fx": "release", "len": 46},
         {"type": "projectile", "speed": 1750, "range": 700, "offset": 46, "radius": 12, "hit_radius": 55, "pierce": true, "color": "#c9a2ff",
-          "sprite": "fx/surging_blade.png", "sprite_size": 150, "on_end": [
+          "sprite": "fx/surging_blade.png", "sprite_size": 150, "plain": true, "on_end": [
             {"type": "clorinde_vfx", "fx": "fade", "at": "pos", "speed": 1750},
             {"type": "sound", "file": "sfx/fizz.wav", "at": "pos", "volume": -17}
           ], "on_hit": [
@@ -147,6 +150,7 @@
       "cast_time": 0.2,
       "show_windup": false,
       "buffer": 0.4,
+      "cast_fx": false,
       "start_effects": [
         {"type": "sound", "file": "sfx/draw.wav", "volume": -13}
       ],
@@ -154,12 +158,13 @@
         {"type": "buff", "target": "self", "id": "night_vigil", "duration": 8, "anim_set": "vigil",
           "add": {"attack_range": 325, "bonus_attack_speed": "[3.0, 3.35, 3.7, 4.05, 4.4][rank - 1]", "attack_speed_cap": 2.5, "heal_to_bond": 1},
           "attack": {
-            "ranged": true, "projectile_speed": 2600, "projectile_color": "#c9a2ff", "projectile_size": 5, "hit_vfx": "burst", "windup_ratio": 0.25,
-            "knock": 0, "impact": "", "pierce_silent": true,
+            "ranged": true, "projectile_speed": 2600, "projectile_color": "#c9a2ff", "projectile_size": 5, "projectile_look": "clorinde_shot",
+            "hit_vfx": "none", "windup_ratio": 0.25, "knock": 0, "impact": "", "pierce_silent": true, "pierce_line": false,
             "damage": "([6, 8, 10, 12, 14][rank - 1] + 0.08 * ap) * (1.5 if bond > 0 else 1.0)",
             "damage_type": "magic",
             "pierce": "bond > 0", "pierce_range": 350,
             "on_hit": [
+              {"type": "clorinde_vfx", "fx": "impact", "at": "target"},
               {"type": "bond_of_life", "target": "self", "amount": "0.35 * max_hp", "if": "bond < max_hp"}
             ]
           },
@@ -169,8 +174,7 @@
               {"type": "clorinde_vfx", "fx": "shot"}
             ]}
           ]},
-        {"type": "sound", "file": "sfx/vigil.wav", "volume": -10},
-        {"type": "clorinde_vfx", "fx": "vigil"}
+        {"type": "sound", "file": "sfx/vigil.wav", "volume": -10}
       ],
       "recast": {
         "name": "Impale the Night",
@@ -185,6 +189,7 @@
         "cast_time": 0.12,
         "show_windup": false,
         "buffer": 0.4,
+        "cast_fx": false,
         "anim": "cast_e_recast",
         "indicator": {"shape": "dash", "length": "220 if bond <= 0 else (340 if bond >= max_hp else 300)", "full": true},
         "start_effects": [
@@ -229,6 +234,7 @@
       "targeting": "unit",
       "range": 600,
       "buffer": 0.4,
+      "cast_fx": false,
       "effects": [
         {"type": "bond_of_life", "target": "self", "amount": "0.66 * max_hp"},
         {"type": "invulnerable", "target": "self", "duration": 0.6},
@@ -242,8 +248,9 @@
           {"type": "clorinde_vfx", "fx": "blink", "i": "i"},
           {"type": "sound", "file": "sfx/blink.wav", "volume": -17, "pitch": "1.0 + 0.035 * i"},
           {"type": "sound", "file": "sfx/shot.wav", "volume": -13, "pitch": 1.12, "pitch_var": 0.05},
-          {"type": "projectile", "homing": true, "from_socket": "muzzle", "speed": 4200, "range": 700, "radius": 5, "color": "#e8dcff", "on_hit": [
-            {"type": "clorinde_vfx", "fx": "pierce", "at": "origin"},
+          {"type": "projectile", "homing": true, "from_socket": "muzzle", "speed": 4200, "range": 700, "radius": 5, "color": "#e8dcff",
+            "look": "clorinde_bolt", "on_hit": [
+            {"type": "clorinde_vfx", "fx": "impact", "at": "target"},
             {"type": "damage", "amount": "[34, 51, 68][rank - 1] + 0.11 * ap", "damage_type": "magic", "vfx": "none"}
           ]}
         ]},

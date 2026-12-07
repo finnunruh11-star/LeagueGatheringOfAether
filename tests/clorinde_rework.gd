@@ -179,11 +179,22 @@ func test_e() -> void:
 	await frames(8)
 	check(ch.find_status("night_vigil").is_empty(), "Night Vigil waits for the pistol to be drawn")
 	await frames(6)
+	var pulse := false
+	for n in world.fx_layer.get_children():
+		if n is Sprite2D and n.texture == Vfx.ring():
+			pulse = true
+	check(not pulse, "her casts set off no generic ring")
 	var vigil := ch.find_status("night_vigil")
 	check(not vigil.is_empty() and float(vigil.time) > 7.8, "Night Vigil lasts 8s")
 	ch.recompute_stats()
 	check(near(float(ch.stats.attack_range), 450.0), "pistol shots reach 450")
 	check(ch.active_ability("e").name == "Impale the Night", "E turns into the lunge")
+	var burst := false
+	for layer in [world.fx_layer, world.under_layer]:
+		for n in layer.get_children():
+			if n is ClorindeFx and n.k == "vigil":
+				burst = true
+	check(not burst, "drawing the pistol sets off no burst of lightning")
 
 
 func enter_vigil(bond: float) -> void:
@@ -258,6 +269,12 @@ func test_r() -> void:
 	check(not ch.has_status("busy") and not ch.has_status("invulnerable"), "R is over after 0.6s")
 
 
+## Whether her wind-up ring is drawn right now (Unit._draw_windup asks the "show_windup" hook).
+func ring_shown() -> bool:
+	var hk = ch.hooks.get("show_windup")
+	return not (hk is Callable) or bool(hk.call(ch))
+
+
 func in_front(point: Vector2, dir: Vector2) -> bool:
 	var off := point - ch.global_position
 	return point.is_finite() and off.dot(dir) > 20.0 and off.length() < 140.0
@@ -276,9 +293,10 @@ func test_anchors() -> void:
 	var info: Dictionary = ch.sprite_info
 	for socket in ["muzzle", "sword_tip", "sword_base"]:
 		check(info.socket_index.has(socket), "her sprite has a %s socket" % socket)
-	for clip in ["attack", "cast_w", "cast_e_recast", "cast_e_pact"]:
+	for clip in ["attack", "cast_e_recast", "cast_e_pact"]:
 		check(info.clips.has(clip) and not info.clips[clip][0].trail.is_empty() and not info.clips[clip][0].blade.is_empty(),
 			"%s draws its sword trail from the blade's path" % clip)
+	check(info.clips.cast_w[0].trail.is_empty(), "W's cut leaves no sword trail")
 	check(ch.hooks.has("trail_color") and ch.hooks.trail_color.call(ch, "cast_e_pact@vigil").r > ch.hooks.trail_color.call(ch, "cast_w").r - 0.2
 		and ch.hooks.trail_color.call(ch, "cast_e_pact").b < ch.hooks.trail_color.call(ch, "cast_w").b, "the Pact lunge's trail is crimson")
 
@@ -311,6 +329,7 @@ func test_anchors() -> void:
 		if n is ClorindeFx and n.k == "release":
 			release = n
 	check(release != null and release.d.get("b") is Vector2 and release.d.get("h") is Vector2, "W's release effect is given the blade")
+	check(wave != null and wave.plain and wave.trail == null and wave.tex != null, "W's crescent flies without a glow or a trail behind it")
 
 	# Pistol shots and R's shots leave from the muzzle.
 	await reset()
@@ -319,21 +338,59 @@ func test_anchors() -> void:
 	await frames(14)
 	ch.attack_target = target
 	var shot: Projectile = null
+	var ring := false
 	for i in 40:
 		await frames(1)
+		if ch.windup_left > 0.0 and ch.anim == Unit.ANIM_ATTACK and ring_shown():
+			ring = true
 		for e in world.entities.values():
 			if e is Projectile and e.mode == "attack" and e.source == ch:
 				shot = e
 		if shot != null:
 			break
-	ch.attack_target = null
 	check(shot != null and in_front(ch.action_point("muzzle"), dir) and ch.muzzle().is_equal_approx(ch.action_point("muzzle")),
 		"a pistol shot leaves from the muzzle of the shot's pose")
+	check(not ring, "pistol shots wind up without a ring under her")
+	check(shot != null and shot.look.is_valid() and shot.trail == null and shot.look_node != null, "a pistol shot is drawn as her tracer, not an orb with a trail")
+	var impact: ClorindeFx = null
+	for i in 20:
+		await frames(1)
+		for n in world.fx_layer.get_children():
+			if n is ClorindeFx and n.k == "impact":
+				impact = n
+		if impact != null:
+			break
+	check(impact != null and absf(angle_difference(impact.aim.angle(), dir.angle())) < 0.05 and not impact.d.has("pr"),
+		"a shot strikes with a small impact along its flight")
+	# With Bond of Life the shots pierce: the impact's tracer runs on through, no other line is drawn.
+	ch.set_bond(0.5 * float(ch.stats.max_hp))
+	impact = null
+	for i in 60:
+		await frames(1)
+		for n in world.fx_layer.get_children():
+			if n is ClorindeFx and n.k == "impact" and n.d.has("pr"):
+				impact = n
+		if impact != null:
+			break
+	ch.attack_target = null
+	check(impact != null and near(float(impact.d.pr), 350.0), "a piercing shot's impact goes on through for 350")
+	var sword := Unit.ANIM_ATTACK
+	await reset()
+	ch.attack_target = target
+	place(target, Vector2(90, 0))
+	var sword_ring := false
+	for i in 40:
+		await frames(1)
+		if ch.windup_left > 0.0 and ch.anim == sword and ring_shown():
+			sword_ring = true
+	ch.attack_target = null
+	check(sword_ring, "her sword attacks keep their wind-up ring")
 	await reset()
 	ch.cast("r", target.global_position, target.net_id)
 	var bolt := projectile_of("r")
 	check(bolt != null and bolt.global_position.is_equal_approx(ch.action_point("muzzle")) and bolt.global_position.distance_to(ch.global_position) > 25.0,
 		"R's shots leave from the muzzle too")
+	check(bolt != null and bolt.look.is_valid() and bolt.trail == null, "R's shots are drawn as her tracer")
 	await frames(40)
 
 

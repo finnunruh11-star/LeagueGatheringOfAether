@@ -2154,7 +2154,7 @@ func _cast(slot: String, at := Vector2.INF, tid_override := -1) -> void:
 		send_command("cast", [slot, start, 0, m])
 	else:
 		send_command("cast", [slot, m, tid])
-	if c.cooldowns.get(slot, 0.0) <= 0.0:
+	if c.cooldowns.get(slot, 0.0) <= 0.0 and bool(ab.get("cast_fx", true)):
 		_sfx("cast", c.global_position, -14.0)
 
 

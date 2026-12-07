@@ -3641,6 +3641,10 @@ func _clorinde_show() -> void:
 		c.command("attack", [b.net_id])
 		await _wait(0.5)
 		await _snap_burst("05_shots", 12, 2)
+		# with Bond of Life the shots pierce
+		c.set_bond(0.5 * c.stats.max_hp)
+		await _wait(0.3)
+		await _snap_burst("05_pierce", 12, 1)
 		await _wait(0.2)
 	if "lunge" in stages:
 		# Impale the Night without Bond: wind-up, lunge, landing, back to the stance.

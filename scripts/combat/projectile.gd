@@ -41,6 +41,12 @@ var done := false
 var reflectable := true      # false: a parry can block it but never send it back ("reflectable": false)
 var reflected := false       # turned around by a parry (Projectile.reflect)
 var trail: Line2D
+var origin := Vector2.ZERO   # where it was released
+var plain := false           # "plain": only its sprite (or orb) - no glow, trail or sparkles behind it
+var look := Callable()       # "look": a kit draws it instead (Kits.add_look): look_under, then look_node (additive)
+var look_under: Node2D
+var look_node: Node2D
+var look_data := {}          # what it was spawned with, for the look
 var swept_hit: Callable
 var swept_wall: Callable
 var sweep_radius := 0.0
@@ -61,6 +67,11 @@ func setup(d: Dictionary) -> void:
 		tex = Content.char_texture(str(d.get("char", "")), spr)
 	sprite_size = float(d.get("sprite_size", 0.0))
 	spin = float(d.get("spin", 0.0))
+	origin = global_position
+	plain = bool(d.get("plain", false))
+	if str(d.get("look", "")) != "":
+		look = Kits.look(str(d.look))
+		look_data = d
 	net_from = global_position
 	net_to = global_position
 	rotation = dir.angle()
@@ -332,6 +343,16 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if look.is_valid():
+		look_under = Node2D.new()
+		look_under.draw.connect(func(): look.call(self, look_under, false))
+		add_child(look_under)
+		look_node = Node2D.new()
+		look_node.material = Vfx.add_material()
+		look_node.draw.connect(func(): look.call(self, look_node, true))
+		add_child(look_node)
+	if plain or look.is_valid():
+		return
 	var g := Sprite2D.new()
 	g.texture = Vfx.glow()
 	g.material = Vfx.add_material()
@@ -379,6 +400,11 @@ func _process(delta: float) -> void:
 	if spin != 0.0:
 		_spin_a += deg_to_rad(spin) * delta
 		queue_redraw()
+	if look_node != null:
+		look_under.queue_redraw()
+		look_node.queue_redraw()
+	if trail == null:
+		return
 	if trail.get_point_count() == 0 or trail.get_point_position(0).distance_to(global_position) > 3.0:
 		trail.add_point(global_position, 0)
 		if trail.get_point_count() > 10:
@@ -386,6 +412,8 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
+	if look.is_valid():
+		return
 	if tex != null:
 		var s := (sprite_size if sprite_size > 0.0 else radius * 2.6) / maxf(tex.get_width(), tex.get_height())
 		var size := Vector2(tex.get_width(), tex.get_height()) * s

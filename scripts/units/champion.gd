@@ -700,7 +700,9 @@ func _execute(ab: Dictionary, ctx: Dictionary) -> void:
 		return
 	if char_id != "zeri" or ab.slot != "w":
 		ctx.origin = global_position
-	world.fx("cast", {"p": global_position, "c": color, "v": net_id, "d": Vector2(ctx.dir).angle(), "s": ab.slot})
+	# "cast_fx": false - no generic pulse (a ring and rising sparks) when it goes off: the ability draws its own.
+	if bool(ab.get("cast_fx", true)):
+		world.fx("cast", {"p": global_position, "c": color, "v": net_id, "d": Vector2(ctx.dir).angle(), "s": ab.slot})
 	if rune_state != null:
 		if rune_state.has(8359):
 			rune_state.state.klepto = 1

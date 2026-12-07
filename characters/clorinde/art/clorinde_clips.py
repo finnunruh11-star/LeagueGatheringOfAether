@@ -237,7 +237,6 @@ def _aim(deg):
 # Night Vigil rapid fire, like the game: lean right and crouch slightly, lean left and crouch slightly,
 # crouch without leaning, repeat. She holds each pose until the next shot (the game draws a violet
 # afterimage of the previous pose), so continuous fire looks like she keeps shuffling around.
-SHOT_SIDES = ["r", "l", "r"]        # which way the muzzle swoosh curls for each pose
 
 
 def shot_poses():
@@ -262,8 +261,8 @@ def _recoil(sp):
 
 
 def _shot_fx(k):
-    side = SHOT_SIDES[k]
-    return {0: ["flash_in"], 1: ["star", "crescent_" + side], 2: ["muzzle_small", "crescent_fade_" + side, "spark_pistol"], 3: ["smoke"]}
+    # the flash of a shot is drawn by the game (ClorindeFx "shot", on the muzzle socket): only a wisp of smoke is painted
+    return {2: ["smoke"], 3: ["smoke_rise"]}
 
 
 def attack_vigil():
@@ -301,7 +300,7 @@ def cast_e():
     snap = pose(e, handL=(0.45, 0.12, 1.22), aimL=(1, -0.04, 0.02), body=(0.025, -0.01, -0.085), chest=(-12, 3, 0), wind=(-1.5, 0, 0))
     settle = pose(e, handL=(0.40, 0.125, 1.21), aimL=(1, -0.05, 0.11), body=(0.005, -0.01, -0.07), chest=(-10, -1, 0))
     return Clip("cast_e", 12, 24, [(0, b), (1, reach, 0), (2, draw), (3, up), (4, tw1), (5, tw2), (6, snap, 0), (7, settle, 0.5), (11, e, 0)],
-                hit=6, pistol=[(0, 0), (2, 1)], fx={6: ["spark_burst"], 7: ["spark_pistol"]})
+                hit=6, pistol=[(0, 0), (2, 1)])
 
 
 def exit_vigil():
@@ -451,7 +450,7 @@ def cast_w(vigil):
     keys = [(0, b), (2, lift), (3, over), (4, coil, 0), (5, mid), (6, cut), (7, follow, 0.5), (9, hold, 0), (12, recover), (15, b, 0)]
     return Clip(V_("cast_w", vigil), 16, 24, keys, hit=6, pistol=int(vigil),
                 fx={5: ["spark_blade"], 6: ["spark_blade", "blade_flare", "blade_glint"], 7: ["spark_blade"]},
-                extra={"strike": 4, "trail": {"from": 4, "to": 8, "fade": 0.12, "width": 0.3}})
+                extra={"strike": 4})
 
 
 def cast_r():
@@ -462,8 +461,7 @@ def cast_r():
     poses = shot_poses()
     for k, sp in enumerate(poses):
         hold = pose(sp, body=add(sp["body"], (0, 0, 0.006)), aimL=add(sp["aimL"], (0, 0, 0.04)))
-        side = SHOT_SIDES[k]
-        fx = {0: ["blink_in", "star", "crescent_" + side], 1: ["muzzle_small", "crescent_fade_" + side, "spark_pistol"], 2: ["smoke"]}
+        fx = {0: ["blink_in"], 2: ["smoke"]}      # the shot's flash is drawn by the game (ClorindeFx "blink")
         clips.append(Clip("cast_r" if k == 0 else f"cast_r#{k}", 5, 30, [(0, sp, 0), (1, _recoil(sp), 0), (3, hold, 0.5), (4, hold, 0)],
                           pistol=1, pre=poses[k - 1], fx=fx, extra={"afterimage": "#c9a2ff"}))
     return clips
@@ -479,7 +477,7 @@ def cast_r_end(vigil):
                handR=(-0.18, -0.38, 0.98), aimR=(-0.35, -0.68, -0.5))
     kick = pose(_recoil(low), body=(0.0, -0.01, -0.27))
     half = mix(low, VREADY, 0.5, footL=wl, footR=wr, handL=(0.47, 0.115, 1.16), aimL=(1, -0.04, 0.12))
-    fx = {0: ["blink_in", "star"], 1: ["muzzle_small", "spark_pistol"], 2: ["smoke"], 3: ["smoke_rise"]}
+    fx = {0: ["blink_in"], 2: ["smoke"], 3: ["smoke_rise"]}
     if vigil:
         up = pose(VREADY, body=(0.0, -0.01, -0.075), footL=step(wl, b["footL"], 1.0), footR=wr, handL=(0.4, 0.13, 1.19), aimL=(1, -0.05, 0.0))
         half = pose(half, footL=step(wl, b["footL"], 0.5, 0.05))

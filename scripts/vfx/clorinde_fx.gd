@@ -12,10 +12,10 @@ extends Node2D
 ##   shade    W: her Nightvigil Shade - a violet copy of her own sword cut - strikes `u` (`i` alternates the side)
 ##   vigil    E: the pistol comes out, lightning runs out along the ground
 ##   coil     E recast: the blade charges during the wind-up (`tier` 0-2; 2 = Pact, crimson)
-##   shot     a pistol shot's muzzle flash. Her sheets have it painted into their frames; her 3D model doesn't,
-##            so it is drawn only where she is shown from the model (as are the other flashes marked "model")
-##   pierce   a shot going through `u`: a thin needle of light along the line from `p` (where the shot was a
-##            moment before, "at": "origin" in a projectile's on_hit) through the target
+##   shot     a pistol shot's muzzle flash, on the muzzle of the shot's pose
+##   impact   a shot striking `u` ("at": "target"): a white-hot pinpoint where it goes in, a short needle out the
+##            other side and a few sparks along the shot (it came from `o`). Bigger on a crit; with `pr` (a shot
+##            that pierces) the tracer goes on through for `pr`
 ##   lunge    E recast: the streak her blade leaves, `len` long toward `dir` at `speed`
 ##   cut      E recast: a cut through `u` along the dash. At full Bond one of the three delayed, crimson cuts
 ##            (`i` = which, fanned out); with `tier` below 2 a violet one
@@ -28,12 +28,11 @@ extends Node2D
 const VIOLET := Color(0.706, 0.549, 1.0)
 const PALE := Color(0.91, 0.863, 1.0)
 const CRIMSON := Color(1.0, 0.435, 0.604)
-const DURS := {"shot": 0.14, "pierce": 0.2, "flash": 0.3, "flash_ground": 0.5, "dazzle": 0.34, "release": 0.2, "fade": 0.2, "shade": 0.44, "vigil": 0.5,
+const DURS := {"shot": 0.1, "impact": 0.14, "flash": 0.3, "flash_ground": 0.5, "dazzle": 0.34, "release": 0.2, "fade": 0.2, "shade": 0.44, "vigil": 0.5,
 	"coil": 0.2, "lunge": 1.0, "cut": 0.36, "land": 0.38, "bond": 0.6, "blink": 0.17, "fall": 0.5}
 const GROUND := ["flash_ground", "vigil", "land", "bond"]       # drawn under the units
-const ON_TARGET := ["dazzle", "shade", "cut", "fall", "pierce"]
+const ON_TARGET := ["dazzle", "shade", "cut", "fall", "impact"]
 const ON_CASTER := ["coil", "vigil", "bond"]
-const MODEL_ONLY := ["shot"]  # drawn only where the caster is shown from her 3D model (her sheets carry them)
 const SOCKETS := {"m": "muzzle", "b": "sword_tip", "h": "sword_base"}     # fx key -> sprite socket
 const FEET := 49.0            # a champion's feet are this far below its position (sprites stand on that point)
 const SHADE_HIT := 0.12       # seconds into "shade" at which its cut lands (the damage is delayed by the same)
@@ -60,7 +59,7 @@ var blade := Vector2.ZERO     # lunge: from her hilt to her blade's point, as dr
 var run := 0.0                # lunge: how far along the dash the hilt has come
 var mine := {}                # the sockets of the cast's hit frame as this screen draws her (key -> world point)
 var from_model := false       # she is drawn from her 3D model on this screen
-var aim := Vector2.RIGHT      # pierce: the way the shot went
+var aim := Vector2.RIGHT      # impact: the way the shot went
 var tracking := true
 var stopped_at := 0.0
 
@@ -76,10 +75,6 @@ static func play(world: World, data: Dictionary) -> void:
 	if world == null:
 		return
 	var kind := str(data.get("k", ""))
-	if kind in MODEL_ONLY:
-		var u := unit(data.get("c", 0))
-		if u == null or not u.modelled():
-			return
 	_spawn(world, kind, data)
 	if kind == "flash":
 		_spawn(world, "flash_ground", data)
@@ -163,11 +158,14 @@ func _begin() -> void:
 	match k:
 		"shot":
 			Vfx.particles(lay, at + anchor("m", 58.0, 90.0), PALE, 5, 240.0, 0.2, 2.0, Vector2(0, -60), dir, 24.0, true)
-		"pierce":
-			var u := unit(d.get("u", 0))
-			var c: Vector2 = u.global_position if u != null else at
-			aim = (c - at).normalized() if c.distance_to(at) > 1.0 else dir
-			Vfx.particles(lay, c + Vector2(0, -28) + aim * 24.0, PALE, 5, 440.0, 0.22, 2.2, Vector2(0, 160), aim, 12.0, true)
+		"impact":
+			var from: Vector2 = d.get("o", at - dir)
+			aim = (at - from).normalized() if at.distance_to(from) > 1.0 else dir
+			if d.has("pr"):
+				dur = 0.2
+			elif d.get("crit", false):
+				dur = 0.18
+			Vfx.particles(lay, at + _impact_point(), PALE, 6 if d.get("crit", false) else 3, 380.0, 0.16, 1.6, Vector2(0, 140), aim, 22.0, true)
 		"flash":
 			var m := at + anchor("m", 58.0, 90.0)
 			Vfx.flash(lay, m, Color(1.0, 0.98, 0.9, 0.95), 130.0, 0.16)
@@ -189,9 +187,8 @@ func _begin() -> void:
 				w.hud.screen_flash(Color(1.0, 0.98, 0.92, 0.8), 0.4)
 		"release":
 			var b := at + anchor("b", 96.0, 104.0)
-			Vfx.flash(lay, b, Color(PALE, 0.9), 62.0, 0.14)
-			Vfx.flash(lay, at + dir * float(d.get("len", 46.0)), Color(VIOLET, 0.6), BLADE_SIZE * 0.6, 0.16)
-			Vfx.particles(lay, b, PALE, 12, 460.0, 0.28, 2.5, Vector2.ZERO, dir, 34.0, true)
+			Vfx.flash(lay, b, Color(PALE, 0.8), 34.0, 0.12)
+			Vfx.particles(lay, b, PALE, 7, 460.0, 0.24, 2.2, Vector2.ZERO, dir, 30.0, true)
 		"fade":
 			var def = Game.characters.get(str(d.get("ch", "")))
 			if def is Dictionary and def.pack.files.has(BLADE_SPRITE):
@@ -359,14 +356,8 @@ func _draw_glow() -> void:
 	match k:
 		"shot":
 			_muzzle_flash(n, anchor("m", 58.0, 90.0), dir, p)
-		"pierce":
-			# it enters with a spark and goes on through: most of the needle is on the far side
-			var a := pow(1.0 - p, 1.3)
-			var grow := ease(clampf(t / 0.04, 0.0, 1.0), 0.4)
-			var c := Vector2(0, -28) + aim * 26.0
-			needle(n, c, aim, 78.0 * grow, 15.0 * a + 3.0, Color(VIOLET, 0.8 * a))
-			needle(n, c, aim, 84.0 * grow, 5.0 * a + 1.5, Color(1.0, 1.0, 1.0, a))
-			star(n, Vector2(0, -28) - aim * 14.0, 20.0 * a + 4.0, 13.0 * a + 3.0, Color(1.0, 1.0, 1.0, a), aim.angle())
+		"impact":
+			_draw_impact(n)
 		"flash_ground":
 			_flash_ground(n, dir)
 		"flash":
@@ -454,8 +445,8 @@ func _draw_glow() -> void:
 				jag = bolt_points(from, Vector2(0, -34), maxi(int(from.length() / 46.0), 3), 15.0)
 			draw_bolt(n, jag, Color(PALE, 0.85 * a), 2.6 * a + 0.8)
 			star(n, Vector2(0, -34), 50.0 * a, 34.0 * a, Color(1.0, 1.0, 1.0, a))
-			if from_model and d.get("m") is Vector2:
-				_muzzle_flash(n, anchor("m", 58.0, 90.0), dir, clampf(t / 0.14, 0.0, 1.0))
+			if d.get("m") is Vector2:
+				_muzzle_flash(n, anchor("m", 58.0, 90.0), _blink_aim(), clampf(t / 0.1, 0.0, 1.0))
 		"fall":
 			var a := 1.0 - clampf((t - 0.1) / (dur - 0.1), 0.0, 1.0)
 			if int(t * 24.0) != jag_tick:
@@ -465,13 +456,92 @@ func _draw_glow() -> void:
 			star(n, Vector2(0, -22), 150.0 * a, 96.0 * a, Color(1.0, 1.0, 1.0, a))
 
 
-## A pistol shot at `m`: a four-pointed flash and a tongue of light along the shot, `p` (0-1) through its life.
+## Where a shot strikes, relative to the target's position: the middle of its body, on the side it came from.
+func _impact_point() -> Vector2:
+	var u := unit(d.get("u", 0))
+	var r: float = u.radius if u != null else 30.0
+	return Vector2(0, -12) - aim * r * 0.35
+
+
+## A shot striking: small and quick, so that a stream of them reads as precision, not as splatter.
+func _draw_impact(n: CanvasItem) -> void:
+	var hp := _impact_point()
+	var crit: bool = d.get("crit", false)
+	var k := 1.35 if crit else 1.0
+	var q := clampf(t / 0.14, 0.0, 1.0)
+	var a := pow(1.0 - q, 1.6)
+	var grow := ease(clampf(t / 0.03, 0.0, 1.0), 0.4)
+	var g := (16.0 + 6.0 * q) * k
+	n.draw_texture_rect(Vfx.glow(), Rect2(hp - Vector2(g, g), Vector2(g, g) * 2.0), false, Color(VIOLET, 0.5 * a))
+	needle(n, hp + aim * 12.0 * k, aim, 20.0 * k * grow, 3.0 * k * a + 0.8, Color(1.0, 1.0, 1.0, a))
+	n.draw_circle(hp, (4.0 * a + 0.8) * k, Color(1.0, 1.0, 1.0, a))
+	if crit:
+		star(n, hp, 20.0 * a + 3.0, 9.0 * a + 2.0, Color(1.0, 0.97, 1.0, a), aim.angle())
+	if d.has("pr"):
+		# the shot goes on through: a tracer running out to where the pierce ends, burning out from behind
+		var reach := float(d.pr)
+		var head := clampf(t / 0.07, 0.0, 1.0)
+		var tail := clampf((t - 0.03) / 0.13, 0.0, 1.0)
+		if head > tail:
+			var h := hp + aim * reach * ease(head, 0.5)
+			var b := hp + aim * reach * ease(tail, 0.6)
+			var fade := 1.0 - clampf((t - 0.08) / 0.12, 0.0, 1.0)
+			streak(n, b, h, 0.0, 9.0, Color(VIOLET, 0.0), Color(VIOLET, 0.45 * fade))
+			streak(n, b, h, 0.0, 2.2, Color(1.0, 1.0, 1.0, 0.0), Color(1.0, 1.0, 1.0, fade))
+
+
+## A projectile with "look": "clorinde_shot" (her pistol) or "clorinde_bolt" (`big`: Last Lightfall). Drawn turned
+## along the flight (+x is ahead) in two passes: `lit` = false lays a thin dark edge under it so it reads on bright
+## ground, `lit` = true (additive) the light: a tracer with a white-hot core and a needle for a head, a crackle of
+## Electro winding along it and a soft glow ahead. Its tail never reaches back past the muzzle it left.
+static func draw_shot(p: Projectile, n: Node2D, big: bool, lit: bool) -> void:
+	var k := clampf(p.radius / 5.0, 1.0, 2.0)
+	var length := (150.0 if big else 96.0) * (0.8 + 0.2 * k)
+	var tl := minf(length, p.global_position.distance_to(p.origin))
+	var col: Color = p.color
+	if not lit:
+		if tl > 2.0:
+			streak(n, Vector2(-tl * 0.9, 0), Vector2(4, 0), 0.0, 7.0 * k, Color(0.16, 0.05, 0.3, 0.0), Color(0.16, 0.05, 0.3, 0.55))
+		return
+	var glow := Vfx.glow()
+	var g := (30.0 if big else 22.0) * k
+	n.draw_texture_rect(glow, Rect2(Vector2(-g * 0.7, -g * 0.5), Vector2(g * 1.4, g)), false, Color(VIOLET, 0.55))
+	if tl > 2.0:
+		streak(n, Vector2(-tl, 0), Vector2.ZERO, 0.0, (10.0 if big else 7.0) * k, Color(VIOLET, 0.0), Color(VIOLET, 0.75))
+		streak(n, Vector2(-tl * 0.75, 0), Vector2.ZERO, 0.0, 3.4 * k, Color(col, 0.0), Color(col, 1.0))
+		streak(n, Vector2(-tl * 0.45, 0), Vector2(3, 0), 0.0, 1.6 * k, Color(1, 1, 1, 0.0), Color(1, 1, 1, 1.0))
+		# a crackle of Electro winding along it, new every other frame
+		var rng := RandomNumberGenerator.new()
+		rng.seed = p.net_id * 7919 + int(Engine.get_process_frames() / 2)
+		for f in (2 if big else 1):
+			var pts := PackedVector2Array([Vector2(-3, 0)])
+			var segs := 6
+			for i in range(1, segs + 1):
+				var x := -tl * 0.9 * float(i) / segs
+				pts.append(Vector2(x, rng.randf_range(-1.0, 1.0) * (5.0 if big else 3.6) * k * minf(float(i) / 2.0, 1.0)))
+			n.draw_polyline(pts, Color(PALE, 0.9 if big else 0.75), 1.2, true)
+	needle(n, Vector2(2, 0), Vector2.RIGHT, (13.0 if big else 9.0) * k, 4.0 * k, Color(1, 1, 1, 1))
+	n.draw_circle(Vector2(2, 0), 1.8 * k, Color(1, 1, 1, 1))
+
+
+## A pistol shot at `m` toward `dir`, `p` (0-1) through its life: a spike of light out of the barrel, a short
+## cross-flare and a white-hot point, over a soft violet glow. Gone in a tenth of a second.
 func _muzzle_flash(n: CanvasItem, m: Vector2, dir: Vector2, p: float) -> void:
-	var a := pow(1.0 - p, 1.5)
-	var grow := 0.55 + 0.45 * clampf(p / 0.25, 0.0, 1.0)
-	streak(n, m, m + dir * 46.0 * grow, 11.0 * a + 1.0, 0.0, Color(1.0, 0.97, 0.9, a), Color(VIOLET, 0.0))
-	star(n, m, 42.0 * grow * (1.0 - 0.4 * p), 27.0 * grow * (1.0 - 0.4 * p), Color(1.0, 1.0, 1.0, a))
-	n.draw_circle(m, 7.0 * a + 2.0, Color(1.0, 1.0, 1.0, a))
+	var a := pow(1.0 - p, 1.6)
+	var grow := 0.6 + 0.4 * clampf(p / 0.2, 0.0, 1.0)
+	var g := 30.0 * (1.0 - 0.3 * p)
+	n.draw_texture_rect(Vfx.glow(), Rect2(m - Vector2(g, g), Vector2(g, g) * 2.0), false, Color(VIOLET, 0.6 * a))
+	needle(n, m + dir * 10.0, dir, 30.0 * grow, 6.0 * a + 1.0, Color(1.0, 1.0, 1.0, a))
+	needle(n, m, dir.orthogonal(), 9.0 * grow, 2.5 * a + 0.5, Color(PALE, 0.85 * a))
+	n.draw_circle(m, 3.5 * a + 1.0, Color(1.0, 1.0, 1.0, a))
+
+
+## Last Lightfall: where this flicker's shot goes (at the target, from where she is).
+func _blink_aim() -> Vector2:
+	var u := unit(d.get("u", 0))
+	if u == null or u.global_position.distance_to(position) < 1.0:
+		return d.get("dir", Vector2.RIGHT)
+	return (u.global_position - position).normalized()
 
 
 ## Q: a fan of light from the pistol over the ground it blinds. Bright by the muzzle, fading with distance and

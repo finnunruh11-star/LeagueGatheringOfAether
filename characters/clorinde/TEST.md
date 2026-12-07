@@ -19,6 +19,7 @@ in the game). What it checks, with the numbers in `character.json`:
 | Sprite | Sockets `muzzle`, `sword_tip`, `sword_base`; sword clips carry blade paths for their trails; the Pact trail is crimson. Q's flash is on the muzzle of the cast's hit frame; pistol shots and R's shots start at the muzzle; W's release effect is given the blade. |
 | Lunge | At 11 angles her blade lies on the dash's line (within 0.5 degrees) with the streak ending in her hand; a hit that only grazes is still drawn along the dash. Sheets: the picture is turned. Model: she turns herself and stays upright. |
 | Model (`--models`) | Every clip has an animation with the same frames; sockets follow her to any facing (within 0.5 px of the rendered directions); her pistol arm points along the shot at any angle; a new clip is blended in over 0.1 s, Last Lightfall's flickers snap. |
+| Looks | No generic cast ring on her casts and no burst of lightning when E draws the pistol; W's crescent flies with no glow or trail and her cut leaves no sword trail; pistol shots wind up without a ring, fly as her tracer (so do R's) and strike with a small impact along the shot, which runs on through when they pierce. |
 | Sounds | Every `sound` effect names a file in `sfx/` that loads, and every file there is used. |
 
 The item test harness logs every hit, heal, status and Bond of Life change of a combo:
@@ -38,10 +39,12 @@ Practice on the Training Arena, check from several directions that:
 - Q's star sits on the pistol's muzzle and the fan of light starts there; nothing outlines the hit area.
 - W's crescent appears at the end of the cut, in front of the blade, and burns out at the end of its flight instead
   of vanishing; the Shade stands on the target's flank and its cut lands with its damage number.
-- The pistol spark of E, every pistol shot and R's shots come out of the muzzle.
+- Every pistol shot and R's shots come out of the muzzle with one clean spike of light, fly as a thin crackling tracer
+  and strike with a small, quick impact - nothing splatters, and nothing rings around her as she shoots.
 - The lunge's streak starts where she stood and stays attached to her sword hand all the way; the Pact lunge is
   crimson and ends in three cuts; the ring where she lands is under her feet.
-- Sword trails follow the blade (attacks, W, the lunge's landing) and freeze with her during hit-stop.
+- Sword trails follow the blade (attacks, the lunge's landing) and freeze with her during hit-stop; W's crescent flies
+  alone, with no trail behind it.
 - Starting to run, stopping and turning are animated, and walking out of an ability fades into the run.
 
 ## Rebuilding her art and sounds

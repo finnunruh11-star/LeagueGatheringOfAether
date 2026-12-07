@@ -74,7 +74,7 @@ const EFFECT_TYPES := [
 ]
 const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break", "on_wall"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).
-const ATTACK_EXTRA_KEYS := ["damage", "damage_type", "pierce", "pierce_range", "pierce_width", "pierce_silent", "leap", "leap_speed"]
+const ATTACK_EXTRA_KEYS := ["damage", "damage_type", "pierce", "pierce_range", "pierce_width", "pierce_silent", "pierce_line", "leap", "leap_speed"]
 ## Optional basic-attack keys for how an attack feels (plain values, see MODDING.md "How a basic attack feels").
 const ATTACK_FEEL_KEYS := ["windup_ratio", "lunge", "hitstop", "knock", "impact", "punch"]
 const ITEM_RARITIES := ["basic", "epic", "legendary", "mythic", "boots", "starter", "consumable", "jungle", "transform"]
@@ -403,6 +403,7 @@ static func build_character(pack: Dictionary, errors: PackedStringArray):
 		"color": parse_color(atk.get("projectile_color"), def.color.lightened(0.3)),
 		"size": float(atk.get("projectile_size", 7.0)),
 		"sprite": str(atk.get("projectile_sprite", "")),
+		"look": str(atk.get("projectile_look", "")),
 		"hit_vfx": str(atk.get("hit_vfx", "")),
 		"on_hit": atk.get("on_hit", []),
 		"char": id,
@@ -511,6 +512,8 @@ static func attack_override(raw: Dictionary, char_id: String) -> Dictionary:
 			"projectile_sprite":
 				out.sprite = str(v)
 				out.char = char_id
+			"projectile_look":
+				out.look = str(v)
 			"hit_vfx":
 				out.hit_vfx = str(v)
 			"on_hit":

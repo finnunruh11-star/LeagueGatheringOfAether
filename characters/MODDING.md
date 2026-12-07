@@ -45,7 +45,10 @@ Optional `attack` keys (numbers or expressions, checked when each attack starts)
 `damage_type` "physical" (default) / "magic" / "true" (or an expression returning one);
 `pierce` (true or an expression) also hits every enemy in a line behind the target for the same damage
 (no on-hit), `pierce_range` 350 long and `pierce_width` 60 wide; `pierce_silent` (true) draws that line without
-its sound, for an attack that brings its own.
+its sound, for an attack that brings its own; `pierce_line` (false) doesn't draw it at all - the attack's `on_hit`
+effects can draw their own (their context has `pierced` true and `pierce_range`).
+`projectile_look` (a name a character kit registered with `Kits.add_look`): the shot is drawn by the kit instead
+of as an orb with a trail (Clorinde's `clorinde_shot`).
 A `buff` can swap your basic attack for its duration (see `buff`'s `attack`).
 `leap` (true): a melee attack started from further away than melee range jumps to the target (across walls)
 and lands when it arrives, at `leap_speed` (1800) - e.g. a buff `"attack": {"leap": true}` with `"add":
@@ -155,6 +158,8 @@ More ability keys:
 - `"uninterruptible": true` - crowd control doesn't cancel the cast time (only death does).
 - `"show_windup": false` - no ring and arrow on the ground during the `cast_time`: for short wind-ups that the
   cast animation shows by itself (Clorinde's abilities). Bots still see the cast.
+- `"cast_fx": false` - no generic pulse (a ring and rising sparks around the caster) when it goes off, and no click
+  when its key is pressed: for abilities that bring their own effects and sounds (Clorinde's).
 - `"hide_aim": true` - the caster doesn't turn toward the target and the cast-time arrow doesn't point at it, so
   enemies can't tell where it goes (Wynn's E).
 - `"manual_recast": true` - casting doesn't open the `recast` by itself; a character kit opens it.
@@ -376,7 +381,7 @@ completely fires the `bond_cleared` trigger.
 ### Spawners
 | type | keys |
 |---|---|
-| `projectile` | `speed` 900, `range` (ability range), `radius` 12, `color`, `sprite` (an image in your folder, drawn instead of the orb; `sprite_size` its size in units, `spin` degrees per second it turns, e.g. G.'s thrown axe), `count` 1, `spread` (degrees, 360 = ring), `pierce` false/true/number, `stop_on_champion` (pierce, but stop at the first champion), `hit_radius` (collision radius if wider than the visual `radius`), `homing`, `returns` (boomerang; with `"return_hits": false` the way back hits nothing and `on_end` runs where it turns), `through_walls` (default true: projectiles fly over terrain; false stops them at walls), `affects` "enemies"/"allies"/"all", `hits_structures`, `offset` (it starts this far ahead along the aim: released in front of you, not inside you), `from_socket` (e.g. "muzzle": it leaves from that socket of your sprite in the cast's hit frame, see Sprites), `on_hit` [...], `on_end` [... when it stops] |
+| `projectile` | `speed` 900, `range` (ability range), `radius` 12, `color`, `sprite` (an image in your folder, drawn instead of the orb; `sprite_size` its size in units, `spin` degrees per second it turns, e.g. G.'s thrown axe), `count` 1, `spread` (degrees, 360 = ring), `pierce` false/true/number, `stop_on_champion` (pierce, but stop at the first champion), `hit_radius` (collision radius if wider than the visual `radius`), `homing`, `returns` (boomerang; with `"return_hits": false` the way back hits nothing and `on_end` runs where it turns), `through_walls` (default true: projectiles fly over terrain; false stops them at walls), `affects` "enemies"/"allies"/"all", `hits_structures`, `offset` (it starts this far ahead along the aim: released in front of you, not inside you), `from_socket` (e.g. "muzzle": it leaves from that socket of your sprite in the cast's hit frame, see Sprites), `plain` (true: only its `sprite` or orb - no glow, trail or sparkles behind it), `look` (a character kit draws it, see Kits: projectile looks), `on_hit` [...], `on_end` [... when it stops] |
 | `area` | instant explosion. `at` "pos" (default) / "self" / "target", `radius` 150, `delay` (shows a warning circle first), `scatter` (random offset), `angle` (cone toward the aim, e.g. 70), `affects`, `hits_structures`, `color`, `show` (false = no blast visual, for auras), `filter` "champions"/"minions"/"summons"/"non_champions", `offset` (move the center forward along your aim), `exclude_target`, `exclude_self`, `sort` "nearest"/"farthest"/"lowest_hp"/"lowest_hp_percent"/"champions_first"/"champions_lowest_hp"/"random", `max_targets`, `wards` (also hit wards - normally abilities ignore them), `inner_radius` (only units at least this far from the center: the outer ring; on a cone the aiming indicator marks it), `outer_cut` (only units closer than this), `effects` [... per unit inside]. `"shape": "cross"`: instead of a circle, `arms` (4) arms from the center turned `rotation` degrees from the aim (45 = an X), each `arm_length` (300) long and `arm_width` (120) wide at the center, thinning to a point (`"taper": false` keeps them straight); a unit counts when its hitbox touches an arm or the center (Lilly's Q). `"affects": "all"` also hits allies (friendly fire): the attacker gets no healing, kill credit or item procs from it, and an ally it kills counts as an execution |
 | `beam` | instant line from you. `length` (ability range), `width` 70, `delay`, `affects`, `effects` [...] |
 | `zone` | lingering circle. `radius` 160, `duration` 4, `interval` 0.5, `follow` (true = aura around you), `affects`, `effects` [... each tick], `on_expire` [...] |
@@ -604,6 +609,11 @@ More hooks any kit can install (all optional, champions without them pay nothing
   `charge_cancel`(ch, slot): charged abilities.
 - `cast_clip`(ch, ability, clip) -> String: swaps the clip a cast plays (Link's Light Arrow released in mid-air
   plays `bow_fire_air`). `trail_color`(unit, clip) -> Color: the color of a blade trail (see Sprites).
+- `show_windup`(unit) -> bool: false keeps the wind-up ring away right now (Clorinde's rapid pistol shots).
+- Projectile looks: `Kits.add_look(name, Callable(projectile, node, lit))` draws projectiles with `"look": name`
+  (an ability's `projectile`) or `"projectile_look": name` (an attack) on two nodes turned along the flight (+x ahead):
+  `lit` false is drawn normally, then `lit` true additively. `projectile.origin` is where it was released,
+  `projectile.look_data` what it was spawned with (an attack's shot also has `crit` and `pierce`).
 - `selected`(ch, slot, variant): the player picked a variant of a `select` ability.
 - `unit.damage_watchers[key] = Callable(unit, src, dealt, dtype, hit)`: told about every hit a unit takes,
   whoever deals it (Link's Stasis stores them as momentum). Remove the key when done.
@@ -695,15 +705,19 @@ abilities are plain JSON effects; the kit only adds looks, and any character can
   `shade` (a violet copy of the caster's own sword attack striking the target, `i` alternates its side), `vigil`,
   `coil` (`tier`, `dur`), `lunge` (`len`, `speed`, `tier`: the streak follows the caster's blade as drawn on each
   screen), `cut` (`i`; violet with a `tier` below 2, else crimson), `land` (`tier`), `bond`, `blink` (`i`), `fall`
-  `shot` (a pistol's muzzle flash) or `pierce` (in a projectile's `on_hit` with `"at": "origin"`: a needle of light
-  through the target along the shot). `at` is `self`, `target`, `pos` or `origin`; the numbers may be expressions.
+  `shot` (a pistol's muzzle flash) or `impact` (`"at": "target"` in a shot's `on_hit`: a small, quick strike along
+  the shot - a white-hot point, a short needle, a few sparks; bigger on a crit, and a piercing attack's tracer runs
+  on through). `at` is `self`, `target`, `pos` or `origin`; the numbers may be expressions.
   The effects sit on the weapons: the host sends where the caster's `muzzle`, `sword_tip` and `sword_base` sockets
   are in the cast's hit frame, every screen works them out again for the way it draws the caster (sheets or
   model), and lasting ones follow the sockets. They make no sound - sounds are ordinary `sound` effects next to
   them, so each belongs to a game moment.
-- Her sheets have some flashes painted into their frames (a pistol shot's muzzle flash, the crack under her feet
-  as she lunges); her 3D model (`--models`) doesn't. `shot` and those parts of `lunge` and `blink` are therefore
-  drawn only on screens that show the caster from its model (`unit.modelled()`).
+- `"rules": {"quiet_attack_sets": ["vigil"]}`: no wind-up ring under basic attacks while one of these animation sets
+  is on. Projectile looks `clorinde_shot` / `clorinde_bolt`: a tracer of light with a white-hot core, a needle head
+  and a crackle of Electro (her pistol shots and Last Lightfall's).
+- Her sheets have the crack under her feet as she lunges painted in; her 3D model (`--models`) doesn't, so `lunge`
+  draws it only on screens that show the caster from its model (`unit.modelled()`). Shot flashes are never painted
+  in: `shot` and `blink` draw them on every screen.
 - `"rules": {"cast_clips": [{"slot": "e", "clip": "cast_e_recast", "to": "cast_e_pact", "if": "bond >= max_hp"}]}`:
   a cast in `slot` that would play `clip` (its `anim`) plays `to` instead while `if` is true when the key is
   pressed (her lunge at full Bond of Life).

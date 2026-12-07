@@ -15,6 +15,10 @@ extends RefCounted
 ##   "rules": {"trail_colors": {"": "#e8dcff", "cast_e_pact": "#ff8fb0"}}
 ##       the color of the blade trail (a clip's "trail") per clip name, without its "@set" and "#variant" parts;
 ##       "" is every other clip.
+##   "rules": {"quiet_attack_sets": ["vigil"]}
+##       no wind-up ring under basic attacks while one of these animation sets is on (her rapid pistol shots).
+##   "look": "clorinde_shot" / "clorinde_bolt" on a projectile (or "projectile_look" on an attack)
+##       draws it as a tracer of light (ClorindeFx.draw_shot) instead of an orb with a trail.
 
 const NUMBERS := ["r", "ang", "len", "speed", "tier", "i", "dur"]
 const SOCKETS := ClorindeFx.SOCKETS      # fx key -> sprite socket
@@ -25,6 +29,8 @@ static var _blink_from := {}     # caster net id -> where its last "blink" effec
 static func register() -> void:
 	Kits.add_effect("clorinde_vfx", func(e: Dictionary, ctx: Dictionary) -> void: vfx(e, ctx))
 	Kits.add_fx("cfx", func(w: World, d: Dictionary) -> void: ClorindeFx.play(w, d))
+	Kits.add_look("clorinde_shot", func(p: Projectile, n: Node2D, lit: bool) -> void: ClorindeFx.draw_shot(p, n, false, lit))
+	Kits.add_look("clorinde_bolt", func(p: Projectile, n: Node2D, lit: bool) -> void: ClorindeFx.draw_shot(p, n, true, lit))
 
 
 static func install(ch: Champion) -> void:
@@ -39,6 +45,9 @@ static func install(ch: Champion) -> void:
 	if r is Dictionary and r.get("trail_colors") is Dictionary:
 		var colors: Dictionary = r.trail_colors
 		ch.hooks["trail_color"] = func(_u: Unit, clip: String) -> Color: return trail_color(colors, clip)
+	if r is Dictionary and r.get("quiet_attack_sets") is Array:
+		var sets: Array = r.quiet_attack_sets
+		ch.hooks["show_windup"] = func(u: Unit) -> bool: return u.anim != Unit.ANIM_ATTACK or not (u.anim_set in sets)
 
 
 static func scoreboard_rows(_ch: Champion) -> Array:
@@ -81,6 +90,14 @@ static func vfx(e: Dictionary, ctx: Dictionary) -> void:
 			d.p = c.global_position
 	if t is Unit and t != c:
 		d.u = t.net_id
+	# where the hit came from (an attack: the caster; a projectile: just behind where it was), a crit, a shot
+	# that goes through (an attack's "pierce": then "pr" is how far)
+	if ctx.get("origin") is Vector2:
+		d.o = ctx.origin
+	if ctx.get("crit_hit", false):
+		d.crit = true
+	if ctx.get("pierced", false):
+		d.pr = float(ctx.get("pierce_range", 350.0))
 	for key in NUMBERS:
 		if e.has(key):
 			d[key] = Effects.num(e[key], ctx, 0.0)

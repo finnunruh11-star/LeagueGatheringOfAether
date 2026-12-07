@@ -817,6 +817,7 @@ func perform_attack(t: Unit, _elapsed_windup: float) -> void:
 		var p = world.spawn("projectile", {
 			"pos": muzzle(), "dir": (t.global_position - global_position).normalized(), "team": team,
 			"radius": a.size * (1.4 if crit else 1.0) * (1.3 if pierce else 1.0), "color": a.color, "sprite": a.sprite, "char": a.char,
+			"look": str(a.get("look", "")), "crit": crit, "pierce": pierce,
 		})
 		p.init_attack(self, t, dmg, a.speed, crit)
 		p.attack = a
@@ -888,6 +889,9 @@ func land_attack(t, dmg: float, crit := false, a = null, pierce := false, shot_d
 		var c := attack_ctx(t, ad)
 		c.crit_hit = crit
 		c.onhit = true
+		c.pierced = pierce
+		if pierce:
+			c.pierce_range = Effects.num(ad.get("pierce_range"), c, 350.0)
 		Effects.run(ad.on_hit, c)
 	on_attack_hit(t, crit)
 
@@ -902,8 +906,10 @@ func _pierce(t: Unit, dmg: float, dtype: String, a: Dictionary, crit: bool, shot
 		dir = Vector2(facing, 0)
 	var ctx := attack_ctx(t, a)
 	var end := at + dir * Effects.num(a.get("pierce_range"), ctx, 350.0)
-	# "pierce_silent": the line is drawn without its sound (the attack brings its own).
-	world.fx("beam", {"from": at, "to": end, "color": a.color, "width": 10.0, "team": team, "silent": bool(a.get("pierce_silent", false))})
+	# "pierce_silent": the line is drawn without its sound (the attack brings its own); "pierce_line": false, not at
+	# all (the attack's on_hit draws its own, see the "pierced" value of its context).
+	if bool(a.get("pierce_line", true)):
+		world.fx("beam", {"from": at, "to": end, "color": a.color, "width": 10.0, "team": team, "silent": bool(a.get("pierce_silent", false))})
 	for u in world.query_line(at, end, Effects.num(a.get("pierce_width"), ctx, 60.0) * 0.5, team):
 		if u != t:
 			u.take_damage(dmg, self, dtype, {"vfx": attack_hit_style(a), "col": a.color, "dir": dir.angle(), "crit": crit, "aoe": true})
@@ -2826,6 +2832,10 @@ func _draw() -> void:
 
 func _draw_windup() -> void:
 	if dead or windup_left <= 0.0:
+		return
+	# A kit's "show_windup" hook can keep the ring away (an attack whose animation shows the wind-up well enough).
+	var hk = hooks.get("show_windup")
+	if hk is Callable and not bool(hk.call(self)):
 		return
 	var progress := clampf(1.0 - windup_left / windup_duration, 0.0, 1.0)
 	var col := Color(1.0, 0.42, 0.20, 0.9) if anim == ANIM_CAST else Color(1.0, 0.81, 0.35, 0.9)
