@@ -236,6 +236,7 @@ func _ready() -> void:
 	collider.shape = CircleShape2D.new()
 	add_child(collider)
 	if sprite_info != null:
+		Content.request_sprite(sprite_info)
 		sprite = AnimatedSprite2D.new()
 		sprite.sprite_frames = sprite_info.frames
 		sprite.animation = sprite_info.clips.idle[0].name + ("/0" if sprite_info.dirs > 1 else "")
@@ -1919,6 +1920,12 @@ func _procedural() -> bool:
 	return sprite_info == null or sprite_info.procedural
 
 
+## True while this unit's sprite sheets are still on their way (see Content.request_sprite): it is drawn as
+## its plain body until they arrive.
+func _art_loading() -> bool:
+	return sprite != null and int(sprite_info.load.pending) > 0
+
+
 func _body_offset() -> Vector2:
 	var up := Vector2(0, -lift)
 	if not _procedural():
@@ -2413,7 +2420,7 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 		sprite.position += Vector2(randf_range(-2.0, 2.0), randf_range(-1.0, 1.0))
 	sprite.scale = Vector2.ONE * info.scale * stats.size * _squash_scale()
 	sprite.modulate = Color(2.2, 2.2, 2.2) if flash > 0.0 else _tint()
-	sprite.visible = not dead or info.clips.has("death")
+	sprite.visible = (not dead or info.clips.has("death")) and not _art_loading()
 	_presented = true
 	if _fade != null and _fade.visible:
 		_fade_t -= delta
@@ -2518,7 +2525,7 @@ func _draw() -> void:
 	var pt := Time.get_ticks_usec() if Perf.on else 0
 	_draw_ground()
 	draw_set_transform(_body_offset(), 0.0, _squash_scale())
-	if sprite == null:
+	if sprite == null or _art_loading():
 		if stealth_look == 2:
 			draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color(1.0, 0.45, 0.9, 0.3 + 0.7 * pow(0.5 + 0.5 * sin(life * 11.0), 2.0)), 3.0, true)
 		else:

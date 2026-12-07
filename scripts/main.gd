@@ -45,16 +45,10 @@ func _on_match_started(cfg: Dictionary) -> void:
 	w.name = "World%d" % int(cfg.id)
 	_set_screen(w)
 	w.start(cfg)
-	if Game.cmdline.has("selftest"):
-		add_child(preload("res://scripts/selftest.gd").new())
-	if Game.cmdline.has("itemtest"):
-		add_child(preload("res://scripts/itemtest.gd").new())
-	if Game.cmdline.has("inputtest"):
-		add_child(preload("res://scripts/inputtest.gd").new())
-	if Game.cmdline.has("actiontest"):
-		add_child(preload("res://scripts/actiontest.gd").new())
-	if Game.cmdline.has("aitest"):
-		add_child(preload("res://scripts/aitest.gd").new())
+	# The test harnesses are only loaded when asked for: together they are a tenth of all the scripts.
+	for test in ["selftest", "itemtest", "inputtest", "actiontest", "aitest"]:
+		if Game.cmdline.has(test):
+			add_child(load("res://scripts/%s.gd" % test).new())
 
 
 func _set_screen(n: Node) -> void:

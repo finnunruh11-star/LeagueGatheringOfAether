@@ -131,6 +131,14 @@ func start(cfg: Dictionary) -> void:
 	local_peer = multiplayer.get_unique_id()
 	var me = cfg.players.get(local_peer)
 	local_team = int(me.team) if me != null else 0
+	# Only this match's characters keep their sprite sheets on the graphics card; theirs start loading now.
+	var cast := []
+	for p in cfg.players.values():
+		if not cast.has(str(p.character)):
+			cast.append(str(p.character))
+	Content.release_sprites(cast)
+	for cid in cast:
+		Content.request_character(Game.characters.get(cid))
 	var pt := Time.get_ticks_usec()
 	map = GameMap.new()
 	map.z_index = -10

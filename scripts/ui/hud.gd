@@ -774,6 +774,8 @@ func _process(_delta: float) -> void:
 		center_label.text = "YOU DIED\nRespawning in %d" % ceili(ch.respawn_timer)
 	elif ch != null and ch.recall_timer > 0.0:
 		center_label.text = "Recall starting..." if ch.recall_timer > 8.0 else "Recalling... %.1f" % ch.recall_timer
+	elif Content.loading_progress() < 1.0 and not world.ended:
+		center_label.text = "Loading characters... %d%%" % int(Content.loading_progress() * 100.0)
 	if ch != null and _tooltips_for != ch.char_id:
 		_tooltips_for = ch.char_id
 		_build_tooltips(ch)
@@ -1840,6 +1842,10 @@ static func portrait_texture(def: Dictionary) -> Texture2D:
 		return cache["__hud_portrait"]
 	var tex: Texture2D = def.get("portrait")
 	if tex == null and def.get("sprite") is Dictionary:
+		# No portrait file: it is cut from the idle sheet. While the loader has that sheet, ask again later.
+		var idle = def.sprite.get("clips", {}).get("idle")
+		if idle is Array and Content.clip_busy(def.sprite, idle[0]):
+			return null
 		tex = _sprite_portrait(def.sprite)
 	if cache is Dictionary:
 		cache["__hud_portrait"] = tex
@@ -1850,6 +1856,8 @@ static func portrait_texture(def: Dictionary) -> Texture2D:
 static func _sprite_portrait(info: Dictionary) -> Texture2D:
 	var clips = info.get("clips", {})
 	if not (clips is Dictionary) or not clips.has("idle"):
+		return null
+	if not Content.load_clip_now(info, clips.idle[0]):
 		return null
 	var anim: String = clips.idle[0].name
 	var dirs := int(info.get("dirs", 1))

@@ -367,7 +367,7 @@ static func build_character(pack: Dictionary, errors: PackedStringArray):
 		if raw != null:
 			errors.append(id + "/character.json: top level must be an object { ... }")
 		return null
-	var def := {"id": id, "pack": pack, "textures": {}}
+	var def := {"id": id, "pack": pack, "textures": {}, "sheets": {}}
 	def.name = str(raw.get("name", id.capitalize()))
 	def.title = str(raw.get("title", ""))
 	def.description = str(raw.get("description", ""))
@@ -747,9 +747,12 @@ static func _sprite(spec, def: Dictionary, errors: PackedStringArray):
 	var frames := SpriteFrames.new()
 	if frames.has_animation("default"):
 		frames.remove_animation("default")
+	# The sheets this sprite draws from (file names) and how many of them aren't loaded yet (shared by its forms).
+	var loading := {"pending": 0, "char": def.id, "sheets": []}
+	frames.set_meta("load", loading)
 	var info := {"frames": frames, "clips": {}, "scale": 1.0, "offset": Vector2.ZERO, "faces_left": false, "dirs": 1,
 		"first_dir": 0.0, "blend": 0.0, "linear": false, "procedural": true, "shadow": true, "top": 0.0, "sets": [],
-		"turn_rate": 0.0, "blend_out": 0.0, "socket_names": [], "socket_index": {}}
+		"turn_rate": 0.0, "blend_out": 0.0, "socket_names": [], "socket_index": {}, "load": loading}
 	if spec is String:
 		var tex := texture(def, spec)
 		if tex == null:
@@ -908,17 +911,25 @@ static func _socket_dirs(d, dirs: int, size: int) -> Array:
 
 
 ## One animation of a sprite sheet. Its frames are a row of the sheet ("row", from column
-## "start"); with several directions, each direction is the next row.
+## "start"); with several directions, each direction is the next row. The sheet itself is only decoded when
+## it is asked for (see request_sprite): here just its size is read from the file's header.
 static func _sprite_clip(frames: SpriteFrames, key: String, a: Dictionary, spec: Dictionary, dirs: int, def: Dictionary,
 		errors: PackedStringArray, loops: bool):
 	var sheet_name := str(a.get("sheet", spec.get("sheet", "spritesheet.png")))
-	var sheet := texture(def, sheet_name)
+	var sheet = _sheet(def, sheet_name)
 	if sheet == null:
 		errors.append("%s: sprite sheet '%s' not found" % [def.id, sheet_name])
 		return null
-	var fw := maxi(int(a.get("frame_width", spec.get("frame_width", sheet.get_width()))), 1)
-	var fh := maxi(int(a.get("frame_height", spec.get("frame_height", sheet.get_height()))), 1)
-	var cols: int = max(1, sheet.get_width() / fw)
+	var loading: Dictionary = frames.get_meta("load")
+	if not loading.sheets.has(sheet_name):
+		loading.sheets.append(sheet_name)
+		sheet.users.append(loading)
+		if int(sheet.state) != SHEET_LOADED:
+			loading.pending += 1
+	var size: Vector2i = sheet.size
+	var fw := maxi(int(a.get("frame_width", spec.get("frame_width", size.x))), 1)
+	var fh := maxi(int(a.get("frame_height", spec.get("frame_height", size.y))), 1)
+	var cols: int = max(1, size.x / fw)
 	var n := maxi(int(a.get("frames", 1)), 1)
 	var row := int(a.get("row", 0))
 	var start := int(a.get("start", 0))
@@ -930,10 +941,12 @@ static func _sprite_clip(frames: SpriteFrames, key: String, a: Dictionary, spec:
 		for i in n:
 			var idx := first + i
 			var at := AtlasTexture.new()
-			at.atlas = sheet
+			at.atlas = sheet.tex
 			at.region = Rect2((idx % cols) * fw, (idx / cols) * fh, fw, fh)
 			frames.add_frame(name, at)
-	return _clip_info(key, a, fw, fh, n, loops)
+	var clip := _clip_info(key, a, fw, fh, n, loops)
+	clip.sheet = sheet_name
+	return clip
 
 
 static func _clip_info(key: String, a: Dictionary, fw: int, fh: int, n: int, loops: bool) -> Dictionary:
@@ -985,19 +998,16 @@ static func texture(def: Dictionary, rel, _quiet := false) -> Texture2D:
 	var key := str(rel)
 	if def.textures.has(key):
 		return def.textures[key]
+	if def.get("sheets") is Dictionary and def.sheets.has(key):
+		# Also one of the character's sprite sheets: the same texture, loaded right now if it isn't yet.
+		load_sheet_now(def, key)
+		return def.sheets[key].tex
 	var tex: Texture2D = null
 	var bytes = def.pack.files.get(key)
 	if bytes is PackedByteArray:
 		var t0 := Time.get_ticks_usec()
 		var img := Image.new()
-		var err := ERR_FILE_UNRECOGNIZED
-		match key.get_extension().to_lower():
-			"png": err = img.load_png_from_buffer(bytes)
-			"jpg", "jpeg": err = img.load_jpg_from_buffer(bytes)
-			"webp": err = img.load_webp_from_buffer(bytes)
-			"bmp": err = img.load_bmp_from_buffer(bytes)
-			"svg": err = img.load_svg_from_buffer(bytes)
-		if err == OK:
+		if _decode(img, key, bytes) == OK:
 			tex = ImageTexture.create_from_image(img)
 			if Perf.on:
 				Perf.decode_usec += Time.get_ticks_usec() - t0
@@ -1005,6 +1015,276 @@ static func texture(def: Dictionary, rel, _quiet := false) -> Texture2D:
 				Perf.decode_pixels += img.get_width() * img.get_height()
 	def.textures[key] = tex
 	return tex
+
+
+static func _decode(img: Image, file: String, bytes: PackedByteArray) -> Error:
+	match file.get_extension().to_lower():
+		"png": return img.load_png_from_buffer(bytes)
+		"jpg", "jpeg": return img.load_jpg_from_buffer(bytes)
+		"webp": return img.load_webp_from_buffer(bytes)
+		"bmp": return img.load_bmp_from_buffer(bytes)
+		"svg": return img.load_svg_from_buffer(bytes)
+	return ERR_FILE_UNRECOGNIZED
+
+
+# ----------------------------------------------------------- sprite sheets ---
+# Sprite sheets are big (a rendered character is 150-500 megapixels), so building a character doesn't decode
+# them: _sheet() only reads their size. request_character() / request_sprite() queue them, and pump() - called
+# every frame by Game - decodes them on worker threads and hands the images to their textures a few per frame.
+# Units show their plain body while their sheets are on the way (Unit._art_loading).
+
+const SHEET_IDLE := 0       # not loaded and not asked for
+const SHEET_QUEUED := 1
+const SHEET_DECODING := 2   # with the worker threads right now
+const SHEET_LOADED := 3
+const SHEET_FAILED := 4
+const SHEET_BATCH_PIXELS := 96 * 1000 * 1000   # decoded images held in memory at once (about 400 MB)
+const SHEET_UPLOAD_USEC := 6000                # time per frame spent handing images to the graphics card
+
+static var _sheet_queue: Array = []
+static var _sheet_batch: Array = []
+static var _sheet_task := -1
+static var _sheet_next := 0
+static var _sheet_pixels := 0        # asked for since loading began / done, for loading_progress()
+static var _sheet_pixels_done := 0
+static var _sheet_began := 0
+
+
+## The record of a sprite sheet in the character's folder (null if there is no such file):
+## {char, key, bytes, tex, size, state (SHEET_*), deferred, users (the "load" entries of the sprites drawing from it)}.
+## A sprite's "load" entry names its sheets instead of holding these records, so the two don't keep each other alive.
+static func _sheet(def: Dictionary, file: String):
+	var sheets: Dictionary = def.sheets
+	if sheets.has(file):
+		return sheets[file]
+	var bytes = def.pack.files.get(file)
+	if not (bytes is PackedByteArray):
+		return null
+	var rec := {"char": def.id, "key": file, "bytes": bytes, "tex": null, "size": image_size(bytes, file.get_extension().to_lower()),
+		"state": SHEET_IDLE, "deferred": true, "users": []}
+	if rec.size.x > 0 and rec.size.y > 0:
+		rec.tex = ImageTexture.new()
+	else:
+		# Not a PNG or WebP (or a header this code can't read): decode it now to learn its size, as before.
+		var tex := texture(def, file)
+		if tex == null:
+			return null
+		def.textures.erase(file)
+		rec.tex = tex
+		rec.size = Vector2i(tex.get_size())
+		rec.state = SHEET_LOADED
+		rec.deferred = false
+	sheets[file] = rec
+	return rec
+
+
+## Width and height of a PNG or WebP image from its header, without decoding it (zero if it can't be read).
+static func image_size(bytes: PackedByteArray, ext: String) -> Vector2i:
+	if ext == "png":
+		if bytes.size() < 24 or bytes.slice(0, 8) != PackedByteArray([137, 80, 78, 71, 13, 10, 26, 10]) \
+				or bytes.slice(12, 16).get_string_from_ascii() != "IHDR":
+			return Vector2i.ZERO
+		return Vector2i(_big_endian_32(bytes, 16), _big_endian_32(bytes, 20))
+	if ext != "webp" or bytes.size() < 20 or bytes.slice(0, 4).get_string_from_ascii() != "RIFF" \
+			or bytes.slice(8, 12).get_string_from_ascii() != "WEBP":
+		return Vector2i.ZERO
+	match bytes.slice(12, 16).get_string_from_ascii():
+		"VP8 ":
+			if bytes.size() >= 30 and bytes.slice(23, 26) == PackedByteArray([157, 1, 42]):
+				return Vector2i(bytes.decode_u16(26) & 0x3fff, bytes.decode_u16(28) & 0x3fff)
+		"VP8L":
+			if bytes.size() >= 25 and bytes[20] == 0x2f:
+				var bits := bytes.decode_u32(21)
+				return Vector2i((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1)
+		"VP8X":
+			if bytes.size() >= 30 and not (bytes[20] & 2): # No animated WebP.
+				return Vector2i(1 + (bytes.decode_u32(24) & 0xffffff), 1 + (bytes.decode_u16(27) | (bytes[29] << 16)))
+	return Vector2i.ZERO
+
+
+static func _big_endian_32(bytes: PackedByteArray, offset: int) -> int:
+	return (bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]
+
+
+## Asks for the sheets of a sprite (a character's "sprite" or one of its "summon_sprites"). Cheap to call again.
+static func request_sprite(info) -> void:
+	if not (info is Dictionary) or not (info.get("load") is Dictionary) or int(info.load.pending) == 0:
+		return
+	var def = Game.characters.get(info.load.char)
+	if not (def is Dictionary) or not (def.get("sheets") is Dictionary):
+		return
+	for file in info.load.sheets:
+		var rec = def.sheets.get(file)
+		if rec != null and int(rec.state) == SHEET_IDLE:
+			if _sheet_queue.is_empty() and _sheet_batch.is_empty():
+				_sheet_pixels = 0
+				_sheet_pixels_done = 0
+				_sheet_began = Time.get_ticks_usec()
+				if Perf.on:
+					Perf.take_decode()
+			rec.state = SHEET_QUEUED
+			_sheet_queue.append(rec)
+			_sheet_pixels += int(rec.size.x) * int(rec.size.y)
+
+
+## Asks for everything a character is drawn with: its own sprite and those of its summons.
+static func request_character(def) -> void:
+	if not (def is Dictionary):
+		return
+	request_sprite(def.get("sprite"))
+	if def.get("summon_sprites") is Dictionary:
+		for s in def.summon_sprites.values():
+			request_sprite(s)
+
+
+## Frees the sheet textures of every character whose id isn't in `keep` (they load again when asked for), so
+## the graphics card only holds the characters of the current match.
+static func release_sprites(keep: Array) -> void:
+	var blank: Image = null
+	for id in Game.characters:
+		var def = Game.characters[id]
+		if id in keep or not (def is Dictionary) or not (def.get("sheets") is Dictionary):
+			continue
+		for rec in def.sheets.values():
+			if int(rec.state) == SHEET_QUEUED:
+				_sheet_queue.erase(rec)
+				_sheet_pixels -= int(rec.size.x) * int(rec.size.y)
+				rec.state = SHEET_IDLE
+			elif int(rec.state) == SHEET_LOADED and bool(rec.deferred):
+				if blank == null:
+					blank = Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
+				rec.tex.set_image(blank)
+				rec.state = SHEET_IDLE
+				for u in rec.users:
+					u.pending += 1
+
+
+## Forgets the sheets that are waiting (the content they belong to is being replaced).
+static func cancel_sprite_requests() -> void:
+	for rec in _sheet_queue:
+		rec.state = SHEET_IDLE
+	_sheet_queue.clear()
+
+
+## How much of the requested sprite sheets is loaded: 0..1, and 1 when nothing is on the way.
+static func loading_progress() -> float:
+	if _sheet_queue.is_empty() and _sheet_batch.is_empty():
+		return 1.0
+	return clampf(float(_sheet_pixels_done) / maxf(float(_sheet_pixels), 1.0), 0.0, 0.99)
+
+
+## Loads one sheet of a character right now, on the calling (main) thread. For the rare spot that needs the
+## pixels at once (a portrait cut from the idle sheet). False while the worker threads have it.
+static func load_sheet_now(def: Dictionary, file: String) -> bool:
+	var rec = def.sheets.get(file) if def.get("sheets") is Dictionary else null
+	return rec != null and _load_now(rec)
+
+
+## The record of the sheet that a clip of this sprite is on (null for a sprite made of a single image).
+static func _clip_sheet(info: Dictionary, clip: Dictionary):
+	if not clip.has("sheet") or not (info.get("load") is Dictionary):
+		return null
+	var def = Game.characters.get(info.load.char)
+	return def.sheets.get(clip.sheet) if def is Dictionary and def.get("sheets") is Dictionary else null
+
+
+## Like load_sheet_now, for the sheet of one clip of a sprite. True when its pixels can be read now.
+static func load_clip_now(info: Dictionary, clip: Dictionary) -> bool:
+	var rec = _clip_sheet(info, clip)
+	return _load_now(rec) if rec != null else not clip.has("sheet")
+
+
+## True while the worker threads are decoding the sheet of this clip (so load_clip_now can't have it yet).
+static func clip_busy(info: Dictionary, clip: Dictionary) -> bool:
+	var rec = _clip_sheet(info, clip)
+	return rec != null and int(rec.state) == SHEET_DECODING
+
+
+static func _load_now(rec: Dictionary) -> bool:
+	if int(rec.state) == SHEET_FAILED or int(rec.state) == SHEET_DECODING:
+		return false
+	if int(rec.state) == SHEET_LOADED:
+		return true
+	if int(rec.state) == SHEET_QUEUED:
+		_sheet_queue.erase(rec)
+		_sheet_pixels -= int(rec.size.x) * int(rec.size.y)
+	var img := Image.new()
+	rec.err = _decode(img, rec.key, rec.bytes)
+	rec.img = img
+	_finish_sheet(rec, false)
+	return int(rec.state) == SHEET_LOADED
+
+
+## Waits for the worker threads to finish the batch they have (the game is quitting).
+static func stop_sprite_loading() -> void:
+	_sheet_queue.clear()
+	if _sheet_task >= 0:
+		WorkerThreadPool.wait_for_group_task_completion(_sheet_task)
+		_sheet_task = -1
+	_sheet_batch.clear()
+
+
+## Call every frame. Decodes the queued sheets on the worker threads, one batch at a time, and gives the
+## finished images to their textures, for at most `budget_usec` per call so that frames stay short.
+static func pump(budget_usec := SHEET_UPLOAD_USEC) -> void:
+	if _sheet_batch.is_empty():
+		if _sheet_queue.is_empty():
+			return
+		var px := 0
+		while not _sheet_queue.is_empty() and (px < SHEET_BATCH_PIXELS or _sheet_batch.is_empty()):
+			var rec: Dictionary = _sheet_queue.pop_front()
+			rec.state = SHEET_DECODING
+			_sheet_batch.append(rec)
+			px += int(rec.size.x) * int(rec.size.y)
+		_sheet_next = 0
+		_sheet_task = WorkerThreadPool.add_group_task(_decode_sheet, _sheet_batch.size(), -1, true, "Sprite sheets")
+		return
+	if _sheet_task >= 0:
+		if not WorkerThreadPool.is_group_task_completed(_sheet_task):
+			return
+		WorkerThreadPool.wait_for_group_task_completion(_sheet_task)
+		_sheet_task = -1
+	var t0 := Time.get_ticks_usec()
+	while _sheet_next < _sheet_batch.size():
+		_finish_sheet(_sheet_batch[_sheet_next], true)
+		_sheet_next += 1
+		if Time.get_ticks_usec() - t0 >= budget_usec:
+			return
+	_sheet_batch.clear()
+	if _sheet_queue.is_empty() and Perf.on:
+		Perf.step("sprites: loaded the requested sheets", _sheet_began, Perf.take_decode() + "; " + Perf.memory())
+
+
+## Worker thread: decodes sheet `i` of the batch. Each record is only touched by the one thread that has it.
+static func _decode_sheet(i: int) -> void:
+	var rec: Dictionary = _sheet_batch[i]
+	var t0 := Time.get_ticks_usec()
+	var img := Image.new()
+	rec.err = _decode(img, rec.key, rec.bytes)
+	rec.img = img
+	rec.usec = Time.get_ticks_usec() - t0
+
+
+## Main thread: gives a decoded sheet to its texture and tells the sprites that were waiting for it.
+static func _finish_sheet(rec: Dictionary, counted: bool) -> void:
+	var img: Image = rec.img
+	rec.erase("img")
+	var px := int(rec.size.x) * int(rec.size.y)
+	if counted:
+		_sheet_pixels_done += px
+	if int(rec.err) != OK or img == null or img.is_empty():
+		# The sprites keep waiting, so their units keep showing the plain body instead of nothing.
+		rec.state = SHEET_FAILED
+		push_warning("[content] %s: could not decode sprite sheet '%s'" % [rec.char, rec.key])
+		return
+	rec.tex.set_image(img)
+	rec.state = SHEET_LOADED
+	for u in rec.users:
+		u.pending = maxi(int(u.pending) - 1, 0)
+	if Perf.on:
+		Perf.decode_usec += int(rec.get("usec", 0))
+		Perf.decode_count += 1
+		Perf.decode_pixels += px
 
 
 static func char_texture(char_id: String, rel) -> Texture2D:

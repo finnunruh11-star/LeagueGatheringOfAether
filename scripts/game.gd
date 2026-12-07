@@ -114,6 +114,14 @@ func is_host() -> bool:
 	return multiplayer.is_server()
 
 
+func _process(_delta: float) -> void:
+	Content.pump()
+
+
+func _exit_tree() -> void:
+	Content.stop_sprite_loading()
+
+
 ## F11 or Alt+Enter toggle fullscreen from any screen (menus, lobby and matches).
 func _input(event: InputEvent) -> void:
 	var k := event as InputEventKey
@@ -153,6 +161,7 @@ func _sync_fullscreen_mouse() -> void:
 func reload_content() -> void:
 	var pt := Time.get_ticks_usec()
 	var began := pt
+	Content.cancel_sprite_requests()
 	content_errors = PackedStringArray()
 	character_packs = Content.read_character_packs(content_errors)
 	if Perf.on:
@@ -413,6 +422,7 @@ func _rpc_kicked(reason: String) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_content_begin() -> void:
+	Content.cancel_sprite_requests()
 	characters.clear()
 	character_packs.clear()
 	content_errors = PackedStringArray()
