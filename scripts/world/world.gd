@@ -131,8 +131,11 @@ func start(cfg: Dictionary) -> void:
 	local_peer = multiplayer.get_unique_id()
 	var me = cfg.players.get(local_peer)
 	local_team = int(me.team) if me != null else 0
-	# Only this match's characters keep their sprite sheets on the graphics card; theirs start loading now.
+	# Only this match's characters keep their sprite sheets on the graphics card; theirs start loading now,
+	# your own first.
 	var cast := []
+	if me != null:
+		cast.append(str(me.character))
 	for p in cfg.players.values():
 		if not cast.has(str(p.character)):
 			cast.append(str(p.character))

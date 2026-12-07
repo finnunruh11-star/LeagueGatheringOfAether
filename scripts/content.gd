@@ -1082,13 +1082,12 @@ const SHEET_QUEUED := 1
 const SHEET_DECODING := 2   # with the worker threads right now
 const SHEET_LOADED := 3
 const SHEET_FAILED := 4
-const SHEET_BATCH_PIXELS := 96 * 1000 * 1000   # decoded images held in memory at once (about 400 MB)
-const SHEET_UPLOAD_USEC := 6000                # time per frame spent handing images to the graphics card
+const SHEET_BUSY_PIXELS := 256 * 1000 * 1000   # decoded or being decoded at once (about 1 GB of memory)
+const SHEET_UPLOAD_USEC := 8000                # time per frame spent handing images to the graphics card
 
 static var _sheet_queue: Array = []
-static var _sheet_batch: Array = []
-static var _sheet_task := -1
-static var _sheet_next := 0
+static var _sheet_busy: Array = []   # with the worker threads, or decoded and waiting for their turn below
+static var _sheet_busy_pixels := 0
 static var _sheet_pixels := 0        # asked for since loading began / done, for loading_progress()
 static var _sheet_pixels_done := 0
 static var _sheet_began := 0
@@ -1160,7 +1159,7 @@ static func request_sprite(info) -> void:
 	for file in info.load.sheets:
 		var rec = def.sheets.get(file)
 		if rec != null and int(rec.state) == SHEET_IDLE:
-			if _sheet_queue.is_empty() and _sheet_batch.is_empty():
+			if _sheet_queue.is_empty() and _sheet_busy.is_empty():
 				_sheet_pixels = 0
 				_sheet_pixels_done = 0
 				_sheet_began = Time.get_ticks_usec()
@@ -1212,7 +1211,7 @@ static func cancel_sprite_requests() -> void:
 
 ## How much of the requested sprite sheets is loaded: 0..1, and 1 when nothing is on the way.
 static func loading_progress() -> float:
-	if _sheet_queue.is_empty() and _sheet_batch.is_empty():
+	if _sheet_queue.is_empty() and _sheet_busy.is_empty():
 		return 1.0
 	return clampf(float(_sheet_pixels_done) / maxf(float(_sheet_pixels), 1.0), 0.0, 0.99)
 
@@ -1259,55 +1258,51 @@ static func _load_now(rec: Dictionary) -> bool:
 	return int(rec.state) == SHEET_LOADED
 
 
-## Waits for the worker threads to finish the batch they have (the game is quitting).
+## Waits for the worker threads to finish the sheets they have (the game is quitting).
 static func stop_sprite_loading() -> void:
 	_sheet_queue.clear()
-	if _sheet_task >= 0:
-		WorkerThreadPool.wait_for_group_task_completion(_sheet_task)
-		_sheet_task = -1
-	_sheet_batch.clear()
+	for rec in _sheet_busy:
+		WorkerThreadPool.wait_for_task_completion(int(rec.task))
+	_sheet_busy.clear()
+	_sheet_busy_pixels = 0
 
 
-## Call every frame. Decodes the queued sheets on the worker threads, one batch at a time, and gives the
-## finished images to their textures, for at most `budget_usec` per call so that frames stay short.
+## Call every frame. Hands queued sheets to the worker threads (as many as there are processors to spare and
+## memory allows) and gives the finished images to their textures, for at most `budget_usec` per call so that
+## frames stay short.
 static func pump(budget_usec := SHEET_UPLOAD_USEC) -> void:
-	if _sheet_batch.is_empty():
-		if _sheet_queue.is_empty():
-			return
-		var px := 0
-		while not _sheet_queue.is_empty() and (px < SHEET_BATCH_PIXELS or _sheet_batch.is_empty()):
-			var rec: Dictionary = _sheet_queue.pop_front()
-			rec.state = SHEET_DECODING
-			_sheet_batch.append(rec)
-			px += int(rec.size.x) * int(rec.size.y)
-		_sheet_next = 0
-		_sheet_task = WorkerThreadPool.add_group_task(_decode_sheet, _sheet_batch.size(), -1, true, "Sprite sheets")
+	var threads := maxi(OS.get_processor_count() / 2, 2)
+	while not _sheet_queue.is_empty() and _sheet_busy.size() < threads \
+			and (_sheet_busy_pixels < SHEET_BUSY_PIXELS or _sheet_busy.is_empty()):
+		var rec: Dictionary = _sheet_queue.pop_front()
+		rec.state = SHEET_DECODING
+		rec.task = WorkerThreadPool.add_task(_decode_sheet.bind(rec), true, "Sprite sheet")
+		_sheet_busy.append(rec)
+		_sheet_busy_pixels += int(rec.size.x) * int(rec.size.y)
+	if _sheet_busy.is_empty():
 		return
-	if _sheet_task >= 0:
-		if not WorkerThreadPool.is_group_task_completed(_sheet_task):
-			return
-		WorkerThreadPool.wait_for_group_task_completion(_sheet_task)
-		_sheet_task = -1
 	var t0 := Time.get_ticks_usec()
-	while _sheet_next < _sheet_batch.size():
-		_finish_sheet(_sheet_batch[_sheet_next], true)
-		_sheet_next += 1
-		if Time.get_ticks_usec() - t0 >= budget_usec:
-			return
-	_sheet_batch.clear()
-	if _sheet_queue.is_empty() and Perf.on:
+	var i := 0
+	while i < _sheet_busy.size() and Time.get_ticks_usec() - t0 < budget_usec:
+		var rec: Dictionary = _sheet_busy[i]
+		if not WorkerThreadPool.is_task_completed(int(rec.task)):
+			i += 1
+			continue
+		WorkerThreadPool.wait_for_task_completion(int(rec.task))
+		_sheet_busy.remove_at(i)
+		_sheet_busy_pixels -= int(rec.size.x) * int(rec.size.y)
+		_finish_sheet(rec, true)
+	if _sheet_busy.is_empty() and _sheet_queue.is_empty() and Perf.on:
 		Perf.step("sprites: loaded the requested sheets", _sheet_began, Perf.take_decode() + "; " + Perf.memory())
 
 
-## Worker thread: decodes sheet `i` of the batch. Each record is only touched by the one thread that has it.
-static func _decode_sheet(i: int) -> void:
-	var rec: Dictionary = _sheet_batch[i]
+## Worker thread: decodes one sheet. Its record is only touched by this thread until the task is done.
+static func _decode_sheet(rec: Dictionary) -> void:
 	var t0 := Time.get_ticks_usec()
 	var img := Image.new()
 	rec.err = _decode(img, rec.key, rec.bytes)
 	rec.img = img
 	rec.usec = Time.get_ticks_usec() - t0
-
 
 ## Main thread: gives a decoded sheet to its texture and tells the sprites that were waiting for it.
 static func _finish_sheet(rec: Dictionary, counted: bool) -> void:
