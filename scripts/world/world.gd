@@ -37,6 +37,7 @@ var jungle: Jungle = null
 var entities := {}
 var units: Array = []
 var structures: Array = []
+var removed := 0           # how many entities have left the match so far (who keeps lists of units compares it)
 var champions := {}
 var dematerializer_armed := false
 var next_id := 1
@@ -418,6 +419,7 @@ func _remove(id: int) -> void:
 	if e is Unit:
 		units.erase(e)
 		structures.erase(e)
+	removed += 1
 	e.queue_free()
 
 
