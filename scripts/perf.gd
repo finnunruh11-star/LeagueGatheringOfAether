@@ -4,7 +4,9 @@ extends RefCounted
 ## `Perf.on` check where it is used.
 ##   [load] lines: how long each step of loading content, joining a host and starting a match took.
 ##   [tick] lines: what the simulation ("sim", per physics tick) and the visuals ("draw", per drawn frame) cost
-##   per system - the average, each system's own worst, and what the single slowest tick was spent on.
+##   per system - the average, each system's own worst, what the single slowest tick was spent on, and the
+##   average over just the ticks that went over budget ("when over").
+##   [slow] lines: single calls that took longer than --perf_slow=<ms> (default 5): which unit, bot or path.
 ## Names starting with ">" are a part of another entry (">path" runs inside "units.*"), so they aren't
 ## counted again in the totals. "(other)" is script time in nodes that don't report themselves.
 
@@ -12,6 +14,7 @@ const BUDGET_MS := 1000.0 / 60.0
 
 static var on := false
 static var every := 30.0             # seconds of simulation between [tick] reports
+static var slow_usec := 5000         # single calls longer than this are reported as [slow] lines
 static var decode_usec := 0          # image decoding since the last take_decode()
 static var decode_count := 0
 static var decode_pixels := 0
@@ -20,7 +23,7 @@ static var _draw := _group()
 
 
 static func _group() -> Dictionary:
-	return {"cur": {}, "sum": {}, "peak": {}, "n": 0, "total": 0, "worst": 0, "worst_parts": {}, "over": 0, "t0": 0}
+	return {"cur": {}, "sum": {}, "peak": {}, "n": 0, "total": 0, "worst": 0, "worst_parts": {}, "over": 0, "over_sum": {}, "t0": 0}
 
 
 ## Runs after every other node each tick and frame, to see how long all of them took together.
@@ -68,6 +71,8 @@ static func setup(tree: SceneTree, cmdline: Dictionary) -> void:
 	on = true
 	if str(cmdline.perf).is_valid_float():
 		every = maxf(float(cmdline.perf), 1.0)
+	if str(cmdline.get("perf_slow", "")).is_valid_float():
+		slow_usec = int(maxf(float(cmdline.perf_slow), 0.1) * 1000.0)
 	_tail = Tail.new()
 	tree.root.add_child.call_deferred(_tail)
 
@@ -92,6 +97,11 @@ static func draw(name: StringName, since: int) -> int:
 	var cur: Dictionary = _draw.cur
 	cur[name] = int(cur.get(name, 0)) + now - since
 	return now
+
+
+## Prints a [slow] line for one call that took `usec` (callers check it against slow_usec first).
+static func slow(what: String, usec: int, detail := "") -> void:
+	print("[slow] %s: %.1f ms%s" % [what, usec / 1000.0, "" if detail == "" else "  (" + detail + ")"])
 
 
 ## Prints a [load] line for a step that started at `since`. Returns now.
@@ -152,6 +162,9 @@ static func _fold(g: Dictionary) -> void:
 	g.total += total
 	if total > BUDGET_MS * 1000.0:
 		g.over += 1
+		var over_sum: Dictionary = g.over_sum
+		for k in cur:
+			over_sum[k] = int(over_sum.get(k, 0)) + int(cur[k])
 	if total > int(g.worst):
 		g.worst = total
 		g.worst_parts = cur.duplicate()
@@ -173,12 +186,15 @@ static func _print_group(label: String, unit: String, g: Dictionary) -> void:
 			g.worst / 1000.0, BUDGET_MS, g.over])
 		var names: Array = g.sum.keys()
 		names.sort_custom(func(a, b): return int(g.sum[a]) > int(g.sum[b]))
+		var over: int = g.over
 		for k in names:
-			print("[tick]   %-18s avg=%7.3f  own worst=%7.2f  in slowest=%7.2f" % [k, int(g.sum[k]) / 1000.0 / n,
-				int(g.peak.get(k, 0)) / 1000.0, int(g.worst_parts.get(k, 0)) / 1000.0])
+			print("[tick]   %-18s avg=%7.3f  own worst=%7.2f  in slowest=%7.2f%s" % [k, int(g.sum[k]) / 1000.0 / n,
+				int(g.peak.get(k, 0)) / 1000.0, int(g.worst_parts.get(k, 0)) / 1000.0,
+				"" if over == 0 else "  when over=%7.2f" % (int(g.over_sum.get(k, 0)) / 1000.0 / over)])
 	g.sum = {}
 	g.peak = {}
 	g.worst_parts = {}
+	g.over_sum = {}
 	g.n = 0
 	g.total = 0
 	g.worst = 0

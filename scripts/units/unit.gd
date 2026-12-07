@@ -273,7 +273,9 @@ func _physics_process(delta: float) -> void:
 		return
 	var t0 := Time.get_ticks_usec()
 	_simulate(delta)
-	Perf.sim(StringName("units." + kind), t0)
+	var took := Perf.sim(StringName("units." + kind), t0) - t0
+	if took > Perf.slow_usec:
+		Perf.slow("%s %s" % [kind, display_name], took, "at %.0f, %.0f" % [global_position.x, global_position.y])
 
 
 func _simulate(delta: float) -> void:

@@ -164,10 +164,13 @@ func tick(delta: float) -> void:
 	if me.dead or world == null:
 		return
 	var t0 := Time.get_ticks_usec()
+	var thinks := think_t - delta <= 0.0
 	_tick(delta)
 	cost_usec += Time.get_ticks_usec() - t0
 	if Perf.on:
-		Perf.sim(&">bot brain", t0)
+		var took := Perf.sim(&">bot brain", t0) - t0
+		if took > Perf.slow_usec:
+			Perf.slow("bot %s (%s)" % [me.player_name, me.char_id], took, "%s, mode %s" % ["deciding" if thinks else "reacting", mode])
 
 
 func _tick(delta: float) -> void:

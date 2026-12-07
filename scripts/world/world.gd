@@ -2292,10 +2292,14 @@ func _process(delta: float) -> void:
 		rmb_timer -= delta
 		if rmb_timer <= 0.0:
 			_right_click(false)
-	# The punch spring (w = 30/s, damping 0.6), on top of the shake.
-	_punch_v += (-900.0 * _punch - 36.0 * _punch_v) * minf(delta, 0.05)
-	_punch += _punch_v * minf(delta, 0.05)
-	if _punch.length_squared() < 0.01 and _punch_v.length_squared() < 1.0:
+	# The punch spring (w = 30/s, damping 0.6), on top of the shake. Taken in one step, a frame longer than about
+	# 1/27 s makes it swing wider each time until the camera is lost, so long frames are taken in several steps.
+	var spring_dt := minf(delta, 0.05)
+	var spring_steps := 1 if spring_dt <= 0.02 else ceili(spring_dt * 60.0)
+	for k in spring_steps:
+		_punch_v += (-900.0 * _punch - 36.0 * _punch_v) * (spring_dt / spring_steps)
+		_punch += _punch_v * (spring_dt / spring_steps)
+	if (_punch.length_squared() < 0.01 and _punch_v.length_squared() < 1.0) or not _punch.is_finite() or not _punch_v.is_finite():
 		_punch = Vector2.ZERO
 		_punch_v = Vector2.ZERO
 	if _shake > 0.2:
