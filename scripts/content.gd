@@ -1154,6 +1154,11 @@ static func _hash_job(i: int) -> void:
 # them: _sheet() only reads their size. request_character() / request_sprite() queue them, and pump() - called
 # every frame by Game - decodes them on worker threads and hands the images to their textures a few per frame.
 # Units show their plain body while their sheets are on the way (Unit._art_loading).
+#
+# A sheet as it comes out of its file takes four bytes of video memory a pixel, and the characters of one match
+# can need more of it than a graphics card has. So sheets are also kept in the card's own compressed format
+# (BPTC: one byte a pixel, close to the original) - see "compact copies" below. A sheet that has such a copy is
+# loaded from it, which is also much quicker than decoding its file; one that has none yet is loaded as before.
 
 const SHEET_IDLE := 0       # not loaded and not asked for
 const SHEET_QUEUED := 1
@@ -1169,6 +1174,10 @@ static var _sheet_busy_pixels := 0
 static var _sheet_pixels := 0        # asked for since loading began / done, for loading_progress()
 static var _sheet_pixels_done := 0
 static var _sheet_began := 0
+static var _sheet_compact := 0       # of the sheets loaded since loading began, those that came from compact copies
+## Sheets are loaded by the time request_sprite() returns (the worker threads still do the work). The test
+## harnesses set it: their checks look at what a unit shows, which is its plain body while its art is on the way.
+static var wait_for_sprites := false
 
 
 ## The record of a sprite sheet in the character's folder (null if there is no such file):
@@ -1237,15 +1246,29 @@ static func request_sprite(info) -> void:
 	for file in info.load.sheets:
 		var rec = def.sheets.get(file)
 		if rec != null and int(rec.state) == SHEET_IDLE:
-			if _sheet_queue.is_empty() and _sheet_busy.is_empty():
-				_sheet_pixels = 0
-				_sheet_pixels_done = 0
-				_sheet_began = Time.get_ticks_usec()
-				if Perf.on:
-					Perf.take_decode()
-			rec.state = SHEET_QUEUED
-			_sheet_queue.append(rec)
+			_queue_sheet(rec)
 			_sheet_pixels += int(rec.size.x) * int(rec.size.y)
+	if wait_for_sprites:
+		finish_sprite_loading()
+
+
+## Returns once every sheet that has been asked for is loaded.
+static func finish_sprite_loading() -> void:
+	while not _sheet_queue.is_empty() or not _sheet_busy.is_empty():
+		pump(1000000)
+		OS.delay_msec(1)
+
+
+static func _queue_sheet(rec: Dictionary) -> void:
+	if _sheet_queue.is_empty() and _sheet_busy.is_empty():
+		_sheet_pixels = 0
+		_sheet_pixels_done = 0
+		_sheet_compact = 0
+		_sheet_began = Time.get_ticks_usec()
+		if Perf.on:
+			Perf.take_decode()
+	rec.state = SHEET_QUEUED
+	_sheet_queue.append(rec)
 
 
 ## Asks for everything a character is drawn with: its own sprite and those of its summons. A character that
@@ -1271,9 +1294,12 @@ static func release_sprites(keep: Array) -> void:
 		for rec in def.sheets.values():
 			if int(rec.state) == SHEET_QUEUED:
 				_sheet_queue.erase(rec)
-				_sheet_pixels -= int(rec.size.x) * int(rec.size.y)
-				rec.state = SHEET_IDLE
-			elif int(rec.state) == SHEET_LOADED and bool(rec.deferred):
+				if rec.erase("swap"):
+					rec.state = SHEET_LOADED   # it was only being exchanged: its texture is there, and goes below
+				else:
+					_sheet_pixels -= int(rec.size.x) * int(rec.size.y)
+					rec.state = SHEET_IDLE
+			if int(rec.state) == SHEET_LOADED and bool(rec.deferred):
 				if blank == null:
 					blank = Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
 				rec.tex.set_image(blank)
@@ -1285,13 +1311,15 @@ static func release_sprites(keep: Array) -> void:
 ## Forgets the sheets that are waiting (the content they belong to is being replaced).
 static func cancel_sprite_requests() -> void:
 	for rec in _sheet_queue:
-		rec.state = SHEET_IDLE
+		rec.state = SHEET_LOADED if rec.erase("swap") else SHEET_IDLE
 	_sheet_queue.clear()
+	_compact_jobs.clear()
 
 
 ## How much of the requested sprite sheets is loaded: 0..1, and 1 when nothing is on the way.
 static func loading_progress() -> float:
-	if _sheet_queue.is_empty() and _sheet_busy.is_empty():
+	var waiting := func(rec): return not rec.has("swap")    # an exchange has its old texture to show meanwhile
+	if not _sheet_queue.any(waiting) and not _sheet_busy.any(waiting):
 		return 1.0
 	return clampf(float(_sheet_pixels_done) / maxf(float(_sheet_pixels), 1.0), 0.0, 0.99)
 
@@ -1330,16 +1358,17 @@ static func _load_now(rec: Dictionary) -> bool:
 		return true
 	if int(rec.state) == SHEET_QUEUED:
 		_sheet_queue.erase(rec)
-		_sheet_pixels -= int(rec.size.x) * int(rec.size.y)
-	var img := Image.new()
-	rec.err = _decode(img, rec.key, rec.bytes)
-	rec.img = img
+		if not rec.has("swap"):
+			_sheet_pixels -= int(rec.size.x) * int(rec.size.y)
+	rec.want_compact = compact()
+	rec.img = _sheet_image(rec)
 	_finish_sheet(rec, false)
 	return int(rec.state) == SHEET_LOADED
 
 
 ## Waits for the worker threads to finish the sheets they have (the game is quitting).
 static func stop_sprite_loading() -> void:
+	stop_compacting()
 	_sheet_queue.clear()
 	for rec in _sheet_busy:
 		WorkerThreadPool.wait_for_task_completion(int(rec.task))
@@ -1356,9 +1385,11 @@ static func pump(budget_usec := SHEET_UPLOAD_USEC) -> void:
 			and (_sheet_busy_pixels < SHEET_BUSY_PIXELS or _sheet_busy.is_empty()):
 		var rec: Dictionary = _sheet_queue.pop_front()
 		rec.state = SHEET_DECODING
+		rec.want_compact = compact()
 		rec.task = WorkerThreadPool.add_task(_decode_sheet.bind(rec), true, "Sprite sheet")
 		_sheet_busy.append(rec)
 		_sheet_busy_pixels += int(rec.size.x) * int(rec.size.y)
+	_pump_compact()
 	if _sheet_busy.is_empty():
 		return
 	var t0 := Time.get_ticks_usec()
@@ -1373,37 +1404,291 @@ static func pump(budget_usec := SHEET_UPLOAD_USEC) -> void:
 		_sheet_busy_pixels -= int(rec.size.x) * int(rec.size.y)
 		_finish_sheet(rec, true)
 	if _sheet_busy.is_empty() and _sheet_queue.is_empty() and Perf.on:
-		Perf.step("sprites: loaded the requested sheets", _sheet_began, Perf.take_decode() + "; " + Perf.memory())
+		Perf.step("sprites: loaded the requested sheets", _sheet_began, "%s, %d of them compact copies; %s" % [Perf.take_decode(), _sheet_compact, Perf.memory()])
 
 
-## Worker thread: decodes one sheet. Its record is only touched by this thread until the task is done.
+## Worker thread: gets the image of one sheet. Its record is only touched by this thread until the task is done.
 static func _decode_sheet(rec: Dictionary) -> void:
 	var t0 := Time.get_ticks_usec()
+	rec.img = _sheet_image(rec)
+	rec.usec = Time.get_ticks_usec() - t0
+
+
+## The image for a sheet's texture: its compact copy if one is wanted (rec.want_compact) and there, else the
+## file decoded. Leaves the outcome in rec.err and rec.compact. Any thread.
+static func _sheet_image(rec: Dictionary) -> Image:
+	rec.compact = false
+	if bool(rec.want_compact):
+		if not rec.has("copy"):
+			rec.copy = _compact_path(rec.bytes)
+		var copy := _read_compact(str(rec.copy))
+		if copy != null:
+			rec.compact = true
+			rec.err = OK
+			return copy
 	var img := Image.new()
 	rec.err = _decode(img, rec.key, rec.bytes)
-	rec.img = img
-	rec.usec = Time.get_ticks_usec() - t0
+	return img
 
 ## Main thread: gives a decoded sheet to its texture and tells the sprites that were waiting for it.
 static func _finish_sheet(rec: Dictionary, counted: bool) -> void:
 	var img: Image = rec.img
 	rec.erase("img")
 	var px := int(rec.size.x) * int(rec.size.y)
-	if counted:
+	if counted and not rec.has("swap"):
 		_sheet_pixels_done += px
 	if int(rec.err) != OK or img == null or img.is_empty():
+		if rec.erase("swap"):
+			rec.state = SHEET_LOADED    # the exchange failed: the texture it has stays
+			return
 		# The sprites keep waiting, so their units keep showing the plain body instead of nothing.
 		rec.state = SHEET_FAILED
 		push_warning("[content] %s: could not decode sprite sheet '%s'" % [rec.char, rec.key])
 		return
 	rec.tex.set_image(img)
 	rec.state = SHEET_LOADED
-	for u in rec.users:
-		u.pending = maxi(int(u.pending) - 1, 0)
+	if bool(rec.compact):
+		_sheet_compact += 1
+	if not rec.erase("swap"):
+		for u in rec.users:
+			u.pending = maxi(int(u.pending) - 1, 0)
 	if Perf.on:
 		Perf.decode_usec += int(rec.get("usec", 0))
 		Perf.decode_count += 1
 		Perf.decode_pixels += px
+
+
+## The pixels of one frame of a sprite (a region of its sheet), whatever form the sheet's texture is in.
+static func frame_image(frame: Texture2D) -> Image:
+	var at := frame as AtlasTexture
+	var img: Image = at.atlas.get_image() if at != null and at.atlas != null else (frame.get_image() if frame != null else null)
+	if img == null or img.is_empty():
+		return null
+	if img.is_compressed():
+		img.decompress()
+	return img.get_region(Rect2i(at.region)) if at != null else img
+
+
+# ---------------------------------------------------------- compact copies ---
+# The copies of the sheets in the graphics card's compressed format (see "sprite sheets" above). They are kept
+# in user://cache/sheets, each named after the content of the file it was made from, so a changed file gets a
+# new copy and an unchanged one is never compressed twice. Making one takes about as long as twenty sheets
+# take to load, so it is done in the background, a sheet at a time, while no match is running.
+
+const COMPACT_DIR := "user://cache/sheets"
+const COMPACT_VERSION := 1
+const COMPACT_KEEP := 3 << 30      # bytes of copies kept on disk; beyond that the oldest go
+
+static var _compact_card := -1     # whether the graphics card shows BPTC textures (-1: not asked yet)
+static var _compact_jobs: Array = []    # sheet records still to be looked at
+static var _compact_job = null     # the one a worker thread has: {rec, key, bytes, task}, filled in by the thread
+static var _compact_count := 0     # how many there were to look at, for compacting_progress()
+static var _compact_made := 0
+static var _compact_unavailable := false   # this build of the engine has no compressor
+
+
+## Whether sheets are loaded from compact copies: the player's choice (Settings), on a card that can show them.
+## Never without a window (--headless: tests, tools), where there is no video memory to save.
+static func compact() -> bool:
+	if _compact_card < 0:
+		_compact_card = int(RenderingServer.has_os_feature("bptc") and DisplayServer.get_name() != "headless")
+	return _compact_card == 1 and bool(Game.prefs.get("compact_textures", true))
+
+
+## Has every sheet of the loaded characters looked at, and a compact copy made of those that lack one: pump()
+## does it a sheet at a time. Call when the content has changed.
+static func compress_sheets() -> void:
+	_compact_jobs.clear()
+	for id in Game.characters:
+		var def = Game.characters[id]
+		if def is Dictionary and def.get("sheets") is Dictionary:
+			for rec in def.sheets.values():
+				if bool(rec.deferred) and not rec.has("copied"):
+					_compact_jobs.append(rec)
+	_compact_count = _compact_jobs.size()
+
+
+## How far compress_sheets() has got: 0..1, and 1 when nothing is left to do (or nothing can be done).
+static func compacting_progress() -> float:
+	if _compact_jobs.is_empty() or _compact_unavailable or not compact():
+		return 1.0
+	return clampf(1.0 - float(_compact_jobs.size()) / maxf(float(_compact_count), 1.0), 0.0, 0.99)
+
+
+## Does all of compress_sheets() right now, on the calling thread, with a line of progress now and then
+## (--compact_now). It doesn't matter here whether this machine's card can show the copies.
+static func compress_sheets_now() -> void:
+	compress_sheets()
+	var n := _compact_jobs.size()
+	var began := Time.get_ticks_msec()
+	for i in n:
+		var job := {"key": _compact_jobs[i].key, "bytes": _compact_jobs[i].bytes}
+		_compact_sheet(job)
+		if job.has("unavailable"):
+			print("[textures] this build of the engine cannot compress textures")
+			break
+		_compact_made += int(job.has("made"))
+		if (i + 1) % maxi(n / 10, 1) == 0 or i == n - 1:
+			print("[textures] %d of %d sheets looked at, %d compact copies made  (%.0f s)" % [i + 1, n, _compact_made, (Time.get_ticks_msec() - began) / 1000.0])
+	_compact_jobs.clear()
+	_trim_compact()
+
+
+## Loads again the sheets of these characters that are not in the form wanted now: as they came out of their
+## files although a compact copy exists by now, or compact although that was switched off. The texture a sheet
+## has stays on screen until the other one is there.
+static func refresh_sheets(ids: Array) -> void:
+	var want := compact()
+	for id in ids:
+		var def = Game.characters.get(id)
+		if not (def is Dictionary) or not (def.get("sheets") is Dictionary):
+			continue
+		for rec in def.sheets.values():
+			if int(rec.state) != SHEET_LOADED or not bool(rec.deferred) or bool(rec.get("compact", false)) == want:
+				continue
+			if want and not (rec.has("copy") and FileAccess.file_exists(str(rec.copy))):
+				continue
+			rec.swap = true
+			_queue_sheet(rec)
+
+
+## Called by pump(): takes the finished copy from its worker thread and gives it the next sheet - unless a match
+## is running, sheets are being loaded or characters are being sent to or fetched from another player, all of
+## which the compressor (it uses every processor) would slow down.
+static func _pump_compact() -> void:
+	if _compact_job != null:
+		if not WorkerThreadPool.is_task_completed(int(_compact_job.task)):
+			return
+		WorkerThreadPool.wait_for_task_completion(int(_compact_job.task))
+		var job: Dictionary = _compact_job
+		_compact_job = null
+		if job.has("unavailable"):
+			_compact_unavailable = true
+			_compact_jobs.clear()
+			return
+		job.rec.copy = job.copy
+		job.rec.copied = true
+		_compact_made += int(job.has("made"))
+		if _compact_jobs.is_empty():
+			if _compact_made > 0:
+				WorkerThreadPool.add_task(_trim_compact, false, "Compact sprite sheets: tidy up")
+			if Perf.on:
+				Perf.note("sprites: no sheet left to look at for a compact copy (%d made in this run)" % _compact_made)
+	if _compact_jobs.is_empty() or _compact_unavailable or Game.in_match or Game.exchanging_content() \
+			or not _sheet_queue.is_empty() or not _sheet_busy.is_empty() or not compact():
+		return
+	# The characters picked in the lobby come first: theirs are the sheets the next match loads.
+	var picked := Game.players.values().map(func(p): return str(p.get("character", "")))
+	var at := _compact_jobs.size() - 1
+	for i in _compact_jobs.size():
+		if _compact_jobs[i].char in picked:
+			at = i
+			break
+	var rec: Dictionary = _compact_jobs.pop_at(at)
+	_compact_job = {"rec": rec, "key": rec.key, "bytes": rec.bytes}
+	_compact_job.task = WorkerThreadPool.add_task(_compact_sheet.bind(_compact_job), false, "Compact sprite sheet")
+
+
+## Waits for the copy that is being made (the game is quitting).
+static func stop_compacting() -> void:
+	_compact_jobs.clear()
+	if _compact_job != null:
+		WorkerThreadPool.wait_for_task_completion(int(_compact_job.task))
+		_compact_job = null
+
+
+## Any thread: makes the compact copy of one sheet file unless it is there already. Only `job` is touched:
+## {key (the file's name), bytes} in; copy (its path), made (if it was made now), unavailable (if this engine
+## can't compress) out.
+static func _compact_sheet(job: Dictionary) -> void:
+	job.copy = _compact_path(job.bytes)
+	if FileAccess.file_exists(job.copy):
+		return
+	var img := Image.new()
+	if _decode(img, job.key, job.bytes) != OK or img.is_empty():
+		return
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	# The format is made of blocks of 4 x 4 pixels: a sheet that doesn't end on one gets empty pixels added
+	# (the frames keep their places).
+	var w := (img.get_width() + 3) & ~3
+	var h := (img.get_height() + 3) & ~3
+	if w != img.get_width() or h != img.get_height():
+		img.crop(w, h)
+	if img.compress_from_channels(Image.COMPRESS_BPTC, Image.USED_CHANNELS_RGBA) != OK or img.get_format() != Image.FORMAT_BPTC_RGBA:
+		job.unavailable = true
+		return
+	# The file: width, height and the size of the texture data (4 bytes each), then that data packed with zstd
+	# (the empty parts of a sheet pack to almost nothing).
+	DirAccess.make_dir_recursive_absolute(COMPACT_DIR)
+	var tmp := "%s.%d.tmp" % [job.copy, OS.get_process_id()]
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return
+	var data := img.get_data()
+	f.store_32(w)
+	f.store_32(h)
+	f.store_32(data.size())
+	f.store_buffer(data.compress(FileAccess.COMPRESSION_ZSTD))
+	f.close()
+	# Another copy of the game may have made the same file meanwhile: then that one stays.
+	if DirAccess.rename_absolute(tmp, job.copy) == OK:
+		job.made = true
+	else:
+		DirAccess.remove_absolute(tmp)
+
+
+## Where the compact copy of a file with this content is kept.
+static func _compact_path(bytes: PackedByteArray) -> String:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	if not bytes.is_empty():
+		ctx.update(bytes)
+	return "%s/%s.bptc%d" % [COMPACT_DIR, ctx.finish().hex_encode().substr(0, 40), COMPACT_VERSION]
+
+
+## Any thread: the image in a compact copy, null if the file isn't there or isn't what it should be.
+static func _read_compact(path: String) -> Image:
+	if not FileAccess.file_exists(path):
+		return null
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() < 13:
+		return null
+	var w := bytes.decode_u32(0)
+	var h := bytes.decode_u32(4)
+	var n := bytes.decode_u32(8)
+	# A block of 4 x 4 pixels takes 16 bytes: a byte a pixel.
+	if w <= 0 or h <= 0 or w % 4 != 0 or h % 4 != 0 or n != w * h:
+		return null
+	var data := bytes.slice(12).decompress(n, FileAccess.COMPRESSION_ZSTD)
+	return Image.create_from_data(w, h, false, Image.FORMAT_BPTC_RGBA, data) if data.size() == n else null
+
+
+## Any thread: removes the oldest copies once all of them together take more than COMPACT_KEEP, and what an
+## interrupted run left behind.
+static func _trim_compact() -> void:
+	if not DirAccess.dir_exists_absolute(COMPACT_DIR):
+		return
+	var files := []
+	var total := 0
+	for name in DirAccess.get_files_at(COMPACT_DIR):
+		var path := COMPACT_DIR + "/" + name
+		var age := Time.get_unix_time_from_system() - FileAccess.get_modified_time(path)
+		if name.ends_with(".tmp"):
+			if age > 3600.0:
+				DirAccess.remove_absolute(path)
+			continue
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f == null:
+			continue
+		files.append([age, path, f.get_length()])
+		total += f.get_length()
+	files.sort_custom(func(a, b): return a[0] > b[0])
+	for entry in files:
+		if total <= COMPACT_KEEP:
+			break
+		DirAccess.remove_absolute(entry[1])
+		total -= int(entry[2])
 
 
 static func char_texture(char_id: String, rel) -> Texture2D:

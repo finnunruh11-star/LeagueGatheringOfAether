@@ -20,6 +20,11 @@ func _ready() -> void:
 	Game.lobby_joined.connect(show_lobby)
 	Game.back_to_lobby.connect(show_lobby)
 	Game.left_game.connect(show_menu)
+	if Game.cmdline.has("compact_now"):
+		# Makes the compact copy of every character sheet in one go (otherwise it happens bit by bit in the menus).
+		Content.compress_sheets_now()
+		get_tree().quit()
+		return
 	if not _auto():
 		show_menu("")
 	if Perf.on:
@@ -46,7 +51,7 @@ func _on_match_started(cfg: Dictionary) -> void:
 	_set_screen(w)
 	w.start(cfg)
 	# The test harnesses are only loaded when asked for: together they are a tenth of all the scripts.
-	for test in ["selftest", "itemtest", "inputtest", "actiontest", "aitest"]:
+	for test in Game.TEST_HARNESSES:
 		if Game.cmdline.has(test):
 			add_child(load("res://scripts/%s.gd" % test).new())
 

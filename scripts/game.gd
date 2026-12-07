@@ -23,6 +23,7 @@ const SUGGESTION_INTERVAL_MS := 3000
 const TEAM_NAMES := ["Blue", "Red", "Neutral"]
 const TEAM_COLORS := [Color("4d8dff"), Color("ff5a4d"), Color("bbbbbb")]
 const SETTINGS_PATH := "user://settings.cfg"
+const TEST_HARNESSES := ["selftest", "itemtest", "inputtest", "actiontest", "aitest"]   # scripts/<name>.gd, run with --<name>
 
 var player_name := "Player"
 var last_ip := "127.0.0.1"
@@ -64,6 +65,7 @@ var prefs := {
 	"camera_locked": true,      # the camera follows your champion when a match starts
 	"colorblind_mode": false,
 	"fullscreen": false,        # borderless fullscreen window (F11 or Alt+Enter toggles it)
+	"compact_textures": true,   # character sprite sheets take a quarter of the video memory (see Content.compact)
 	"target_champs_mode": "hold", # target-champions-only key: "hold", "toggle", or "always" on
 	"autobuy": false,
 	"rec_mode": "dynamic",       # recommended build: "dynamic" (suggested from the game) or "preset"
@@ -96,6 +98,9 @@ func _ready() -> void:
 		prefs.autobuy = str(cmdline.autobuy) != "0"
 	if cmdline.has("spells"):
 		prefs.summoners = Array(str(cmdline.spells).split(",", false))
+	if cmdline.has("compact"):
+		prefs.compact_textures = str(cmdline.compact) != "0"
+	Content.wait_for_sprites = TEST_HARNESSES.any(func(test): return cmdline.has(test))
 	Controls.setup(_saved_keys, prefs.move_mode)
 	if DisplayServer.get_name() != "headless":
 		get_window().focus_entered.connect(_sync_fullscreen_mouse)
@@ -107,11 +112,18 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+	content_changed.connect(Content.compress_sheets)
 	reload_content()
 
 
 func is_host() -> bool:
 	return multiplayer.is_server()
+
+
+## True while characters are being sent to a joining guest, or this copy is joining a host and doesn't have
+## the host's characters yet.
+func exchanging_content() -> bool:
+	return not _joining.is_empty() or (online and not is_host() and not _content_ready)
 
 
 func _process(_delta: float) -> void:

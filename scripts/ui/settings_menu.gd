@@ -52,6 +52,8 @@ func _ready() -> void:
 
 	_section(body, "Display")
 	_check(body, "Fullscreen (F11 or Alt+Enter toggles it anywhere)", "fullscreen", func(_on): Game.apply_window_mode())
+	_check(body, "Compact character textures - a quarter of the video memory and quicker to load, a touch softer (from the next match)",
+		"compact_textures")
 
 	_section(body, "Accessibility")
 	_check(body, "Colorblind mode", "colorblind_mode")

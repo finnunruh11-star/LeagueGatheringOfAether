@@ -37,6 +37,7 @@ var jungle: Jungle = null
 var entities := {}
 var units: Array = []
 var structures: Array = []
+var removed := 0           # how many entities have left the match so far (who keeps lists of units compares it)
 var champions := {}
 var dematerializer_armed := false
 var next_id := 1
@@ -140,6 +141,7 @@ func start(cfg: Dictionary) -> void:
 		if not cast.has(str(p.character)):
 			cast.append(str(p.character))
 	Content.release_sprites(cast)
+	Content.refresh_sheets(cast)
 	for cid in cast:
 		Content.request_character(Game.characters.get(cid))
 	var pt := Time.get_ticks_usec()
@@ -418,6 +420,7 @@ func _remove(id: int) -> void:
 	if e is Unit:
 		units.erase(e)
 		structures.erase(e)
+	removed += 1
 	e.queue_free()
 
 
