@@ -1135,6 +1135,9 @@ static var _sheet_pixels := 0        # asked for since loading began / done, for
 static var _sheet_pixels_done := 0
 static var _sheet_began := 0
 static var _sheet_compact := 0       # of the sheets loaded since loading began, those that came from compact copies
+## Sheets are loaded by the time request_sprite() returns (the worker threads still do the work). The test
+## harnesses set it: their checks look at what a unit shows, which is its plain body while its art is on the way.
+static var wait_for_sprites := false
 
 
 ## The record of a sprite sheet in the character's folder (null if there is no such file):
@@ -1205,6 +1208,15 @@ static func request_sprite(info) -> void:
 		if rec != null and int(rec.state) == SHEET_IDLE:
 			_queue_sheet(rec)
 			_sheet_pixels += int(rec.size.x) * int(rec.size.y)
+	if wait_for_sprites:
+		finish_sprite_loading()
+
+
+## Returns once every sheet that has been asked for is loaded.
+static func finish_sprite_loading() -> void:
+	while not _sheet_queue.is_empty() or not _sheet_busy.is_empty():
+		pump(1000000)
+		OS.delay_msec(1)
 
 
 static func _queue_sheet(rec: Dictionary) -> void:
@@ -1436,9 +1448,10 @@ static var _compact_unavailable := false   # this build of the engine has no com
 
 
 ## Whether sheets are loaded from compact copies: the player's choice (Settings), on a card that can show them.
+## Never without a window (--headless: tests, tools), where there is no video memory to save.
 static func compact() -> bool:
 	if _compact_card < 0:
-		_compact_card = int(RenderingServer.has_os_feature("bptc"))
+		_compact_card = int(RenderingServer.has_os_feature("bptc") and DisplayServer.get_name() != "headless")
 	return _compact_card == 1 and bool(Game.prefs.get("compact_textures", true))
 
 
@@ -1500,7 +1513,8 @@ static func refresh_sheets(ids: Array) -> void:
 
 
 ## Called by pump(): takes the finished copy from its worker thread and gives it the next sheet - unless a match
-## is running or sheets are being loaded, which the compressor (it uses every processor) would slow down.
+## is running, sheets are being loaded or characters are being sent to or fetched from another player, all of
+## which the compressor (it uses every processor) would slow down.
 static func _pump_compact() -> void:
 	if _compact_job != null:
 		if not WorkerThreadPool.is_task_completed(int(_compact_job.task)):
@@ -1519,9 +1533,9 @@ static func _pump_compact() -> void:
 			if _compact_made > 0:
 				WorkerThreadPool.add_task(_trim_compact, false, "Compact sprite sheets: tidy up")
 			if Perf.on:
-				Perf.note("sprites: every sheet has its compact copy (%d made in this run)" % _compact_made)
-	if _compact_jobs.is_empty() or _compact_unavailable or Game.in_match or not _sheet_queue.is_empty() or not _sheet_busy.is_empty() \
-			or not compact():
+				Perf.note("sprites: no sheet left to look at for a compact copy (%d made in this run)" % _compact_made)
+	if _compact_jobs.is_empty() or _compact_unavailable or Game.in_match or Game.exchanging_content() \
+			or not _sheet_queue.is_empty() or not _sheet_busy.is_empty() or not compact():
 		return
 	# The characters picked in the lobby come first: theirs are the sheets the next match loads.
 	var picked := Game.players.values().map(func(p): return str(p.get("character", "")))

@@ -51,7 +51,7 @@ func _on_match_started(cfg: Dictionary) -> void:
 	_set_screen(w)
 	w.start(cfg)
 	# The test harnesses are only loaded when asked for: together they are a tenth of all the scripts.
-	for test in ["selftest", "itemtest", "inputtest", "actiontest", "aitest"]:
+	for test in Game.TEST_HARNESSES:
 		if Game.cmdline.has(test):
 			add_child(load("res://scripts/%s.gd" % test).new())
 

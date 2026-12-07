@@ -23,6 +23,7 @@ const SUGGESTION_INTERVAL_MS := 3000
 const TEAM_NAMES := ["Blue", "Red", "Neutral"]
 const TEAM_COLORS := [Color("4d8dff"), Color("ff5a4d"), Color("bbbbbb")]
 const SETTINGS_PATH := "user://settings.cfg"
+const TEST_HARNESSES := ["selftest", "itemtest", "inputtest", "actiontest", "aitest"]   # scripts/<name>.gd, run with --<name>
 
 var player_name := "Player"
 var last_ip := "127.0.0.1"
@@ -99,6 +100,7 @@ func _ready() -> void:
 		prefs.summoners = Array(str(cmdline.spells).split(",", false))
 	if cmdline.has("compact"):
 		prefs.compact_textures = str(cmdline.compact) != "0"
+	Content.wait_for_sprites = TEST_HARNESSES.any(func(test): return cmdline.has(test))
 	Controls.setup(_saved_keys, prefs.move_mode)
 	if DisplayServer.get_name() != "headless":
 		get_window().focus_entered.connect(_sync_fullscreen_mouse)
@@ -116,6 +118,12 @@ func _ready() -> void:
 
 func is_host() -> bool:
 	return multiplayer.is_server()
+
+
+## True while characters are being sent to a joining guest, or this copy is joining a host and doesn't have
+## the host's characters yet.
+func exchanging_content() -> bool:
+	return not _joining.is_empty() or (online and not is_host() and not _content_ready)
 
 
 func _process(_delta: float) -> void:
