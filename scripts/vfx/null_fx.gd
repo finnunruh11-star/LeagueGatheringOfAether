@@ -77,14 +77,7 @@ static func head(u: Unit) -> Vector2:
 
 ## The unit's current sprite frame (texture, transform) to redraw it sliced, tinted or left behind.
 static func sprite_snap(u: Unit) -> Dictionary:
-	if u == null or u.sprite == null or u.sprite.sprite_frames == null:
-		return {}
-	var sp: AnimatedSprite2D = u.sprite
-	var tex := sp.sprite_frames.get_frame_texture(sp.animation, sp.frame)
-	if tex == null:
-		return {}
-	return {"tex": tex, "scale": sp.global_scale, "offset": sp.offset, "flip": sp.flip_h, "rel": sp.global_position - u.global_position,
-		"centered": sp.centered}
+	return u.frame_snap() if u != null else {}
 
 
 ## Draws a snapped sprite at a unit position. `bands` > 0 cuts it into horizontal slices shifted by up to `shift` px.

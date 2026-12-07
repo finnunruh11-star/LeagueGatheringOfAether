@@ -125,6 +125,7 @@ func _process(_delta: float) -> void:
 
 func _exit_tree() -> void:
 	Content.stop_sprite_loading()
+	ModelView.clear()
 
 
 ## F11 or Alt+Enter toggle fullscreen from any screen (menus, lobby and matches).

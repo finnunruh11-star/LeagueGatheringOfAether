@@ -4,7 +4,7 @@ extends RefCounted
 ## project or the exported executable. Files are read as raw bytes, so the exact
 ## same code builds characters that a client received from the host.
 
-const ALLOWED_EXT := ["json", "png", "jpg", "jpeg", "webp", "svg", "bmp", "wav", "ogg", "txt"]
+const ALLOWED_EXT := ["json", "png", "jpg", "jpeg", "webp", "svg", "bmp", "wav", "ogg", "txt", "glb"]
 const MAX_FILE_BYTES := 8 * 1024 * 1024
 const SLOTS := ["q", "w", "e", "r"]
 const BASE_RADIUS := 24.0
@@ -812,6 +812,14 @@ static func _sprite(spec, def: Dictionary, errors: PackedStringArray):
 	info.blend_out = maxf(float(spec.get("blend_out", info.blend)), 0.0)
 	if spec.get("sockets") is String:
 		_load_sockets(info, def, str(spec.sockets), errors)
+	# A rigged glTF model of the character that can be drawn live in place of the sheets (see ModelView): the
+	# file "model.json" in its folder, or the one "model" names. The sheets stay the fallback, and their clips
+	# still say how an animation is timed.
+	var model_file := str(spec.get("model", "model.json"))
+	if spec.has("model") or def.pack.files.has(model_file):
+		var m = _model(def, model_file, errors)
+		if m != null:
+			info.model = m
 	# "forms": alternate animation sets (e.g. a weapon stance) that replace some of the animations
 	# while a "sprite_form" hook on the unit names them. Each becomes a full sprite info of its own.
 	var forms = spec.get("forms", {})
@@ -852,6 +860,36 @@ static func summon_sprite(char_id: String, name: String):
 	if d is Dictionary and d.get("summon_sprites") is Dictionary:
 		return d.summon_sprites.get(name)
 	return null
+
+
+## A sprite's model: the description file of a glTF model (see characters/MODDING.md "Models"): which file, the
+## camera the sheets were rendered with, where the feet are in the frame, and for each animation (named like
+## its sheet) how many frames it has. Null with an error if something is missing.
+static func _model(def: Dictionary, file: String, errors: PackedStringArray):
+	if not def.pack.files.has(file):
+		errors.append("%s: model '%s' not found" % [def.id, file])
+		return null
+	var raw = parse_json(def.pack.files.get(file), def.id + "/" + file, errors)
+	if not (raw is Dictionary):
+		return null
+	var glb := file.get_base_dir().path_join(str(raw.get("file", "model.glb")))
+	if not (def.pack.files.get(glb) is PackedByteArray):
+		errors.append("%s/%s: model file '%s' not found" % [def.id, file, glb])
+		return null
+	var px := maxi(int(raw.get("frame", 320)), 16)
+	var anchor = raw.get("anchor")
+	return {
+		"char": def.id, "glb": glb,
+		"keys_per_second": maxf(_n(raw.get("keys_per_second"), 30.0), 1.0),
+		"frame": px,
+		"ortho": maxf(_n(raw.get("ortho"), 4.0), 0.01),
+		"tilt": clampf(_n(raw.get("tilt"), 48.0), 0.0, 89.0),
+		"target": _n(raw.get("target"), 0.85),
+		"anchor": Vector2(float(anchor[0]), float(anchor[1])) if anchor is Array and anchor.size() == 2 else Vector2(px, px) * 0.5,
+		"pistol": raw.get("pistol") if raw.get("pistol") is Array else [],
+		"holster": raw.get("holster") if raw.get("holster") is Array else [],
+		"clips": raw.get("clips") if raw.get("clips") is Dictionary else {},
+	}
 
 
 ## "sockets": "sockets.json": 2D points on the character in every frame of every clip and direction (sprite pixels
@@ -1170,11 +1208,13 @@ static func request_sprite(info) -> void:
 			_sheet_pixels += int(rec.size.x) * int(rec.size.y)
 
 
-## Asks for everything a character is drawn with: its own sprite and those of its summons.
+## Asks for everything a character is drawn with: its own sprite and those of its summons. A character that
+## is drawn from its 3D model (ModelView) doesn't need its own sheets.
 static func request_character(def) -> void:
 	if not (def is Dictionary):
 		return
-	request_sprite(def.get("sprite"))
+	if not ModelView.usable(def.get("sprite")):
+		request_sprite(def.get("sprite"))
 	if def.get("summon_sprites") is Dictionary:
 		for s in def.summon_sprites.values():
 			request_sprite(s)

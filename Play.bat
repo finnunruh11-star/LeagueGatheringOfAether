@@ -27,4 +27,5 @@ set "NOW="
 if exist "%STAMPTOOL%" for /f "usebackq delims=" %%h in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%STAMPTOOL%" "%~dp0." "%GODOT%" 2^>nul`) do set "NOW=%%h"
 if defined NOW (>"%STAMP%" echo %NOW%)
 :run
-start "" "%GODOT%" --path "%~dp0."
+rem Anything written after Play.bat goes to the game, e.g.  Play.bat --models  or  Play.bat --perf
+if "%~1"=="" (start "" "%GODOT%" --path "%~dp0.") else (start "" "%GODOT%" --path "%~dp0." -- %*)
