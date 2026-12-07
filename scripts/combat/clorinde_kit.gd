@@ -7,7 +7,8 @@ extends RefCounted
 ##       plays one ClorindeFx effect on every client (the names are listed in scripts/vfx/clorinde_fx.gd).
 ##       The numbers "r", "ang", "len", "speed", "tier", "i" and "dur" may be expressions. The effect is told where
 ##       the caster's "muzzle", "sword_tip" and "sword_base" sockets are in the cast's hit frame, so it sits on
-##       the weapon rather than somewhere near the body.
+##       the weapon rather than somewhere near the body; every screen then works them out again for the way it
+##       draws her (from her sheets, or from her 3D model, which turns freely).
 ##   "rules": {"cast_clips": [{"slot": "e", "clip": "cast_e_recast", "to": "cast_e_pact", "if": "bond >= max_hp"}]}
 ##       a cast in `slot` that would play `clip` (the ability's "anim") plays `to` instead while `if` is true
 ##       when the key is pressed. The first entry that fits wins.
@@ -16,7 +17,7 @@ extends RefCounted
 ##       "" is every other clip.
 
 const NUMBERS := ["r", "ang", "len", "speed", "tier", "i", "dur"]
-const SOCKETS := {"m": "muzzle", "b": "sword_tip", "h": "sword_base"}     # fx key -> sprite socket
+const SOCKETS := ClorindeFx.SOCKETS      # fx key -> sprite socket
 
 static var _blink_from := {}     # caster net id -> where its last "blink" effect was (the next bolt starts there)
 
@@ -27,6 +28,11 @@ static func register() -> void:
 
 
 static func install(ch: Champion) -> void:
+	# The "shade" effect is drawn with frames of the caster's sword attack. A character shown from its model has
+	# no sheets loaded, so that one is fetched here rather than in the middle of a fight.
+	if ModelView.usable(ch.sprite_info) and ch.sprite_info.clips.has("attack") and str(ch.def.get("abilities", {})).contains("\"shade\""):
+		var cuts: Array = ch.sprite_info.clips["attack"]
+		Content.load_clip_now(ch.sprite_info, cuts[mini(1, cuts.size() - 1)])
 	var r = ch.def.get("rules")
 	if r is Dictionary and r.get("cast_clips") is Array:
 		ch.hooks["cast_clip"] = func(c: Champion, ab: Dictionary, clip: String) -> String: return cast_clip(c, ab, clip)
@@ -63,7 +69,7 @@ static func vfx(e: Dictionary, ctx: Dictionary) -> void:
 		return
 	var t = ctx.get("target")
 	var d := {"k": str(e.get("fx", "")), "c": c.net_id, "dir": Vector2(ctx.get("dir", Vector2.RIGHT)), "team": c.team,
-		"ch": str(ctx.get("char", c.char_id))}
+		"ch": str(ctx.get("char", c.char_id)), "q": c.anim_seq}
 	match str(e.get("at", "self")):
 		"target":
 			d.p = t.global_position if t is Unit else c.global_position

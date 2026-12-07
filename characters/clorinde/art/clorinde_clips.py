@@ -451,7 +451,7 @@ def cast_w(vigil):
     keys = [(0, b), (2, lift), (3, over), (4, coil, 0), (5, mid), (6, cut), (7, follow, 0.5), (9, hold, 0), (12, recover), (15, b, 0)]
     return Clip(V_("cast_w", vigil), 16, 24, keys, hit=6, pistol=int(vigil),
                 fx={5: ["spark_blade"], 6: ["spark_blade", "blade_flare", "blade_glint"], 7: ["spark_blade"]},
-                extra={"strike": 4, "trail": {"from": 4, "to": 8, "fade": 0.2, "width": 0.85}})
+                extra={"strike": 4, "trail": {"from": 4, "to": 8, "fade": 0.12, "width": 0.3}})
 
 
 def cast_r():

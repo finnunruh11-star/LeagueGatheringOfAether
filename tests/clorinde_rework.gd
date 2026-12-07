@@ -3,6 +3,8 @@ extends Node
 ## Nightvigil Shade, E's start and end lag, lunge distances, kept orders and buffered presses, R's speed, and
 ## that her effects, shots and sounds are tied to her sprite (sockets, blade trails, sound files).
 ##   godot --headless --path . res://tests/clorinde_rework.tscn
+## With her drawn from her 3D model (which turns freely, so her sockets have to follow it):
+##   godot --headless --path . res://tests/clorinde_rework.tscn -- --models
 
 var failed := false
 var world: World
@@ -10,6 +12,7 @@ var ch: Champion
 var target: Dummy
 var hits: Array = []
 var center := Vector2(1440, 900)
+var models := false
 
 
 func check(ok: bool, message: String) -> void:
@@ -67,6 +70,10 @@ func lunge_base() -> float:
 
 func _ready() -> void:
 	Game.cmdline = {"auto": "practice", "map": "arena", "char": "clorinde"}
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--models"):
+			Game.cmdline["models"] = arg.get_slice("=", 1) if arg.contains("=") else "true"
+			models = true
 	add_child(load("res://scenes/main.tscn").instantiate())
 	await frames(36)
 	world = Game.world
@@ -88,6 +95,7 @@ func _ready() -> void:
 	await test_r()
 	await test_anchors()
 	await test_aim()
+	await test_model()
 	test_sounds()
 	check(Game.content_errors.is_empty(), "all content and expressions load: %s" % str(Game.content_errors))
 	print("[clorinde_rework] ", "FAIL" if failed else "PASS")
@@ -356,7 +364,10 @@ func test_aim() -> void:
 			seen += 1
 			var drawn := ch.socket("sword_tip") - ch.socket("sword_base")
 			worst_drawn = maxf(worst_drawn, absf(rad_to_deg(angle_difference(drawn.angle(), dir.angle()))))
-			check(near(ch.sprite.rotation, ch.aim_turn(clip, row, dir.angle()), 0.001), "the sprite itself is turned (%d degrees)" % deg)
+			if models:
+				check(ch.modelled() and ch.sprite.rotation == 0.0, "her model turns itself and stays upright (%d degrees)" % deg)
+			else:
+				check(near(ch.sprite.rotation, ch.aim_turn(clip, row, dir.angle()), 0.001), "the sprite itself is turned (%d degrees)" % deg)
 			for n in world.fx_layer.get_children():
 				if n is ClorindeFx and n.k == "lunge" and n.run > 4.0:
 					worst_fx = maxf(worst_fx, absf(rad_to_deg(angle_difference(n.blade.angle(), dir.angle()))))
@@ -381,9 +392,96 @@ func test_aim() -> void:
 	await frames(40)
 	var wave_hits := hits.filter(func(h): return not h.attack)
 	check(wave_hits.size() == 1 and absf(angle_difference(float(wave_hits[0].dir), aim.angle())) < 0.01, "a grazing Surging Blade hit is drawn along its flight")
+	print("[clorinde_rework] lunge (%s): blade off the dash by %.2f degrees in the data, %.2f as drawn, %.2f in its streak; seen %d of 11" % [
+		"model" if models else "sheets", worst_data, worst_drawn, worst_fx, seen])
 	check(worst_data < 0.5, "the blade lies on the dash's line at any angle (off by %.2f degrees)" % worst_data)
 	check(worst_drawn < 0.5 and worst_fx < 0.5, "... as drawn, with its streak (off by %.2f and %.2f degrees)" % [worst_drawn, worst_fx])
-	check(unturned > 25.0 and worst_turn < 30.0, "it would be off by up to %.0f degrees unturned; no pose turns more than 30 (%.0f)" % [unturned, worst_turn])
+	check(unturned > 25.0 and worst_turn < 30.0, "a sheet would be off by up to %.0f degrees unturned; no pose turns more than 30 (%.0f)" % [unturned, worst_turn])
+
+
+## Her 3D model (--models): it has every one of her clips, it turns to any facing so that she looks along it on
+## screen, and her sockets follow it there.
+func test_model() -> void:
+	var info: Dictionary = ch.sprite_info
+	check(info.get("model") is Dictionary and str(info.model.facing) == "screen", "her folder has a model that turns freely")
+	if not models:
+		check(ch.model_view == null and not ch.modelled(), "without --models she is drawn from her sheets")
+		return
+	await reset()
+	check(ch.model_view != null and ch.modelled(), "with --models she is drawn from her model")
+	var missing := PackedStringArray()
+	for key in info.clips:
+		for clip in info.clips[key]:
+			var anim: String = ch.model_view.animation_of(clip)
+			if anim == "" or int(info.model.clips[anim].frames) != int(clip.frames):
+				missing.append(str(clip.name))
+	check(missing.is_empty(), "the model has every clip, frame for frame: %s" % ", ".join(missing))
+	# One sheet row turned to another row's direction lands on that row's own sockets (they were rendered there).
+	var apart := 0.0
+	for key in ["cast_e_recast", "attack", "cast_q", "run"]:
+		var clip: Dictionary = info.clips[key][0]
+		for row in range(1, int(info.dirs)):
+			for f in [0, int(clip.frames) / 2, int(clip.frames) - 1]:
+				for socket in ["muzzle", "sword_tip", "sword_base"]:
+					apart = maxf(apart, ch.socket_offset(clip, f, row, socket).distance_to(
+						ch.socket_offset(clip, f, 0, socket, ch.row_angle(row) - ch.row_angle(0))))
+	check(apart < 0.5, "sockets follow the model to any facing (%.2f px off the rendered rows)" % apart)
+	# Facing: she looks along her facing as it is seen on screen, at any angle.
+	var tilt := deg_to_rad(float(info.model.tilt))
+	var worst := 0.0
+	for deg in [0, 20, 45, 62, 118, 200, 290]:
+		var yaw: float = ch.model_yaw(deg_to_rad(float(deg)))
+		worst = maxf(worst, absf(rad_to_deg(angle_difference(Vector2(cos(yaw), sin(yaw) * cos(tilt)).angle(), deg_to_rad(float(deg))))))
+	check(worst < 0.01, "the model looks along her facing as seen on screen (%.3f degrees off)" % worst)
+	# The pistol: the muzzle is ahead of her along the shot, wherever she shoots.
+	var off_line := 0.0
+	for deg in [20, 62, 118, 200, 250, 337]:
+		await reset()
+		var dir := Vector2.from_angle(deg_to_rad(float(deg)))
+		place(target, dir * 300.0)
+		ch.cast("e", ch.global_position, 0)
+		await frames(14)
+		ch.attack_target = target
+		for i in 40:
+			await frames(1)
+			if ch.anim_act == Unit.ANIM_ATTACK:
+				break
+		var reach := ch.action_point("muzzle") - ch.action_point("chest")
+		off_line = maxf(off_line, absf(rad_to_deg(angle_difference(reach.angle(), dir.angle()))))
+		ch.attack_target = null
+	check(off_line < 12.0, "her pistol arm points along the shot at any angle (up to %.1f degrees off)" % off_line)
+	# Changing clips: her bones move from the old pose into the new clip instead of jumping there ...
+	await reset()
+	await frames(20)
+	var bones: Skeleton3D = ch.model_view.skeleton
+	var before := []
+	for i in bones.get_bone_count():
+		before.append(bones.get_bone_pose_rotation(i))
+	ch.cast("w", center + Vector2(300, 0), 0)
+	await frames(2)
+	var weight: float = ch.model_view.blend_weight()
+	var anim: Animation = ch.model_view.player.get_animation(ch.model_view._playing)
+	var far := 0.0
+	var moved := 0.0
+	for track in anim.get_track_count():
+		var bone := bones.find_bone(str(anim.track_get_path(track).get_subname(0))) if anim.track_get_type(track) == Animation.TYPE_ROTATION_3D else -1
+		if bone < 0:
+			continue
+		var turn: float = (before[bone] as Quaternion).angle_to(anim.rotation_track_interpolate(track, ch.model_view._frame / float(info.model.keys_per_second)))
+		if turn > far:
+			far = turn
+			moved = (before[bone] as Quaternion).angle_to(bones.get_bone_pose_rotation(bone))
+	check(ch.model_view._playing == "cast_w" and weight > 0.0 and weight < 0.9, "a new clip is blended in (weight %.2f two frames in)" % weight)
+	check(far > 0.3 and moved < far * 0.9, "the bone that has furthest to go has turned %.0f of %.0f degrees two frames in" % [rad_to_deg(moved), rad_to_deg(far)])
+	await frames(12)
+	check(ch.model_view.blend_weight() == 1.0, "the blend is over after 0.1s")
+	# ... except into clips that snap into their pose (a flicker of Last Lightfall).
+	await reset()
+	ch.cast("r", target.global_position, target.net_id)
+	await frames(2)
+	check(ch.model_view._playing.begins_with("cast_r") and ch.model_view.blend_weight() == 1.0, "Last Lightfall's flickers snap into their pose")
+	await frames(40)
+	print("[clorinde_rework] model: sockets %.2f px off the rendered rows, pistol arm up to %.1f degrees off the shot" % [apart, off_line])
 
 
 ## Every sound her abilities play is a file in her folder that loads, and none of her files is unused.

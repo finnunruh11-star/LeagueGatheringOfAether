@@ -8,7 +8,8 @@ Writes into <character_dir>:
               attack_slash, idle_vigil ...), one key per frame at 30 keys a second. The meshes have no
               materials: the game shades them itself from what every face carries in its corners (bake_looks)
   model.json  how the game shows it: the camera the sprites were rendered with, where her feet are in the
-              frame, and per clip its frame count and the frames on which the pistol is drawn
+              frame, that she turns freely ("facing": "screen"), and per clip its frame count and the frames on
+              which the pistol is drawn
 
 The game finds model.json by its name; nothing has to be added to character.json.
 The model and its clips are the ones the sprite sheets are rendered from (clorinde_model, clorinde_anim,
@@ -186,6 +187,7 @@ def main(char_dir, subdiv):
         "tilt": render.CAM_TILT,                  # the camera's angle from straight down, in degrees
         "target": round(render.CAM_TARGET.z, 3),  # the height the camera looks at
         "anchor": list(anchor),                   # the pixel of the feet
+        "facing": "screen",                       # she turns freely and looks where she is seen to aim (MODDING.md)
         "pistol": ["Pistol"],                     # the meshes shown while the pistol is drawn ...
         "holster": ["Holster"],                   # ... and while it is not
         "clips": clips,

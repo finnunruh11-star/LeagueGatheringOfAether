@@ -107,13 +107,22 @@ var frame_shift := Vector2.ZERO   # from the feet to the middle of the frame, in
 var viewport: SubViewport
 var pivot: Node3D                 # turns the model to the unit's facing
 var player: AnimationPlayer
+var skeleton: Skeleton3D
 var shadow: Sprite2D
 var _pistol: Array = []
 var _holster: Array = []
+var _names := {}                  # a clip's sheet -> the model's animation for it ("" if it has none)
 var _anim := ""                   # the pose asked for: animation, frame and facing
 var _frame := 0.0
 var _angle := 0.0
 var _playing := ""
+var _blend_next := 0.0            # seconds the next change of animation is blended over (asked for by the unit)
+var _blend_len := 0.0
+var _blend_t := 0.0
+var _delta := 0.0
+var _from_pos := PackedVector3Array()   # the pose a blend starts from, bone by bone (empty: no blend is running)
+var _from_rot: Array = []
+var _from_scale := PackedVector3Array()
 var _sharp := 0.0                 # viewport pixels per sprite pixel right now
 var _too_sharp := 0.0             # seconds the viewport has been bigger than the screen needs
 
@@ -174,6 +183,8 @@ func setup(sprite_info: Dictionary) -> bool:
 	pivot.add_child(copy)
 	for n in copy.find_children("*", "AnimationPlayer", true, false):
 		player = n
+	for n in copy.find_children("*", "Skeleton3D", true, false):
+		skeleton = n
 	for n in copy.find_children("*", "MeshInstance3D", true, false):
 		if model.pistol.has(str(n.name)):
 			_pistol.append(n)
@@ -200,8 +211,8 @@ func setup(sprite_info: Dictionary) -> bool:
 ## Asks for frame `frame` (may lie between two frames) of the animation that goes with sprite clip `clip`, facing
 ## `angle` (as on screen: 0 is right, a quarter turn is down). False if the model has no such animation.
 func pose(clip: Dictionary, frame: float, angle: float) -> bool:
-	var anim := str(clip.get("sheet", "")).get_file().get_basename()
-	if not player.has_animation(anim):
+	var anim := animation_of(clip)
+	if anim == "":
 		return false
 	_anim = anim
 	_frame = frame
@@ -209,9 +220,31 @@ func pose(clip: Dictionary, frame: float, angle: float) -> bool:
 	return true
 
 
+## Asks for the change of animation that comes with this frame's pose to be blended: the bones move from the
+## pose they are in to the new animation over `seconds`, instead of jumping there. It is to a model what the
+## cross-fade between two frames is to sheets, only that nothing is seen twice.
+func blend(seconds: float) -> void:
+	_blend_next = seconds
+
+
+## How far the blend into the animation shown has come: 0 at its start, 1 once the animation plays as it is.
+func blend_weight() -> float:
+	return 1.0 if _from_rot.is_empty() else smoothstep(0.0, 1.0, _blend_t / maxf(_blend_len, 0.001))
+
+
+## The model's animation for sprite clip `clip` (named like the clip's sheet), "" if it has none.
+func animation_of(clip: Dictionary) -> String:
+	var sheet := str(clip.get("sheet", ""))
+	if not _names.has(sheet):
+		var anim := sheet.get_file().get_basename()
+		_names[sheet] = anim if player != null and player.has_animation(anim) else ""
+	return _names[sheet]
+
+
 ## Runs after the unit has chosen the pose: the model is posed and drawn only while it can be seen, with as
 ## many pixels as it covers on screen.
 func _process(delta: float) -> void:
+	_delta = delta
 	var on := is_visible_in_tree() and _anim != ""
 	if on:
 		var xf := get_global_transform_with_canvas()
@@ -229,6 +262,9 @@ func _process(delta: float) -> void:
 		viewport.render_target_update_mode = mode
 	if on:
 		_apply()
+	else:
+		_from_rot.clear()
+	_blend_next = 0.0
 
 
 func _sharpen(to: float) -> void:
@@ -245,10 +281,32 @@ func _sharpen(to: float) -> void:
 
 func _apply() -> void:
 	if _anim != _playing:
+		_from_rot.clear()
+		if _blend_next > 0.0 and _playing != "" and skeleton != null:
+			# the pose the bones are in right now (itself part-way through a blend, if one was running)
+			_blend_len = _blend_next
+			_blend_t = 0.0
+			var bones := skeleton.get_bone_count()
+			_from_pos.resize(bones)
+			_from_scale.resize(bones)
+			for i in bones:
+				_from_pos[i] = skeleton.get_bone_pose_position(i)
+				_from_rot.append(skeleton.get_bone_pose_rotation(i))
+				_from_scale[i] = skeleton.get_bone_pose_scale(i)
 		_playing = _anim
 		player.play(_anim)
 		player.pause()
 	player.seek(_frame / float(model.keys_per_second), true)
+	if not _from_rot.is_empty():
+		_blend_t += _delta
+		var w := blend_weight()
+		if w >= 1.0:
+			_from_rot.clear()
+		else:
+			for i in _from_rot.size():
+				skeleton.set_bone_pose_position(i, _from_pos[i].lerp(skeleton.get_bone_pose_position(i), w))
+				skeleton.set_bone_pose_rotation(i, (_from_rot[i] as Quaternion).slerp(skeleton.get_bone_pose_rotation(i), w))
+				skeleton.set_bone_pose_scale(i, _from_scale[i].lerp(skeleton.get_bone_pose_scale(i), w))
 	pivot.rotation.y = -_angle
 	var data = model.clips.get(_anim)
 	var drawn := false

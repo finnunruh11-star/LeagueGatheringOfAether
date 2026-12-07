@@ -3574,11 +3574,19 @@ func _cl_ready(c: Champion, b: Champion, home: Vector2, enemy_at: Vector2, bond 
 
 ## Screenshots of Clorinde's kit in motion, for checking the visuals by eye (needs a window, not --headless):
 ##   godot --path . -- --auto=practice --map=arena --char=clorinde --selftest=clorinde_show --shot=C:/tmp/show
-## --show=q,w,shade,e,lunge,pact,r,run picks the stages (default: all); --show_dir=DEG turns the scene.
+## --show=q,w,shade,e,lunge,pact,r,run picks the stages (default: all); --show_dir=DEG turns the scene; --models
+## shows her 3D model; --shot_size=1280x720 is the size of the shots (the window is held at it).
 func _clorinde_show() -> void:
 	for e in world.entities.values():
 		if e is Dummy:
 			world.despawn(e)
+	# The shots are compared frame by frame: the window keeps one size, whatever the desktop does with new
+	# windows (snapping them to half a screen).
+	var shot_size := str(Game.cmdline.get("shot_size", "1280x720")).split("x")
+	if shot_size.size() == 2 and DisplayServer.get_name() != "headless":
+		get_window().mode = Window.MODE_WINDOWED
+		get_window().unresizable = true
+		get_window().size = Vector2i(int(shot_size[0]), int(shot_size[1]))
 	var c: Champion = world.local_champion
 	var b: Champion = world.spawn("champion", {"peer": 6202, "team": 1, "character": "sir_bonk", "name": "Bonk", "pos": Vector2(1500, 900)})
 	for u in [c, b]:

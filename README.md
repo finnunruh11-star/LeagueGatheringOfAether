@@ -347,7 +347,9 @@ traps, knockbacks, beams, zones...), passives and sprites. The bundled character
   3D-rendered 8-direction sprites with a second animation set while her pistol is drawn and afterimages;
   her effects sit on her pistol and blade (sprite sockets), her sword trails are drawn by the engine, her
   sounds are synthesized, and her lunge has start and end lag that keeps your attack order and buffers
-  the next key. See `characters/clorinde/TEST.md`.
+  the next key. With `--models` she is drawn from her 3D model instead: she turns freely, aims her pistol
+  and her lunge exactly where they go, and moves from one animation into the next. See
+  `characters/clorinde/TEST.md`.
 - **G.** - axe bruiser who grows stronger with every kill and empowers abilities of his choice
   at 50/100/150/200 stacks. In manual quick casting, hold Q to show its range and release to cast.
 - **Ava** - corrupted summoner with Jürgen and scarab companions, a parrying greatshield and
@@ -490,7 +492,8 @@ Blender 4.5 (`characters/clorinde/art/`: model, IK pose solver with cloth/hair s
 animations, muzzle flashes and lightning). `clorinde_render.py` renders the 8 directions and works out
 where her muzzle and blade are in every frame; `clorinde_sheets.py` packs the sheets into
 `characters/clorinde/sprites/` (lossy WebP), writes `sockets.json` and updates the sprite block of her
-character.json (clips that were not re-rendered stay as they are). `clorinde_sounds.py` synthesizes her
+character.json (clips that were not re-rendered stay as they are). `clorinde_gltf.py` exports the same model
+and animations as `model.glb` / `model.json` for `--models`. `clorinde_sounds.py` synthesizes her
 sounds into `characters/clorinde/sfx/`. Godot ignores the `.py` files.
 
 Link's sprites, props, icons and portrait come the same way from an original model built, rigged and

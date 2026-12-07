@@ -4,7 +4,8 @@
 godot --headless --path . res://tests/clorinde_rework.tscn
 ```
 runs her scripted checks (rank 5 abilities on a level 1 Clorinde against training dummies) and prints
-`[clorinde_rework] PASS`. What it checks, with the numbers in `character.json`:
+`[clorinde_rework] PASS`. Add ` -- --models` to run them with her drawn from her 3D model (`Play.bat --models`
+in the game). What it checks, with the numbers in `character.json`:
 
 | | Expected |
 |---|---|
@@ -16,6 +17,8 @@ runs her scripted checks (rank 5 abilities on a level 1 Clorinde against trainin
 | Feel | The attack order from before the lunge (and before R) is kept; a key pressed in mid-lunge is cast when the end lag is over. |
 | **R - Last Lightfall** | 10 shots, all landed within 0.55 s; busy for 0.55 s, invulnerable for 0.6 s. |
 | Sprite | Sockets `muzzle`, `sword_tip`, `sword_base`; sword clips carry blade paths for their trails; the Pact trail is crimson. Q's flash is on the muzzle of the cast's hit frame; pistol shots and R's shots start at the muzzle; W's release effect is given the blade. |
+| Lunge | At 11 angles her blade lies on the dash's line (within 0.5 degrees) with the streak ending in her hand; a hit that only grazes is still drawn along the dash. Sheets: the picture is turned. Model: she turns herself and stays upright. |
+| Model (`--models`) | Every clip has an animation with the same frames; sockets follow her to any facing (within 0.5 px of the rendered directions); her pistol arm points along the shot at any angle; a new clip is blended in over 0.1 s, Last Lightfall's flickers snap. |
 | Sounds | Every `sound` effect names a file in `sfx/` that loads, and every file there is used. |
 
 The item test harness logs every hit, heal, status and Bond of Life change of a combo:
@@ -30,8 +33,8 @@ With a window (not `--headless`):
 godot --path . --fixed-fps 60 -- --auto=practice --map=arena --char=clorinde --selftest=clorinde_show --shot=C:/tmp/show
 ```
 saves a burst of screenshots of every ability (`--show=q,w,shade,e,lunge,pact,r,run` picks stages; `--show_dir=90`
-turns the whole scene, 0 = facing right, 90 = toward the camera). In them, or in Practice on the Training Arena, check
-from several directions that:
+turns the whole scene, 0 = facing right, 90 = toward the camera; add `--models` for her 3D model). In them, or in
+Practice on the Training Arena, check from several directions that:
 - Q's star sits on the pistol's muzzle and the fan of light starts there; nothing outlines the hit area.
 - W's crescent appears at the end of the cut, in front of the blade, and burns out at the end of its flight instead
   of vanishing; the Shade stands on the target's flank and its cut lands with its damage number.
@@ -48,5 +51,8 @@ blender -b -P characters/clorinde/art/clorinde_render.py -- sockets <out_dir>   
 python characters/clorinde/art/clorinde_sheets.py <out_dir> characters/clorinde                 pack sheets, sockets.json, sprite block
 python characters/clorinde/art/clorinde_fx_sprites.py                                           the W crescent (fx/surging_blade.png)
 python characters/clorinde/art/clorinde_sounds.py --report                                      sfx/*.wav
+blender -b -P characters/clorinde/art/clorinde_gltf.py -- <full path to characters/clorinde>    model.glb, model.json
 ```
+A changed mark (`hit`, `trail`, `aim` ...) needs only `sockets` and the packer; a changed pose needs the clip rendered
+and the model exported again, so the sheets and the model keep showing the same animation.
 Clips that were not rendered keep their sheets. To use other audio, replace a file in `sfx/` with one of the same name.

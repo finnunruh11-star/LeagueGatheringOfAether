@@ -12,8 +12,13 @@ extends Node2D
 ##   shade    W: her Nightvigil Shade - a violet copy of her own sword cut - strikes `u` (`i` alternates the side)
 ##   vigil    E: the pistol comes out, lightning runs out along the ground
 ##   coil     E recast: the blade charges during the wind-up (`tier` 0-2; 2 = Pact, crimson)
+##   shot     a pistol shot's muzzle flash. Her sheets have it painted into their frames; her 3D model doesn't,
+##            so it is drawn only where she is shown from the model (as are the other flashes marked "model")
+##   pierce   a shot going through `u`: a thin needle of light along the line from `p` (where the shot was a
+##            moment before, "at": "origin" in a projectile's on_hit) through the target
 ##   lunge    E recast: the streak her blade leaves, `len` long toward `dir` at `speed`
-##   cut      E recast at full Bond: one of the three delayed cuts through `u` (`i` = which)
+##   cut      E recast: a cut through `u` along the dash. At full Bond one of the three delayed, crimson cuts
+##            (`i` = which, fanned out); with `tier` below 2 a violet one
 ##   land     E recast: where the lunge ends
 ##   bond     passive: her Bond of Life is paid off
 ##   blink    R: one flicker, lightning from `a` to `p`
@@ -23,11 +28,13 @@ extends Node2D
 const VIOLET := Color(0.706, 0.549, 1.0)
 const PALE := Color(0.91, 0.863, 1.0)
 const CRIMSON := Color(1.0, 0.435, 0.604)
-const DURS := {"flash": 0.3, "flash_ground": 0.5, "dazzle": 0.34, "release": 0.2, "fade": 0.2, "shade": 0.44, "vigil": 0.5,
+const DURS := {"shot": 0.14, "pierce": 0.2, "flash": 0.3, "flash_ground": 0.5, "dazzle": 0.34, "release": 0.2, "fade": 0.2, "shade": 0.44, "vigil": 0.5,
 	"coil": 0.2, "lunge": 1.0, "cut": 0.36, "land": 0.38, "bond": 0.6, "blink": 0.17, "fall": 0.5}
 const GROUND := ["flash_ground", "vigil", "land", "bond"]       # drawn under the units
-const ON_TARGET := ["dazzle", "shade", "cut", "fall"]
+const ON_TARGET := ["dazzle", "shade", "cut", "fall", "pierce"]
 const ON_CASTER := ["coil", "vigil", "bond"]
+const MODEL_ONLY := ["shot"]  # drawn only where the caster is shown from her 3D model (her sheets carry them)
+const SOCKETS := {"m": "muzzle", "b": "sword_tip", "h": "sword_base"}     # fx key -> sprite socket
 const FEET := 49.0            # a champion's feet are this far below its position (sprites stand on that point)
 const SHADE_HIT := 0.12       # seconds into "shade" at which its cut lands (the damage is delayed by the same)
 const BLADE_SPRITE := "fx/surging_blade.png"
@@ -51,6 +58,9 @@ var origin := Vector2.INF     # lunge: where her hilt was drawn when the dash be
 var head := Vector2.ZERO      # lunge: where it is now
 var blade := Vector2.ZERO     # lunge: from her hilt to her blade's point, as drawn
 var run := 0.0                # lunge: how far along the dash the hilt has come
+var mine := {}                # the sockets of the cast's hit frame as this screen draws her (key -> world point)
+var from_model := false       # she is drawn from her 3D model on this screen
+var aim := Vector2.RIGHT      # pierce: the way the shot went
 var tracking := true
 var stopped_at := 0.0
 
@@ -66,6 +76,10 @@ static func play(world: World, data: Dictionary) -> void:
 	if world == null:
 		return
 	var kind := str(data.get("k", ""))
+	if kind in MODEL_ONLY:
+		var u := unit(data.get("c", 0))
+		if u == null or not u.modelled():
+			return
 	_spawn(world, kind, data)
 	if kind == "flash":
 		_spawn(world, "flash_ground", data)
@@ -101,13 +115,29 @@ static func body(dir: Vector2, reach: float, height: float) -> Vector2:
 	return Vector2(dir.x * reach, dir.y * reach * 0.67 + FEET - height)
 
 
-## A point of her sprite in the cast's hit frame, relative to this effect: sent by the host (`key`: "m" muzzle,
-## "b" blade tip, "h" hilt), else guessed.
+## A point of her sprite in the cast's hit frame, relative to this effect (`key`: "m" muzzle, "b" blade tip, "h"
+## hilt): where this screen draws it, else where the host's does (sent along), else guessed.
 func anchor(key: String, reach: float, height: float) -> Vector2:
-	var v = d.get(key)
+	var v = mine.get(key, d.get(key))
 	if v is Vector2:
 		return v - position
 	return body(d.get("dir", Vector2.RIGHT), reach, height)
+
+
+## Every screen draws her its own way (from her sheets or her model, which turns freely), so the hit frame's
+## sockets are worked out again here - if this screen already knows of the cast (`q`, its number), which it
+## does unless the effect arrives ahead of the cast itself (a blink).
+func _find_sockets() -> void:
+	var u := unit(d.get("c", 0))
+	if u == null:
+		return
+	from_model = u.modelled()
+	if not d.has("q") or int(d.q) != u.anim_seq:
+		return
+	for key in SOCKETS:
+		var at := u.action_point(SOCKETS[key])
+		if at.is_finite():
+			mine[key] = at
 
 
 ## Where one of her sockets is drawn on this screen right now, relative to this effect (guessed without sockets).
@@ -129,7 +159,15 @@ func _begin() -> void:
 	var lay := w.fx_layer
 	var at := position
 	var dir: Vector2 = d.get("dir", Vector2.RIGHT)
+	_find_sockets()
 	match k:
+		"shot":
+			Vfx.particles(lay, at + anchor("m", 58.0, 90.0), PALE, 5, 240.0, 0.2, 2.0, Vector2(0, -60), dir, 24.0, true)
+		"pierce":
+			var u := unit(d.get("u", 0))
+			var c: Vector2 = u.global_position if u != null else at
+			aim = (c - at).normalized() if c.distance_to(at) > 1.0 else dir
+			Vfx.particles(lay, c + Vector2(0, -28) + aim * 24.0, PALE, 5, 440.0, 0.22, 2.2, Vector2(0, 160), aim, 12.0, true)
 		"flash":
 			var m := at + anchor("m", 58.0, 90.0)
 			Vfx.flash(lay, m, Color(1.0, 0.98, 0.9, 0.95), 130.0, 0.16)
@@ -172,12 +210,14 @@ func _begin() -> void:
 			Vfx.particles(lay, m, PALE, 10, 300.0, 0.3, 2.4, Vector2.ZERO, dir, 60.0, true)
 			Vfx.particles(lay, at + Vector2(0, -20), PALE, 14, 240.0, 0.6, 2.8, Vector2(0, -160), Vector2.UP, 75.0, true)
 		"lunge":
+			if from_model:      # the crack of lightning under her feet as she kicks off
+				Vfx.play(lay, "star", at + Vector2(0, FEET - 8.0), rng.randf() * TAU, 0.8, tier_color().lightened(0.5))
 			Vfx.flash(lay, at + Vector2(0, -30), Color(tier_color().lightened(0.3), 0.8), 70.0, 0.2)
 			Vfx.particles(lay, at + Vector2(0, FEET - 6.0), tier_color().lightened(0.3), 10, 320.0, 0.3, 2.6, Vector2(0, 200), -dir, 40.0, true)
 		"cut":
 			var u := unit(d.get("u", 0))
 			var c: Vector2 = (u.global_position if u != null else at) + Vector2(0, -30)
-			Vfx.particles(lay, c, CRIMSON.lightened(0.25), 9, 380.0, 0.3, 2.6, Vector2(0, 200), _cut_dir(), 28.0, true)
+			Vfx.particles(lay, c, cut_color().lightened(0.25), 9, 380.0, 0.3, 2.6, Vector2(0, 200), _cut_dir(), 28.0, true)
 		"land":
 			var col := tier_color()
 			Vfx.particles(lay, at + Vector2(0, 30), col.lightened(0.25), 8 + 6 * int(d.get("tier", 0)), 300.0, 0.35, 2.6, Vector2(0, 240), -dir, 70.0, true)
@@ -292,6 +332,11 @@ static func draw_bolt(n: CanvasItem, pts: PackedVector2Array, col: Color, width:
 	n.draw_polyline(pts, Color(1, 1, 1, col.a), maxf(width * 0.4, 1.0), true)
 
 
+## A cut is crimson (the Pact's three) unless it is given a `tier` below 2.
+func cut_color() -> Color:
+	return VIOLET if d.has("tier") and int(d.tier) < 2 else CRIMSON
+
+
 func _cut_dir() -> Vector2:
 	var dir: Vector2 = d.get("dir", Vector2.RIGHT)
 	return dir.rotated([0.0, 1.05, -1.05][int(d.get("i", 0)) % 3])
@@ -312,6 +357,16 @@ func _draw_glow() -> void:
 	var p := clampf(t / maxf(dur, 0.01), 0.0, 1.0)
 	var dir: Vector2 = d.get("dir", Vector2.RIGHT)
 	match k:
+		"shot":
+			_muzzle_flash(n, anchor("m", 58.0, 90.0), dir, p)
+		"pierce":
+			# it enters with a spark and goes on through: most of the needle is on the far side
+			var a := pow(1.0 - p, 1.3)
+			var grow := ease(clampf(t / 0.04, 0.0, 1.0), 0.4)
+			var c := Vector2(0, -28) + aim * 26.0
+			needle(n, c, aim, 78.0 * grow, 15.0 * a + 3.0, Color(VIOLET, 0.8 * a))
+			needle(n, c, aim, 84.0 * grow, 5.0 * a + 1.5, Color(1.0, 1.0, 1.0, a))
+			star(n, Vector2(0, -28) - aim * 14.0, 20.0 * a + 4.0, 13.0 * a + 3.0, Color(1.0, 1.0, 1.0, a), aim.angle())
 		"flash_ground":
 			_flash_ground(n, dir)
 		"flash":
@@ -374,7 +429,7 @@ func _draw_glow() -> void:
 			var c := Vector2(0, -28)
 			var a := 1.0 - p
 			var grow := ease(clampf(t / 0.05, 0.0, 1.0), 0.4)
-			needle(n, c, v, 124.0 * grow, 30.0 * a + 4.0, Color(CRIMSON, 0.85 * a))
+			needle(n, c, v, 124.0 * grow, 30.0 * a + 4.0, Color(cut_color(), 0.85 * a))
 			needle(n, c, v, 130.0 * grow, 9.0 * a + 2.0, Color(1.0, 0.96, 0.96, a))
 		"land":
 			var col := tier_color()
@@ -399,6 +454,8 @@ func _draw_glow() -> void:
 				jag = bolt_points(from, Vector2(0, -34), maxi(int(from.length() / 46.0), 3), 15.0)
 			draw_bolt(n, jag, Color(PALE, 0.85 * a), 2.6 * a + 0.8)
 			star(n, Vector2(0, -34), 50.0 * a, 34.0 * a, Color(1.0, 1.0, 1.0, a))
+			if from_model and d.get("m") is Vector2:
+				_muzzle_flash(n, anchor("m", 58.0, 90.0), dir, clampf(t / 0.14, 0.0, 1.0))
 		"fall":
 			var a := 1.0 - clampf((t - 0.1) / (dur - 0.1), 0.0, 1.0)
 			if int(t * 24.0) != jag_tick:
@@ -406,6 +463,15 @@ func _draw_glow() -> void:
 				jag = bolt_points(Vector2(rng.randf_range(-70.0, 70.0), -940.0), Vector2(0, -22), 13, 26.0)
 			draw_bolt(n, jag, Color(PALE, a), 7.0 * a + 1.5)
 			star(n, Vector2(0, -22), 150.0 * a, 96.0 * a, Color(1.0, 1.0, 1.0, a))
+
+
+## A pistol shot at `m`: a four-pointed flash and a tongue of light along the shot, `p` (0-1) through its life.
+func _muzzle_flash(n: CanvasItem, m: Vector2, dir: Vector2, p: float) -> void:
+	var a := pow(1.0 - p, 1.5)
+	var grow := 0.55 + 0.45 * clampf(p / 0.25, 0.0, 1.0)
+	streak(n, m, m + dir * 46.0 * grow, 11.0 * a + 1.0, 0.0, Color(1.0, 0.97, 0.9, a), Color(VIOLET, 0.0))
+	star(n, m, 42.0 * grow * (1.0 - 0.4 * p), 27.0 * grow * (1.0 - 0.4 * p), Color(1.0, 1.0, 1.0, a))
+	n.draw_circle(m, 7.0 * a + 2.0, Color(1.0, 1.0, 1.0, a))
 
 
 ## Q: a fan of light from the pistol over the ground it blinds. Bright by the muzzle, fading with distance and
@@ -516,7 +582,7 @@ func _draw_shade(n: CanvasItem, lit: bool) -> void:
 	var row: int = c.sprite_row((-off).angle())
 	var anim := str(clip.name) if int(info.dirs) <= 1 else "%s/%d" % [clip.name, row]
 	var frames: SpriteFrames = c.sprite.sprite_frames
-	if not frames.has_animation(anim) or frame >= frames.get_frame_count(anim):
+	if not frames.has_animation(anim) or frame >= frames.get_frame_count(anim) or not Content.load_clip_now(info, clip):
 		return
 	var texture := frames.get_frame_texture(anim, frame)
 	if texture == null:

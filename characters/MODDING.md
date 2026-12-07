@@ -694,10 +694,16 @@ abilities are plain JSON effects; the kit only adds looks, and any character can
   hitbox outline), `dazzle` (on `at: "target"`), `release` / `fade` (a blade wave leaving the sword / burning out),
   `shade` (a violet copy of the caster's own sword attack striking the target, `i` alternates its side), `vigil`,
   `coil` (`tier`, `dur`), `lunge` (`len`, `speed`, `tier`: the streak follows the caster's blade as drawn on each
-  screen), `cut` (`i`), `land` (`tier`), `bond`, `blink` (`i`) or `fall`. `at` is `self`, `target`, `pos` or
-  `origin`; the numbers may be expressions. The effects sit on the weapons: the host sends where the caster's
-  `muzzle`, `sword_tip` and `sword_base` sockets are in the cast's hit frame, and lasting ones follow the sockets.
-  They make no sound - sounds are ordinary `sound` effects next to them, so each belongs to a game moment.
+  screen), `cut` (`i`; violet with a `tier` below 2, else crimson), `land` (`tier`), `bond`, `blink` (`i`), `fall`
+  `shot` (a pistol's muzzle flash) or `pierce` (in a projectile's `on_hit` with `"at": "origin"`: a needle of light
+  through the target along the shot). `at` is `self`, `target`, `pos` or `origin`; the numbers may be expressions.
+  The effects sit on the weapons: the host sends where the caster's `muzzle`, `sword_tip` and `sword_base` sockets
+  are in the cast's hit frame, every screen works them out again for the way it draws the caster (sheets or
+  model), and lasting ones follow the sockets. They make no sound - sounds are ordinary `sound` effects next to
+  them, so each belongs to a game moment.
+- Her sheets have some flashes painted into their frames (a pistol shot's muzzle flash, the crack under her feet
+  as she lunges); her 3D model (`--models`) doesn't. `shot` and those parts of `lunge` and `blink` are therefore
+  drawn only on screens that show the caster from its model (`unit.modelled()`).
 - `"rules": {"cast_clips": [{"slot": "e", "clip": "cast_e_recast", "to": "cast_e_pact", "if": "bond >= max_hp"}]}`:
   a cast in `slot` that would play `clip` (its `anim`) plays `to` instead while `if` is true when the key is
   pressed (her lunge at full Bond of Life).
@@ -942,6 +948,20 @@ Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Charac
     shown is the one that needs the least turning. The turn holds up to `land` (`hit` without one), then eases
     back upright over the rest of the clip. Sockets, blade trails, afterimages and `from_socket` turn with it.
     Meant for thrusts and dashes; a standing pose would look like it is leaning. (Clorinde's lunge.)
+  - With a 3D model (`--models`, see "Models") the sprite keys above stay in charge, and three things get better:
+    - `"facing": "screen"` in `model.json`: the model turns freely (no 8 directions) and so that it *looks* along
+      the unit's facing on screen. The sheets' camera looks down at an angle, which flattens every direction but
+      left and right - a model turned 45 degrees looks like 34 - while shots and dashes cross the screen
+      undistorted; turned a little further, she points her pistol where the shot goes.
+    - Sockets and blade trails follow the model to any facing. The rows of a sheet are one pose seen from all
+      around, so the nearest row's points are turned about the upright axis to where the model faces (`unit.socket`,
+      `action_socket`, `action_point`; `socket_offset` and `blade_path` take the turn as `yaw`), and between two
+      frames they are where the model's pose is.
+    - An `aim` clip turns the model itself until its two sockets are seen along the cast: the picture is not
+      turned, so she stays upright and her shadow stays on the ground.
+    - A change of clip moves the bones from the pose they are in to the new clip over the sprite's `blend`
+      (`blend_out` when walking cuts an action) instead of cross-fading two pictures. Clips with an `afterimage`
+      still snap into their pose.
 - **Checking sizes:** run with `--debug_hitboxes` (any mode, dev only) to see every unit's radius and body box, the
   melee attack reach, the blade path of the clip shown with its hit-frame tip, and the true area of a cast or
   charge in progress (inner ring: the ability's radius; outer ring: where a champion's center is still hit).

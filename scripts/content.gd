@@ -886,6 +886,9 @@ static func _model(def: Dictionary, file: String, errors: PackedStringArray):
 		"tilt": clampf(_n(raw.get("tilt"), 48.0), 0.0, 89.0),
 		"target": _n(raw.get("target"), 0.85),
 		"anchor": Vector2(float(anchor[0]), float(anchor[1])) if anchor is Array and anchor.size() == 2 else Vector2(px, px) * 0.5,
+		# "facing": "screen": the model always turns freely, and so that it looks along the unit's facing as seen
+		# on screen (see Unit.model_yaw); its sockets follow it.
+		"facing": str(raw.get("facing", "")),
 		"pistol": raw.get("pistol") if raw.get("pistol") is Array else [],
 		"holster": raw.get("holster") if raw.get("holster") is Array else [],
 		"clips": raw.get("clips") if raw.get("clips") is Dictionary else {},
