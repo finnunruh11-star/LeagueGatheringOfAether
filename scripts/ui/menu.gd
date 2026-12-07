@@ -7,6 +7,7 @@ var ip_edit: LineEdit
 var port_spin: SpinBox
 var status: Label
 var info: RichTextLabel
+var _compacting_shown := 100
 
 
 func _ready() -> void:
@@ -84,8 +85,19 @@ func set_status(text: String) -> void:
 	status.text = text
 
 
+## Keeps the line about the compact character textures (see _show_info) up to date while they are being made.
+func _process(_delta: float) -> void:
+	var percent := int(Content.compacting_progress() * 100.0)
+	if percent != _compacting_shown:
+		_compacting_shown = percent
+		_show_info()
+
+
 func _show_info() -> void:
 	var t := "[center][color=#8a93a6]%d characters, %d maps loaded[/color][/center]" % [Game.characters.size(), Game.maps.size()]
+	if Content.compacting_progress() < 1.0:
+		t += "\n[center][color=#8a93a6]Making compact character textures: %d%% (once; matches load faster when it is done)[/color][/center]" \
+			% int(Content.compacting_progress() * 100.0)
 	if not Game.content_errors.is_empty():
 		t += "\n[color=#ff7a6a]Content problems:[/color]\n[color=#ffb0a0]" + "\n".join(Game.content_errors) + "[/color]"
 	info.text = t

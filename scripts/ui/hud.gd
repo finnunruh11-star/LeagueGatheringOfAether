@@ -1866,11 +1866,9 @@ static func _sprite_portrait(info: Dictionary) -> Texture2D:
 	var frames: SpriteFrames = info.frames
 	if not frames.has_animation(anim) or frames.get_frame_count(anim) == 0:
 		return null
-	var img := frames.get_frame_texture(anim, 0).get_image()
+	var img := Content.frame_image(frames.get_frame_texture(anim, 0))
 	if img == null or img.is_empty():
 		return null
-	if img.is_compressed():
-		img.decompress()
 	var used := img.get_used_rect()
 	if used.size.x <= 0 or used.size.y <= 0:
 		return null

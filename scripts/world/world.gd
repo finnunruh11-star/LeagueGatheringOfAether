@@ -141,6 +141,7 @@ func start(cfg: Dictionary) -> void:
 		if not cast.has(str(p.character)):
 			cast.append(str(p.character))
 	Content.release_sprites(cast)
+	Content.refresh_sheets(cast)
 	for cid in cast:
 		Content.request_character(Game.characters.get(cid))
 	var pt := Time.get_ticks_usec()

@@ -20,6 +20,11 @@ func _ready() -> void:
 	Game.lobby_joined.connect(show_lobby)
 	Game.back_to_lobby.connect(show_lobby)
 	Game.left_game.connect(show_menu)
+	if Game.cmdline.has("compact_now"):
+		# Makes the compact copy of every character sheet in one go (otherwise it happens bit by bit in the menus).
+		Content.compress_sheets_now()
+		get_tree().quit()
+		return
 	if not _auto():
 		show_menu("")
 	if Perf.on:
