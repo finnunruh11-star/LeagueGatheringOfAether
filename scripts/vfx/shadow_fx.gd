@@ -194,14 +194,9 @@ func _mist(at: Vector2, n: int, delay := 0.0) -> void:
 ## Q: copies the champion's current sprite frame so the afterimages look like him.
 func _snapshot() -> void:
 	var u := unit(d.get("c", 0))
-	if u == null or u.sprite == null or u.sprite.sprite_frames == null:
-		return
-	var sp: AnimatedSprite2D = u.sprite
-	var tex := sp.sprite_frames.get_frame_texture(sp.animation, sp.frame)
-	if tex == null:
-		return
-	snap = {"tex": tex, "scale": sp.global_scale, "offset": sp.offset, "flip": sp.flip_h, "rel": sp.global_position - u.global_position,
-		"centered": sp.centered}
+	var s: Dictionary = u.frame_snap() if u != null else {}
+	if not s.is_empty():
+		snap = s
 
 
 func _sound(w: World) -> void:

@@ -12,6 +12,10 @@ const PAD := 320.0  # baked out-of-bounds margin around the map
 const TILE := 4096  # max render-target edge in texels
 const BAYER := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
+const LAYOUT_DIR := "user://cache/map_art"
+const LAYOUT_KEEP := 12  # layouts kept on disk (the oldest go first)
+const LAYOUT_PARTS := ["paths", "bands", "plazas", "cliffs", "water", "floors", "flat", "tall", "leaves"]
+
 static var _cache := {}
 
 var map: GameMap
@@ -37,10 +41,20 @@ func build(m: GameMap) -> void:
 		_cache[key] = _make_textures()
 	tex = _cache[key]
 	macro = _macro_tex()
-	_make_shapes()
-	_scatter()
-	tall.sort_custom(func(a, b): return a[0].end.y < b[0].end.y)
-	leaves.sort_custom(func(a, b): return a[0].end.y < b[0].end.y)
+	var pt := Time.get_ticks_usec()
+	# Laying out the cliffs and the decoration takes seconds on a big map, so the result is kept on disk and
+	# only made again when the map, or the code that lays it out, has changed.
+	var stamp := _layout_stamp()
+	var read := _read_layout(stamp)
+	if not read:
+		_make_shapes()
+		_scatter()
+		tall.sort_custom(func(a, b): return a[0].end.y < b[0].end.y)
+		leaves.sort_custom(func(a, b): return a[0].end.y < b[0].end.y)
+		_write_layout(stamp)
+	if Perf.on:
+		Perf.step("match:     art layout " + ("read from disk" if read else "made"), pt,
+			"%d cliffs, %d ground sprites, %d tall, %d leaves" % [cliffs.size(), flat.size(), tall.size(), leaves.size()])
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	_layer(self, _draw_far)
 	_bake([_draw_ground, _draw_soft, _draw_paths, _draw_sprites.bind(flat), _draw_brush, _draw_cliffs, _draw_cliff_shade, _draw_sprites.bind(tall)])
@@ -54,6 +68,70 @@ func build(m: GameMap) -> void:
 		sparks.position = m.spawns[t]
 		add_child(spin)
 		add_child(sparks)
+
+
+## What the layout depends on, as one hash: this script, the map script, the engine version and the map itself.
+## Empty when the scripts can't be read (then nothing is kept on disk).
+func _layout_stamp() -> String:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	for file in ["res://scripts/world/map_art.gd", "res://scripts/world/map.gd"]:
+		var source := FileAccess.get_file_as_bytes(file)
+		if source.is_empty():
+			return ""
+		ctx.update(source)
+	ctx.update(var_to_bytes([Engine.get_version_info().get("hash", ""), map.data]))
+	return ctx.finish().hex_encode()
+
+
+## Takes the layout from disk if one with this stamp is there. False if not (or if it can't be used).
+func _read_layout(stamp: String) -> bool:
+	if stamp == "":
+		return false
+	var f := FileAccess.open_compressed("%s/%s.bin" % [LAYOUT_DIR, stamp.left(32)], FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	if f == null:
+		return false
+	var d = f.get_var()
+	if not (d is Dictionary) or d.get("stamp") != stamp:
+		return false
+	for part in LAYOUT_PARTS:
+		if not (d.get(part) is Array):
+			return false
+	for part in LAYOUT_PARTS:
+		set(part, d[part])
+	return true
+
+
+func _write_layout(stamp: String) -> void:
+	if stamp == "" or DirAccess.make_dir_recursive_absolute(LAYOUT_DIR) != OK:
+		return
+	var dir := DirAccess.open(LAYOUT_DIR)
+	if dir != null:
+		var old: Array = Array(dir.get_files()).filter(func(n): return str(n).ends_with(".bin"))
+		old.sort_custom(func(a, b): return FileAccess.get_modified_time(LAYOUT_DIR + "/" + a) > FileAccess.get_modified_time(LAYOUT_DIR + "/" + b))
+		for i in range(LAYOUT_KEEP - 1, old.size()):
+			dir.remove(old[i])
+	var f := FileAccess.open_compressed("%s/%s.bin" % [LAYOUT_DIR, stamp.left(32)], FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	if f == null:
+		return
+	var d := {"stamp": stamp}
+	for part in LAYOUT_PARTS:
+		d[part] = get(part)
+	f.store_var(d)
+
+
+## The part of the map that the render target `c` is baked into covers (everything, for a layer drawn live).
+static func _tile(c: CanvasItem) -> Rect2:
+	var vp := c.get_viewport()
+	if vp is SubViewport:
+		return vp.canvas_transform.affine_inverse() * Rect2(Vector2.ZERO, Vector2(vp.size))
+	return Rect2(-1e9, -1e9, 2e9, 2e9)
+
+
+## Whether a cliff reaches into `tile` (with room for its shadow and outlines), so it has to be drawn there.
+static func _cliff_in(w: Dictionary, tile: Rect2) -> bool:
+	var box: Rect2 = w.rect if w.has("rect") else w.box
+	return tile.intersects(box.grow(40.0))
 
 
 func _layer(parent: Node, fn: Callable) -> ArtLayer:
@@ -627,7 +705,9 @@ func _draw_brush(c: CanvasItem) -> void:
 
 
 func _draw_cliffs(c: CanvasItem) -> void:
-	for w in cliffs:
+	var tile := _tile(c)
+	var here: Array = cliffs.filter(func(w): return _cliff_in(w, tile))
+	for w in here:
 		if w.has("rect"):
 			var r: Rect2 = w.rect.grow(-3.0)
 			c.draw_rect(Rect2(r.position + Vector2(8, 10), r.size), Color(0, 0, 0, 0.2))
@@ -639,7 +719,7 @@ func _draw_cliffs(c: CanvasItem) -> void:
 	var edge := _tone(map.wall_color, -0.7)
 	var rim := _tone(top_col, 0.22)
 	var lip := _tone(top_col, 0.42)
-	for w in cliffs:
+	for w in here:
 		c.draw_colored_polygon(w.outline, edge)
 		if w.has("faces"):
 			for f in w.faces:
@@ -666,7 +746,10 @@ func _draw_cliffs(c: CanvasItem) -> void:
 ## Soft light/dark patches over the cliff tops (breaks up the texture tiling).
 func _draw_cliff_shade(c: CanvasItem) -> void:
 	var k := macro.get_size() / map.size
+	var tile := _tile(c)
 	for w in cliffs:
+		if not _cliff_in(w, tile):
+			continue
 		if not w.has("rect"):
 			for p: PackedVector2Array in w.top:
 				var uv := PackedVector2Array()

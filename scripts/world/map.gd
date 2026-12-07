@@ -51,6 +51,11 @@ var sight_rows := 1
 var temp_walls := {}
 var _temp_cells := {}          # pathing cell -> number of temporary walls covering it
 var _temp_next := 1
+## For has_los, which is asked thousands of times while a long path is straightened:
+var _solid := PackedByteArray()  # the blocked cells of the A* grid again (1), as bytes that are quick to read
+var _room := PackedByteArray()   # per cell, how many cells away the nearest blocked terrain cell is (empty until measured)
+var _room_job := {}              # the worker thread measuring it: {task, key, room}
+static var _room_cache := {}     # hash of a terrain grid -> its _room, kept from match to match
 
 
 func build(d: Dictionary) -> void:
@@ -151,12 +156,21 @@ func build(d: Dictionary) -> void:
 		wave_ranged = int(wv.get("ranged", wave_ranged))
 		rift_waves = bool(wv.get("rift", false))
 	fountain_radius = float(d.get("fountain_radius", fountain_radius))
+	var pt := Time.get_ticks_usec()
 	_build_bodies()
+	if Perf.on:
+		pt = Perf.step("match:   map collision", pt)
 	_build_grid()
+	if Perf.on:
+		pt = Perf.step("match:   map path grid", pt, "%d x %d cells" % [cols, rows])
 	_build_sight()
+	if Perf.on:
+		pt = Perf.step("match:   map sight grid", pt, "%d x %d cells" % [sight_cols, sight_rows])
 	var art := MapArt.new()
 	add_child(art)
 	art.build(self)
+	if Perf.on:
+		Perf.step("match:   map art", pt)
 
 
 func _v(v, fallback: Vector2) -> Vector2:
@@ -297,21 +311,70 @@ func _build_grid() -> void:
 	astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	astar.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	astar.update()
+	_solid = PackedByteArray()
+	_solid.resize(cols * rows)
 	for r in walls:
 		_fill(r.grow(MARGIN))
 	for p in polys:
 		# Cells touching the polygon grown by MARGIN = cell centres inside it grown by another half cell.
 		for span in _scan(Geometry2D.offset_polygon(p, MARGIN + CELL * 0.5), CELL, cols, rows):
 			astar.fill_solid_region(Rect2i(span.x, span.z, span.y - span.x + 1, 1), true)
+			for i in range(span.z * cols + span.x, span.z * cols + span.y + 1):
+				_solid[i] = 1
 	for s in structures:
 		var rad: float = (62.0 if s.kind == "nexus" else 38.0) * 0.8
 		_fill(Rect2(s.pos - Vector2(rad, rad), Vector2(rad, rad) * 2.0))
 	for x in cols:
-		astar.set_point_solid(Vector2i(x, 0), true)
-		astar.set_point_solid(Vector2i(x, rows - 1), true)
+		_block(Vector2i(x, 0), true)
+		_block(Vector2i(x, rows - 1), true)
 	for y in rows:
-		astar.set_point_solid(Vector2i(0, y), true)
-		astar.set_point_solid(Vector2i(cols - 1, y), true)
+		_block(Vector2i(0, y), true)
+		_block(Vector2i(cols - 1, y), true)
+	# How much room there is around every cell lets has_los skip ahead over open ground. Measuring a big map
+	# takes about half a second, so a worker thread does it (once per terrain) while the match already runs.
+	var key := hash(_solid)
+	if _room_cache.has(key) and _room_cache[key].size() == _solid.size():
+		_room = _room_cache[key]
+	else:
+		_room_job = {"key": key, "room": PackedByteArray()}
+		_room_job.task = WorkerThreadPool.add_task(_measure_room.bind(_solid.duplicate(), cols, rows, _room_job), false, "Room around map cells")
+
+
+## Blocks or frees a cell of the path grid (and its copy in _solid).
+func _block(c: Vector2i, blocked: bool) -> void:
+	astar.set_point_solid(c, blocked)
+	_solid[c.y * cols + c.x] = 1 if blocked else 0
+
+
+## Worker thread: for every cell, the distance in cells (diagonals count as one) to the nearest blocked cell,
+## 255 at most, left in `job.room`. Two sweeps: a cell is one further than its nearest measured neighbour.
+static func _measure_room(solid: PackedByteArray, ncols: int, nrows: int, job: Dictionary) -> void:
+	var room := PackedByteArray()
+	room.resize(solid.size())
+	for y in nrows:
+		for x in ncols:
+			var i := y * ncols + x
+			if solid[i] != 0:
+				room[i] = 0
+			else:
+				room[i] = 1 if x == 0 or y == 0 or x == ncols - 1 or y == nrows - 1 else 255
+	for y in range(1, nrows - 1):
+		for x in range(1, ncols - 1):
+			var i := y * ncols + x
+			if room[i] != 0:
+				room[i] = mini(room[i], mini(mini(room[i - 1], room[i - ncols - 1]), mini(room[i - ncols], room[i - ncols + 1])) + 1)
+	for y in range(nrows - 2, 0, -1):
+		for x in range(ncols - 2, 0, -1):
+			var i := y * ncols + x
+			if room[i] != 0:
+				room[i] = mini(room[i], mini(mini(room[i + 1], room[i + ncols + 1]), mini(room[i + ncols], room[i + ncols - 1])) + 1)
+	job.room = room
+
+
+func _exit_tree() -> void:
+	if not _room_job.is_empty():
+		WorkerThreadPool.wait_for_task_completion(int(_room_job.task))
+		_room_job = {}
 
 
 ## Sight grid: walls block line of sight, brush cells hold their brush id (fog of war).
@@ -381,7 +444,7 @@ func _fill(g: Rect2) -> void:
 	var y1 := clampi(int(floor(g.end.y / CELL)), 0, rows - 1)
 	for x in range(x0, x1 + 1):
 		for y in range(y0, y1 + 1):
-			astar.set_point_solid(Vector2i(x, y), true)
+			_block(Vector2i(x, y), true)
 
 
 func cell_of(p: Vector2) -> Vector2i:
@@ -429,7 +492,7 @@ func add_temp_wall(center: Vector2, axis: Vector2, half: Vector2) -> int:
 				continue   # terrain stays terrain
 			else:
 				_temp_cells[c] = 1
-				astar.set_point_solid(c, true)
+				_block(c, true)
 			cells.append(c)
 	temp_walls[id] = {"center": center, "axis": axis, "half": half, "cells": cells}
 	return id
@@ -444,7 +507,7 @@ func remove_temp_wall(id: int) -> void:
 		_temp_cells[c] -= 1
 		if _temp_cells[c] <= 0:
 			_temp_cells.erase(c)
-			astar.set_point_solid(c, false)
+			_block(c, false)
 
 
 ## The corners of a rectangle around `center` running along the unit vector `axis` (`half` = half length, half width).
@@ -494,11 +557,25 @@ func sight_clear(a: Vector2, b: Vector2) -> bool:
 	return true
 
 
+## True if the straight way from a to b crosses no blocked cell of the path grid. It is sampled every half
+## cell at most; where the terrain leaves room, the samples that can only fall on open cells are skipped.
 func has_los(a: Vector2, b: Vector2) -> bool:
+	if not _room_job.is_empty() and WorkerThreadPool.is_task_completed(int(_room_job.task)):
+		WorkerThreadPool.wait_for_task_completion(int(_room_job.task))
+		_room = _room_job.room
+		_room_cache[_room_job.key] = _room
+		_room_job = {}
 	var steps := int(a.distance_to(b) / (CELL * 0.5)) + 1
-	for k in range(1, steps + 1):
-		if astar.is_point_solid(cell_of(a.lerp(b, float(k) / steps))):
+	# _room knows the terrain only, so with a temporary wall standing every sample is looked at.
+	var skipping := not _room.is_empty() and _temp_cells.is_empty()
+	var k := 1
+	while k <= steps:
+		var q := a.lerp(b, float(k) / steps)
+		var i := clampi(int(q.y / CELL), 0, rows - 1) * cols + clampi(int(q.x / CELL), 0, cols - 1)
+		if _solid[i] != 0:
 			return false
+		# With r cells of room, the next 2r - 3 samples (each under half a cell on) stay on open cells.
+		k += 2 * _room[i] - 2 if skipping and _room[i] >= 2 else 1
 	return true
 
 
@@ -534,6 +611,17 @@ func nearest_open(p: Vector2) -> Vector2:
 
 
 func find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
+	if not Perf.on:
+		return _find_path(from, to)
+	var t0 := Time.get_ticks_usec()
+	var out := _find_path(from, to)
+	var took := Perf.sim(&">path", t0) - t0
+	if took > Perf.slow_usec:
+		Perf.slow("path", took, "%.0f px as the crow flies, %d corners" % [from.distance_to(to), out.size()])
+	return out
+
+
+func _find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
 	to = nearest_open(to)
 	if has_los(from, to):
 		return PackedVector2Array([to])

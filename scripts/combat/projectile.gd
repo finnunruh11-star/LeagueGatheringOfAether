@@ -102,6 +102,15 @@ func init_ability(e: Dictionary, c: Dictionary, d: Vector2, homing_target) -> vo
 func _physics_process(delta: float) -> void:
 	if puppet or world == null or world.ended or done:
 		return
+	if not Perf.on:
+		_fly(delta)
+		return
+	var t0 := Time.get_ticks_usec()
+	_fly(delta)
+	Perf.sim(&"projectiles", t0)
+
+
+func _fly(delta: float) -> void:
 	if mode == "attack":
 		_attack_step(delta)
 		return

@@ -189,6 +189,9 @@ var sprite_info = null
 var _sprite_base = null      # sprite_info without a form (sprite_info is swapped to a form's clips)
 var _sprite_form := ""
 var sprite: AnimatedSprite2D = null
+var model_view: ModelView = null   # the character's 3D model, shown in place of the sheet frames (--models)
+var _modelled := false      # the clip shown right now is drawn from the model
+var _sheets_asked := false
 # Sprite player state (every peer runs it from the replicated state).
 var _fade: Sprite2D = null  # the previous pose, fading out over the new one
 var _fade_t := 0.0
@@ -236,6 +239,14 @@ func _ready() -> void:
 	collider.shape = CircleShape2D.new()
 	add_child(collider)
 	if sprite_info != null:
+		if ModelView.usable(sprite_info):
+			model_view = ModelView.new()
+			if not model_view.setup(sprite_info):
+				model_view.free()
+				model_view = null
+		_modelled = model_view != null
+		if not _modelled:
+			Content.request_sprite(sprite_info)
 		sprite = AnimatedSprite2D.new()
 		sprite.sprite_frames = sprite_info.frames
 		sprite.animation = sprite_info.clips.idle[0].name + ("/0" if sprite_info.dirs > 1 else "")
@@ -243,6 +254,10 @@ func _ready() -> void:
 		if sprite_info.linear:
 			sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		add_child(sprite)
+		if _modelled:
+			# The model rides on the sprite (its place, size, tint and visibility), which draws nothing itself.
+			sprite.self_modulate.a = 0.0
+			sprite.add_child(model_view)
 		if sprite_info.blend > 0.0:
 			_fade = Sprite2D.new()
 			_fade.texture_filter = sprite.texture_filter
@@ -267,11 +282,26 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if puppet or world == null or world.ended or not world.started:
 		return
+	if not Perf.on:
+		_simulate(delta)
+		return
+	var t0 := Time.get_ticks_usec()
+	_simulate(delta)
+	var took := Perf.sim(StringName("units." + kind), t0) - t0
+	if took > Perf.slow_usec:
+		Perf.slow("%s %s" % [kind, display_name], took, "at %.0f, %.0f" % [global_position.x, global_position.y])
+
+
+func _simulate(delta: float) -> void:
 	life += delta
 	if dead:
 		_dead_process(delta)
 		return
+	var timed := Perf.on
+	var pt := Time.get_ticks_usec() if timed else 0
 	_update_statuses(delta)
+	if timed:
+		pt = Perf.sim(&">statuses", pt)
 	if dead:
 		return
 	if stats_dirty:
@@ -283,15 +313,23 @@ func _physics_process(delta: float) -> void:
 	recovery_lock = maxf(recovery_lock - delta, 0.0)
 	anim_lock = maxf(anim_lock - delta, 0.0)
 	_think(delta)
+	if timed:
+		pt = Perf.sim(&">think", pt)
 	if dead:
 		return
 	if forced != null:
 		_forced_process(delta)
 	elif not is_structure:
 		_act(delta)
+		if timed:
+			pt = Perf.sim(&">act", pt)
 		if separate and windup_left <= 0.0 and recovery_lock <= 0.0:
 			_separate()
+		if timed:
+			pt = Perf.sim(&">separate", pt)
 		move_and_slide()
+		if timed:
+			pt = Perf.sim(&">slide", pt)
 	else:
 		_act(delta)
 	_update_anim()
@@ -1886,6 +1924,7 @@ func _draw_trail(n: Node2D, front: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	var pt := Time.get_ticks_usec() if Perf.on else 0
 	if puppet:
 		life += delta
 		windup_left = maxf(windup_left - delta, 0.0)
@@ -1922,6 +1961,8 @@ func _process(delta: float) -> void:
 	if shown:
 		queue_redraw()
 		overlay.queue_redraw()
+	if Perf.on:
+		Perf.draw(&"units animate", pt)
 
 
 ## Visual reaction to a hit (played on every client by the hit FX). `knock`: px the sprite is shoved at least
@@ -1949,6 +1990,12 @@ func _bob() -> Vector2:
 ## Animated sprite sheets move on their own; the code only adds hit/attack kicks to them.
 func _procedural() -> bool:
 	return sprite_info == null or sprite_info.procedural
+
+
+## True while this unit's sprite sheets are still on their way (see Content.request_sprite): it is drawn as
+## its plain body until they arrive.
+func _art_loading() -> bool:
+	return sprite != null and not _modelled and int(sprite_info.load.pending) > 0
 
 
 func _body_offset() -> Vector2:
@@ -2008,6 +2055,22 @@ func _afterimages(delta: float) -> void:
 	tw.tween_callback(dn.queue_free)
 
 
+## The picture the unit is drawn with right now and where it is, for effects that redraw it (sliced, tinted,
+## left behind): {tex, scale, offset, flip, rel (from the unit to the picture's middle), centered}, {} without
+## a sprite. A unit drawn from its model has no finished frame: the picture goes on following the model.
+func frame_snap() -> Dictionary:
+	if sprite == null or sprite.sprite_frames == null:
+		return {}
+	if _modelled:
+		return {"tex": model_view.texture, "scale": model_view.global_scale, "offset": Vector2.ZERO, "flip": false,
+			"rel": model_view.global_position - global_position, "centered": true}
+	var tex := sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
+	if tex == null:
+		return {}
+	return {"tex": tex, "scale": sprite.global_scale, "offset": sprite.offset, "flip": sprite.flip_h,
+		"rel": sprite.global_position - global_position, "centered": sprite.centered}
+
+
 ## A fading copy of the sprite's current frame at `at` (world position).
 func _ghost(at: Vector2, col: Color, life: float) -> void:
 	var s := Sprite2D.new()
@@ -2017,6 +2080,13 @@ func _ghost(at: Vector2, col: Color, life: float) -> void:
 	s.scale = sprite.scale
 	s.rotation = sprite.rotation
 	s.position = at
+	if _modelled:
+		# A model has no finished frame to leave behind: the copy shows the model as it is posed now.
+		s.texture = model_view.texture
+		s.material = ModelView.plain
+		s.flip_h = false
+		s.scale = sprite.scale * model_view.scale
+		s.position = at + model_view.position * sprite.scale
 	s.modulate = col
 	world.under_layer.add_child(s)
 	var tw := s.create_tween()
@@ -2459,7 +2529,9 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 		sprite.position += Vector2(randf_range(-2.0, 2.0), randf_range(-1.0, 1.0))
 	sprite.scale = Vector2.ONE * info.scale * stats.size * _squash_scale()
 	sprite.modulate = Color(2.2, 2.2, 2.2) if flash > 0.0 else _tint()
-	sprite.visible = not dead or info.clips.has("death")
+	if model_view != null:
+		_present_model(c, frame, shift)
+	sprite.visible = (not dead or info.clips.has("death")) and not _art_loading()
 	_presented = true
 	if _fade != null and _fade.visible:
 		_fade_t -= delta
@@ -2469,9 +2541,50 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 			_fade.modulate.a = _fade_t / _fade_len
 
 
+## Poses the 3D model for clip `c` where its sheet frame would be (`shift`: from the frame's anchor to its
+## middle). A clip the model has no animation for is drawn from its sheet after all; the sheets are fetched
+## the first time that happens.
+func _present_model(c: Dictionary, frame: int, shift: Vector2) -> void:
+	var dirs: int = sprite_info.dirs
+	var angle := _vis_face
+	if dirs == 1:
+		angle = PI if facing < 0.0 else 0.0
+	elif not ModelView.turns_freely():
+		# Facing the way the sheet row does keeps sockets and blade trails (stored per row) on the model.
+		angle = _row * TAU / dirs + float(sprite_info.first_dir)
+	var was := _modelled
+	_modelled = sprite_info.get("model") is Dictionary and model_view.pose(c, _model_frame(c, frame), angle)
+	if _modelled != was:
+		model_view.visible = _modelled
+		model_view.material = ModelView.plain
+		sprite.material = null
+		sprite.self_modulate.a = 0.0 if _modelled else 1.0
+	if _modelled:
+		model_view.position = model_view.frame_shift - shift
+	elif not _sheets_asked:
+		_sheets_asked = true
+		Content.request_sprite(sprite_info)
+
+
+## The frame to pose the model at: the sheet frame, or the moment between two frames where the clip's clock
+## says so (a model can show what lies between the frames of a sheet).
+func _model_frame(c: Dictionary, frame: int) -> float:
+	if _frame_f >= 0.0:
+		return _frame_f
+	if _clip_state == "move":
+		return _move_phase * int(c.frames)
+	var x: float = _clip_t * c.fps
+	if int(x) == frame:
+		return x
+	var from: int = c.loop_from
+	if c.loop and not c.pingpong and frame >= from and (from == 0 or frame < int(c.frames) - 1):
+		return frame + fposmod((_clip_t - from / c.fps) * c.loop_fps, 1.0)
+	return float(frame)
+
+
 ## Freezes the current pose on top and fades it out over `length` seconds.
 func _begin_fade(length: float) -> void:
-	if length <= 0.0 or stealth_look != 0:
+	if length <= 0.0 or stealth_look != 0 or _modelled:
 		return
 	_fade.texture = sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
 	_fade.flip_h = sprite.flip_h
@@ -2493,9 +2606,11 @@ func _update_stealth_look() -> void:
 	stealth_look = look
 	if sprite == null:
 		return
+	var art: CanvasItem = model_view if _modelled else sprite
+	var plain: Material = ModelView.plain if _modelled else null
 	if look == 0:
-		if sprite.material != null:
-			sprite.material = null
+		if art.material != plain:
+			art.material = plain
 		return
 	if _stealth_mat == null:
 		if _stealth_shader == null:
@@ -2503,7 +2618,7 @@ func _update_stealth_look() -> void:
 			_stealth_shader.code = STEALTH_SHADER
 		_stealth_mat = ShaderMaterial.new()
 		_stealth_mat.shader = _stealth_shader
-	sprite.material = _stealth_mat
+	art.material = _stealth_mat
 	if _fade != null:
 		_fade.visible = false
 	var m := _stealth_mat
@@ -2562,9 +2677,10 @@ func body_color() -> Color:
 func _draw() -> void:
 	if dead and not is_structure:
 		return
+	var pt := Time.get_ticks_usec() if Perf.on else 0
 	_draw_ground()
 	draw_set_transform(_body_offset(), 0.0, _squash_scale())
-	if sprite == null:
+	if sprite == null or _art_loading():
 		if stealth_look == 2:
 			draw_arc(Vector2.ZERO, radius, 0, TAU, 32, Color(1.0, 0.45, 0.9, 0.3 + 0.7 * pow(0.5 + 0.5 * sin(life * 11.0), 2.0)), 3.0, true)
 		else:
@@ -2574,6 +2690,8 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	_draw_windup()
 	_draw_extra()
+	if Perf.on:
+		Perf.draw(&"units draw", pt)
 
 
 func _draw_windup() -> void:

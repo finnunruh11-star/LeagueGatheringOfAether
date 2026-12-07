@@ -3326,6 +3326,7 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 
 func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
+	var pt := Time.get_ticks_usec() if Perf.on else 0
 	if not puppet:
 		xp_frac = xp / xp_to_next()
 		var pd = def.passive.get("display")
@@ -3342,6 +3343,8 @@ func _physics_process(delta: float) -> void:
 			rune_ks_cd = kv[1]
 			rune_ks_cd_total = kv[2]
 			rune_ks_stacks = kv[3]
+	if Perf.on and not puppet:
+		Perf.sim(&"units.champion", pt)   # the champion-only part, on top of what Unit timed
 
 
 # ---------------------------------------------------------------- drawing ---

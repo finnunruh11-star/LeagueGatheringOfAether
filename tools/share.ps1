@@ -17,6 +17,9 @@ foreach ($i in $include) {
     $p = Join-Path $root $i
     if (Test-Path $p) { Copy-Item $p $stage -Recurse }
 }
+# Play.bat uses this to skip Godot's preparation pass when nothing changed.
+New-Item -ItemType Directory -Force (Join-Path $stage 'tools') | Out-Null
+Copy-Item (Join-Path $root 'tools\import_stamp.ps1') (Join-Path $stage 'tools')
 
 $dirs = @()
 $cmd = Get-Command godot -ErrorAction SilentlyContinue

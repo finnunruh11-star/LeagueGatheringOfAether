@@ -177,10 +177,13 @@ func _physics_process(delta: float) -> void:
 	if _t > 0.0:
 		return
 	_t = UPDATE_DT
+	var pt := Time.get_ticks_usec() if Perf.on else 0
 	for t in 2:
 		if world.is_server or t == world.local_team:
 			_collect(t)
 			_compute(t)
+	if Perf.on:
+		Perf.sim(&"vision", pt)
 
 
 func _collect(team: int) -> void:

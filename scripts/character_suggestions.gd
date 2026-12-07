@@ -73,7 +73,7 @@ static func inspect(id: String, files: Dictionary) -> Dictionary:
 				return {"error": "Invalid or overly complex JSON in " + path}
 			documents[path] = raw
 		else:
-			var size := _image_size(bytes, ext)
+			var size := Content.image_size(bytes, ext)
 			pixels += size.x * size.y
 			if size.x < 1 or size.y < 1 or size.x > 4096 or size.y > 4096 or pixels > MAX_PIXELS:
 				return {"error": "Invalid image or image size limit exceeded at " + path}
@@ -217,33 +217,7 @@ static func build(pack: Dictionary, errors: PackedStringArray):
 		var image := Image.new()
 		var bytes: PackedByteArray = files[path]
 		var result := image.load_png_from_buffer(bytes) if ext == "png" else image.load_webp_from_buffer(bytes)
-		if result != OK or image.get_size() != _image_size(bytes, ext):
+		if result != OK or image.get_size() != Content.image_size(bytes, ext):
 			errors.append("Could not decode " + path)
 			return null
 	return Content.build_character(pack, errors)
-
-
-static func _image_size(bytes: PackedByteArray, ext: String) -> Vector2i:
-	if ext == "png":
-		if bytes.size() < 24 or bytes.slice(0, 8) != PackedByteArray([137, 80, 78, 71, 13, 10, 26, 10]) \
-				or bytes.slice(12, 16).get_string_from_ascii() != "IHDR":
-			return Vector2i.ZERO
-		return Vector2i(_big_endian_32(bytes, 16), _big_endian_32(bytes, 20))
-	if bytes.size() < 20 or bytes.slice(0, 4).get_string_from_ascii() != "RIFF" or bytes.slice(8, 12).get_string_from_ascii() != "WEBP":
-		return Vector2i.ZERO
-	match bytes.slice(12, 16).get_string_from_ascii():
-		"VP8 ":
-			if bytes.size() >= 30 and bytes.slice(23, 26) == PackedByteArray([157, 1, 42]):
-				return Vector2i(bytes.decode_u16(26) & 0x3fff, bytes.decode_u16(28) & 0x3fff)
-		"VP8L":
-			if bytes.size() >= 25 and bytes[20] == 0x2f:
-				var bits := bytes.decode_u32(21)
-				return Vector2i((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1)
-		"VP8X":
-			if bytes.size() >= 30 and not (bytes[20] & 2): # No animated WebP.
-				return Vector2i(1 + (bytes.decode_u32(24) & 0xffffff), 1 + (bytes.decode_u16(27) | (bytes[29] << 16)))
-	return Vector2i.ZERO
-
-
-static func _big_endian_32(bytes: PackedByteArray, offset: int) -> int:
-	return (bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]
