@@ -24,6 +24,7 @@ var cfg := {}
 
 func setup(d: Dictionary) -> void:
 	super.setup(d)
+	stock_death_fx = false
 	champ_body = bool(d.get("champ", false))
 	base_radius = float(d.get("radius", base_radius))
 	follow_recall = false

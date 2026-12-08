@@ -28,7 +28,7 @@ const FORMULA_WORDS := [
 	"fmod", "fposmod", "posmod", "snapped", "smoothstep", "PI", "TAU", "randf", "randf_range", "randi_range",
 	"has", "t_has", "t_has_any", "stacks", "t_stacks", "counter", "stat", "t_stat", "base", "bonus",
 	"near_allies", "near_enemies", "near_units", "iff", "cd", "cd_total", "pre", "h_stat", "h_hp",
-	"h_dist", "has_item", "item_count", "empowered", "rank_of",
+	"h_dist", "has_item", "item_count", "empowered", "rank_of", "hurt_allies",
 	"t_facing_away",
 ]
 
@@ -98,6 +98,18 @@ class Env extends RefCounted:
 	## Enemy champions near the caster (optionally not counting ones carrying your mark `without`).
 	func near_enemies(r: float, without := "") -> int:
 		return _count(r, false, true, without)
+
+	func hurt_allies(r: float, frac: float) -> int:
+		var c := _u("caster")
+		if c == null or Game.world == null:
+			return 0
+		var n := 0
+		for u in Game.world.units:
+			if u == c or u.dead or not u.is_champion or u.team != c.team:
+				continue
+			if u.global_position.distance_to(c.global_position) <= r and u.hp < u.stats.max_hp * frac:
+				n += 1
+		return n
 
 	## Enemy units (champions, minions, summons) near the caster. Jungle monsters don't count.
 	func near_units(r: float) -> int:
@@ -771,6 +783,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 						amt *= 1.0 - clampf(s.amount, 0.0, 1.0)
 				var dur := num(e.get("duration"), ctx, 3.0)
 				var sh := {"type": "shield", "amount": amt, "time": dur, "dtype": str(e.get("damage_type", "all"))}
+				if bool(e.get("quiet", false)):
+					sh.quiet = true
 				if bool(e.get("decay", false)):
 					sh.decay = amt / maxf(dur, 0.1)
 				_add(u, sh, e, ctx)
@@ -883,6 +897,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 					s.attack.rank = int(ctx.get("rank", 1))
 				if e.has("anim_set"):
 					s.anim_set = str(e.anim_set)
+				if bool(e.get("quiet_fx", false)):
+					s.quiet_fx = true
 				_add(u, s, e, ctx)
 				var c := _caster(ctx)
 				if c and u != c and u.is_champion and u.team == c.team:
@@ -957,6 +973,11 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 		"animation":
 			var c := _caster(ctx)
 			if c and not c.dead:
+				if str(e.get("face", "")) == "aim":
+					if ctx.get("dir") is Vector2 and (ctx.dir as Vector2).length_squared() > 0.01:
+						c.face(c.global_position + (ctx.dir as Vector2) * 100.0)
+					elif ctx.get("pos") is Vector2 and (ctx.pos as Vector2).distance_to(c.global_position) > 5.0:
+						c.face(ctx.pos)
 				if e.has("clip"):
 					c.play_clip(str(e.clip), num(e.get("windup"), ctx, 0.0), bool(e.get("hold", false)))
 				else:
@@ -989,6 +1010,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				radius = num(e.get("arm_length"), ctx, 300.0)
 			var delay := num(e.get("delay"), ctx, 0.0)
 			var col := _color(e, ctx)
+			if str(e.get("aim", "")) == "facing" and _caster(ctx):
+				ctx = sub(ctx, {"dir": Vector2.from_angle(_caster(ctx).face_angle)})
 			if delay > 0.0:
 				w.fx("telegraph", {"pos": center, "radius": radius, "color": col, "dur": delay, "team": int(ctx.get("team", 0))})
 				var c2 := sub(ctx)
@@ -1193,6 +1216,8 @@ static func _cc_time(u: Unit, e: Dictionary, ctx: Dictionary, def: float) -> flo
 	var d := num(e.get("duration"), ctx, def)
 	if u.team != int(ctx.get("team", -99)) and not bool(e.get("ignore_tenacity", false)):
 		d *= 1.0 - clampf(u.stats.get("tenacity", 0.0), 0.0, 0.9)
+		if str(e.get("type", "")) == "stun":
+			d *= 1.0 - clampf(u.stats.get("stun_tenacity", 0.0), 0.0, 0.9)
 	return d
 
 
@@ -1392,7 +1417,8 @@ static func _beam_now(e: Dictionary, ctx: Dictionary, start: Vector2, end: Vecto
 	var w = Game.world
 	if w == null:
 		return
-	w.fx("beam", {"from": start, "to": end, "width": width, "color": col, "vfx": str(e.get("vfx", "")), "team": int(ctx.get("team", 0))})
+	if bool(e.get("show", true)):
+		w.fx("beam", {"from": start, "to": end, "width": width, "color": col, "vfx": str(e.get("vfx", "")), "team": int(ctx.get("team", 0))})
 	for u in w.query_line(start, end, width * 0.5, int(ctx.get("team", 0)), str(e.get("affects", "enemies")), bool(e.get("hits_structures", false)),
 			bool(e.get("wards", false))):
 		run(e.get("effects"), sub(ctx, {"target": u, "pos": u.global_position, "origin": start, "aoe": true}))
@@ -1450,6 +1476,12 @@ static func _dash(e: Dictionary, ctx: Dictionary) -> void:
 			if to.length() > 5.0:
 				dir = to.normalized()
 				length = clampf(to.length(), minf(num(e.get("min_distance"), ctx, 0.0), dist), dist)
+				if bool(e.get("stop_short", false)):
+					var end := c.global_position + dir * length
+					var blocker: Unit = Game.world.nearest_enemy(end, c.team, c.radius + 80.0)
+					if blocker != null and end.distance_to(blocker.global_position) < c.radius + blocker.radius:
+						var along: float = (blocker.global_position - c.global_position).dot(dir)
+						length = clampf(along - c.radius - blocker.radius, 0.0, length)
 		"back", "backward", "backwards":
 			dir = -dir
 		"target", "behind_target":
@@ -1535,7 +1567,7 @@ static func _projectile(e: Dictionary, ctx: Dictionary) -> void:
 			"pos": start, "dir": d, "radius": num(e.get("radius"), ctx, 12.0), "color": _color(e, ctx), "team": int(ctx.get("team", 0)),
 			"sprite": str(e.get("sprite", "")), "char": str(ctx.get("char", "")),
 			"sprite_size": num(e.get("sprite_size"), ctx, 0.0), "spin": num(e.get("spin"), ctx, 0.0),
-			"plain": bool(e.get("plain", false)), "look": str(e.get("look", "")),
+			"plain": bool(e.get("plain", false)), "look": str(e.get("look", "")), "src": _caster(ctx).net_id if _caster(ctx) != null else 0,
 		})
 		p.init_ability(e, sub(ctx, {"aoe": false}), d, homing_target)
 

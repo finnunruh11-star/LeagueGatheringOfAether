@@ -72,6 +72,7 @@ var respawn_timer := 0.0
 var recall_timer := 0.0
 const RECALL_STARTUP := 0.5
 var casting = null
+var _dash_buffered = null
 var pending_cast = null        # host: a targeted cast waiting until we walk into range {kind, slot, aim, tid, best, stall}
 var amove = null
 var amove_mode := "cursor"     # attack-move picks the enemy closest to its point ("cursor") or to you ("champion")
@@ -210,7 +211,8 @@ func setup(d: Dictionary) -> void:
 	if rr is Dictionary and rr.get("stat_conversions") is Array:
 		for cv in rr.stat_conversions:
 			if cv is Dictionary and cv.has("from") and cv.has("to"):
-				stat_conversions.append({"from": str(cv.from), "to": str(cv.to), "ratio": float(cv.get("ratio", 1.0))})
+				stat_conversions.append({"from": str(cv.from), "to": str(cv.to), "ratio": float(cv.get("ratio", 1.0)),
+					"final": bool(cv.get("final", false))})
 	if rr is Dictionary:
 		gold_gain = float(rr.get("gold_gain", 0.0))
 		item_stat_mult = float(rr.get("item_stats", 1.0))
@@ -575,6 +577,9 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vecto
 		# Only a basic attack, or an action of the champion's own that buffers casts, was in the way.
 		if can_cast(true, during_dash, while_guarding) or _own_action_left() > 0.0:
 			_buffer_cast(ab, slot, aim, tid, free, approach, aim2)
+		elif _in_own_dash():
+			_dash_buffered = {"slot": slot, "aim": aim, "tid": tid, "approach": approach, "aim2": aim2,
+				"until": world.time + float(forced.time) + 0.25}
 		return false
 	if disabled_slots.has(slot):
 		return false
@@ -732,6 +737,8 @@ func _execute(ab: Dictionary, ctx: Dictionary) -> void:
 		Effects.run(ab.effects, ctx)
 	trigger("cast", self, ctx.pos, {"cast_slot": ab.slot, "amount": float(ctx.get("cost_paid", 0.0)),
 		"exclude_unique": "spellblade_charge" if char_id == "zeri" and ab.slot == "q" else ""})
+	if hooks.has("cast_done"):
+		hooks.cast_done.call(self, str(ab.slot))
 	if ab.get("recast") is Dictionary and not dead and not bool(ab.get("manual_recast", false)) and not (sion != null and ab.slot == "r"):
 		_open_recast(ab, ctx)
 
@@ -1072,6 +1079,13 @@ func _buffer_cast(ab: Dictionary, slot: String, aim: Vector2, tid: int, free: bo
 
 ## Seconds until an action of the champion's own that buffers casts is over: a dash or a "busy" status whose
 ## effect has "buffer_casts" (an ability playing itself out, its end lag). 0 when none is running.
+func _in_own_dash() -> bool:
+	if forced == null or not bool(forced.get("dash", false)):
+		return false
+	var fc = forced.get("ctx", {})
+	return fc is Dictionary and fc.get("caster") == self
+
+
 func _own_action_left() -> float:
 	var left := 0.0
 	if forced != null and forced.dash and bool(forced.e.get("buffer_casts", false)):
@@ -1609,6 +1623,8 @@ func on_takedown(victim, assist: bool) -> void:
 
 func _cheat_death() -> bool:
 	if sion != null and sion.form == SionKit.ZOMBIE:
+		return false
+	if has_meta("no_revive"):
 		return false
 	if trigger("lethal", self):
 		hp = maxf(hp, 1.0)
@@ -2624,6 +2640,12 @@ func _think(delta: float) -> void:
 		if interval_timers[r.key] >= maxf(float(r.tr.get("interval", 5.0)), 0.1):
 			interval_timers[r.key] = 0.0
 			trigger("interval", self, null, {}, r.key)
+	if _dash_buffered != null and not _in_own_dash():
+		var bc: Dictionary = _dash_buffered
+		_dash_buffered = null
+		if world.time <= float(bc.until) and not cast(str(bc.slot), bc.aim, int(bc.tid), bool(bc.approach), bc.aim2) \
+				and world.time + delta <= float(bc.until):
+			_dash_buffered = bc
 	if casting != null:
 		casting.time -= delta
 		if not casting.has("summoner") and not casting.has("quiet"):
@@ -2999,7 +3021,7 @@ func _on_death() -> void:
 		_close_recast(slot)
 	respawn_timer = world.respawn_time(level)
 	trigger("death", self)
-	if sion != null:
+	if sion != null and not has_meta("no_revive"):
 		sion.begin_death()
 
 

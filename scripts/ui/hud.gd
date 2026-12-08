@@ -1548,6 +1548,8 @@ func _draw_slot(c: Control, slot: String) -> void:
 		var ab = ch.active_ability(slot)
 		if ab != null:
 			icon = ab.icon
+			if ch.slot_marks.has(slot) and ab.get("icon_marked") != null:
+				icon = ab.icon_marked
 			nm = ab.name
 	var cd: float = ch.cooldowns.get(slot, 0.0) if slot != "p" else 0.0
 	# A recast that ignores the cooldown (Ava's "WEAPON") is usable now: don't grey the slot out.
@@ -1757,6 +1759,9 @@ func _draw_minimap_units(c: Control) -> void:
 	var hr: float = world.hover_range()
 	if me != null and hr > 0.0:
 		c.draw_arc(me.global_position * sc, hr * sc, 0, TAU, 48, Color(0.45, 0.82, 1.0, 0.85), 1.5, true)
+	for f in Kits.minimap_overlays():
+		if f is Callable and f.is_valid():
+			f.call(c, sc, world)
 	var champs := []
 	for u in world.units:
 		if u.dead and not u.is_structure:

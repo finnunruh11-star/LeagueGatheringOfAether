@@ -182,7 +182,9 @@ static func hit(w: World, d: Dictionary) -> void:
 	var important: bool = victim != null and (victim.is_champion or victim is Dummy)
 	if amt >= 1.0 and (important or mine or on_me):
 		var c := COL_HURT if on_me else (Color.WHITE if d.get("t") == "true" else (COL_PHYSICAL if d.get("t") == "physical" else COL_MAGIC))
-		number(w, pos + Vector2(randf_range(-16, 16), -rad - 46), str(int(round(amt))), c, amt, style == "dot", bool(d.get("crit", false)))
+		var mk := _merge_key(w, d, "d")
+		if mk == "" or not _merge(mk, amt, ""):
+			number(w, pos + Vector2(randf_range(-16, 16), -rad - 46), str(int(round(amt))), c, amt, style == "dot", bool(d.get("crit", false)), mk)
 	if on_me and style != "dot":
 		w.shake(clampf(amt / 30.0, 2.0, 9.0))
 		w.hud.hurt(amt / maxf(lc.stats.max_hp, 1.0))
@@ -229,7 +231,47 @@ static func contact_point(victim, src, ang: float, fallback: Vector2) -> Vector2
 	return mid - dir * victim.radius * 0.35
 
 
-static func number(w: World, pos: Vector2, text: String, col: Color, amt: float, small := false, crit := false) -> void:
+static var _merged := {}   # merge key -> [Fx, total, first msec]: numbers merged for "merge_numbers" sources
+static var _recent_nums: Array = []   # [pos, msec] of the last damage numbers, so quick repeats don't overlap
+
+## A source whose character rules have "merge_numbers": true (Wynn's W ticks) shows one growing number per
+## victim and kind for up to a second instead of a new number on every tick.
+static func _merge_key(w: World, d: Dictionary, kind: String) -> String:
+	var src = w.entities.get(int(d.get("s", 0)))
+	if not (src is Champion) or not bool(src.def.get("rules", {}).get("merge_numbers", false)):
+		return ""
+	return "%s:%d:%d" % [kind, int(d.get("s", 0)), int(d.get("v", 0))]
+
+
+## Game time (so merging follows --speed and captures), wall clock outside a world.
+static func _num_clock() -> float:
+	return Game.world.time if Game.world != null else Time.get_ticks_msec() / 1000.0
+
+
+static func _merge(key: String, amt: float, prefix: String) -> bool:
+	var m = _merged.get(key)
+	if not (m is Array) or not is_instance_valid(m[0]) or _num_clock() - float(m[2]) > 1.0:
+		return false
+	m[1] = float(m[1]) + amt
+	var f: Fx = m[0]
+	f.d.text = prefix + str(int(round(float(m[1]))))
+	f.t = minf(f.t, 0.12)
+	return true
+
+
+static func number(w: World, pos: Vector2, text: String, col: Color, amt: float, small := false, crit := false, merge_key := "") -> void:
+	# A number spawned within 0.3 s near another one (double hits) is stacked above it instead of on top.
+	var now := Time.get_ticks_msec()
+	var near := 0
+	var keep: Array = []
+	for r in _recent_nums:
+		if now - int(r[1]) < 300:
+			keep.append(r)
+			if Vector2(r[0]).distance_to(pos) < 24.0:
+				near += 1
+	_recent_nums = keep
+	_recent_nums.append([pos, now])
+	pos += Vector2(near * 10.0, -18.0 * near)
 	var f := Fx.new()
 	var size := 13 if small else int(15 + clampf(amt / 14.0, 0.0, 17.0))
 	if crit:
@@ -237,6 +279,8 @@ static func number(w: World, pos: Vector2, text: String, col: Color, amt: float,
 	f.setup("num", {"pos": pos, "text": text + ("!" if crit else ""), "color": col, "size": size, "big": crit or (amt >= 150.0 and not small),
 		"drift": randf_range(-30, 30), "dur": 0.7 if small else 0.95})
 	w.fx_layer.add_child(f)
+	if merge_key != "":
+		_merged[merge_key] = [f, amt, _num_clock()]
 
 
 static func heal(w: World, d: Dictionary) -> void:
@@ -245,7 +289,9 @@ static func heal(w: World, d: Dictionary) -> void:
 	var rad: float = d.get("r", 24.0)
 	Vfx.flash(w.fx_layer, pos, Color(0.35, 1.0, 0.45, 0.55), rad * 1.8, 0.4)
 	Vfx.particles(w.fx_layer, pos, Color(0.55, 1.0, 0.55), 10, 90.0, 0.8, 3.0, Vector2(0, -140), Vector2.UP, 70.0, true)
-	number(w, pos + Vector2(randf_range(-12, 12), -rad - 34), "+%d" % int(d.get("a", 0)), COL_HEAL, float(d.get("a", 0)))
+	var mk := _merge_key(w, d, "h")
+	if mk == "" or not _merge(mk, float(d.get("a", 0)), "+"):
+		number(w, pos + Vector2(randf_range(-12, 12), -rad - 34), "+%d" % int(d.get("a", 0)), COL_HEAL, float(d.get("a", 0)), false, false, mk)
 
 
 static func death(w: World, d: Dictionary) -> void:
@@ -266,13 +312,18 @@ static func death(w: World, d: Dictionary) -> void:
 			Vfx.particles(lay, pos, col.lightened(0.3), 24, 420.0, 0.8, 4.0, Vector2.ZERO, Vector2.UP, 180.0, true)
 			w.shake_at(pos, 16.0)
 		"champion":
-			Vfx.play(lay, "smoke", pos, 0.0, rad / 30.0, Color(1.2, 1.2, 1.2))
+			if not bool(d.get("q", false)):
+				Vfx.play(lay, "smoke", pos, 0.0, rad / 30.0, Color(1.2, 1.2, 1.2))
 			Vfx.flash(lay, pos, Color(1, 1, 1, 0.8), rad * 3.0, 0.35)
 			Vfx.particles(lay, pos, col, 26, 380.0, 0.8, 5.0, Vector2(0, 260))
 			Vfx.particles(lay, pos, Color(0.85, 0.9, 1.0), 12, 80.0, 1.2, 3.0, Vector2(0, -90), Vector2.UP, 40.0, true)
 			var me = w.local_champion
 			w.shake_at(pos, 12.0 if me != null and int(d.get("v", -1)) == me.net_id else 6.0)
 		_:
+			# A unit with stock_death_fx = false (e.g. Lilly's zombies and thralls) draws its own death in its kit's fx layer.
+			var du = _unit(w, d)
+			if du is Unit and not du.stock_death_fx:
+				return
 			Vfx.play(lay, "smoke", pos, 0.0, maxf(rad / 34.0, 0.35), Color(1.25, 1.25, 1.25))
 			Vfx.particles(lay, pos, col, 10, 240.0, 0.5, 3.5, Vector2(0, 260))
 

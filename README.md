@@ -3,6 +3,14 @@
 A small top-down MOBA for playing with friends, built around **custom characters**:
 drop a folder with a JSON file (and optional sprites) into `characters/` and it's playable.
 
+The G., Wynn, Hackan, Margulon and Lilly packs from
+[CusOba-Characters](https://github.com/finnunruh11-star/CusOba-Characters) require the
+matching gameplay kits included in this game version. Updating only their character
+folders in an older game is not enough: pull this game too, then run **Play.bat**.
+Keep each pack directly under `characters/` (for example `characters/margulon/character.json`).
+With those five packs installed, the focused integration check is
+`godot --headless --path . res://tests/custom_character_support.tscn`.
+
 Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
 
 ## Beginner guides

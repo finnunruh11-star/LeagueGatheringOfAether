@@ -29,6 +29,8 @@ extends RefCounted
 ##       `full_at` health or below. Pairs are [level 1, level 18], growing evenly with level. Only the best
 ##       ally counts. The current bonus can be read in expressions as counter('ally_speed') (x100).
 ##   "bot_skip": ["e"]       bots never cast these slots (Wynn's 5s global teleport)
+##   "bot_gate": {"w": "<expression>"}   bots' generic logic may only cast the slot while the expression is true
+##                           (character routines in CharBot can still cast it with CharBot.cast_gated)
 ##   "track_cursor": true    (engine, see World) clients send their cursor; read as Champion.cursor_pos
 
 const STEP := 0.1
@@ -39,6 +41,10 @@ static var _world_id := 0
 
 static func register() -> void:
 	Kits.add_effect("channel", func(e: Dictionary, ctx: Dictionary) -> void: start_channel(e, ctx))
+	# Wynn's VFX layer (scripts/vfx/wynn_fx.gd): fx kind "wfx" from her JSON (kit_fx effects) and "hit" events
+	# (rules.fx_events), plus the projectile looks of her basic attack and Q.
+	Kits.add_fx("wfx", func(w: World, d: Dictionary) -> void: WynnFx.play(w, d))
+	WynnFx.register_looks()
 
 
 static func install(ch: Champion) -> void:
@@ -100,6 +106,16 @@ static func tick(ch: Champion, delta: float) -> void:
 				ch.disabled_slots[str(slot)] = true
 			else:
 				ch.disabled_slots.erase(str(slot))
+	var bg = r.get("bot_gate")
+	if bg is Dictionary and ch.is_bot:
+		var chan_slot := str((s.ch as Dictionary).get("slot", ""))
+		for slot in bg:
+			var sl := str(slot)
+			var ok := sl == chan_slot or Effects.num(bg[slot], {"caster": ch, "target": ch, "rank": int(ch.ranks.get(sl, 1))}, 1.0) != 0.0
+			if ok:
+				ch.disabled_slots.erase(sl)
+			else:
+				ch.disabled_slots[sl] = true
 	var a = r.get("ally_speed")
 	if a is Dictionary:
 		s.t = float(s.t) - delta
@@ -275,6 +291,9 @@ static func on_command(c: Champion, cmd: String, args: Array) -> bool:
 	var chan: Dictionary = s.ch
 	if chan.is_empty():
 		return false
+	# Bots don't break their own timed channel (Wynn's R) with routine orders; they still flee when low.
+	if c.is_bot and int(chan.max) > 0 and cmd in ["move", "attack", "amove", "stop"] and c.hp > c.stats.max_hp * 0.25:
+		return true
 	match cmd:
 		"move", "attack", "amove", "stop", "item", "summoner", "trinket", "recall":
 			_end(c, s, "order")

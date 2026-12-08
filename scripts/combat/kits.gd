@@ -21,12 +21,14 @@ static var _effects: Dictionary = {}    # effect type -> Callable(e: Dictionary,
 static var _entities: Dictionary = {}   # entity kind -> Script (must extend Node2D)
 static var _fx: Dictionary = {}         # fx kind -> Callable(w: World, d: Dictionary)
 static var _commands: Dictionary = {}   # command -> Callable(ch: Champion, args: Array)
-static var _looks: Dictionary = {}      # projectile look -> Callable(p: Projectile, n: Node2D, lit: bool), draws it on n
+static var _looks: Dictionary = {}      # projectile look -> Callable(p: Projectile) adds nodes in Projectile._ready(), or Callable(p, n: Node2D, lit: bool) draws it on n
+static var _indicators: Dictionary = {} # aim indicator -> Callable(n: Node2D, c: Champion, ab: Dictionary, ctx: Dictionary, mouse: Vector2, col: Color)
+static var _minimap: Dictionary = {}    # minimap overlay -> Callable(c: Control, sc: float, w: World), drawn above the unit dots
 static var _registered := false
 
 
 static func _kits() -> Array:
-	return [AvaKit, GKit, SniffKit, ShadowKit, NadKit, NullKit, RuneFx, TrinketFx, WynnKit, LillyKit, DarkraiKit, LinkKit, ClorindeKit]
+	return [AvaKit, GKit, SniffKit, ShadowKit, NadKit, NullKit, RuneFx, TrinketFx, WynnKit, LillyKit, DarkraiKit, LinkKit, HackanKit, MargulonKit, VoiceKit, ClorindeKit]
 
 
 static func _ensure() -> void:
@@ -35,6 +37,18 @@ static func _ensure() -> void:
 	_registered = true
 	for k in _kits():
 		k.register()
+
+
+## Release callbacks before scripts unload: kit/FX cross-references can otherwise crash shutdown.
+static func shutdown() -> void:
+	_effects.clear()
+	_entities.clear()
+	_fx.clear()
+	_commands.clear()
+	_looks.clear()
+	_indicators.clear()
+	_minimap.clear()
+	_registered = false
 
 
 static func add_effect(type: String, f: Callable) -> void:
@@ -53,14 +67,49 @@ static func add_command(cmd: String, f: Callable) -> void:
 	_commands[cmd] = f
 
 
+## A minimap overlay: f(c, sc, w) draws on the minimap's unit layer (sc = minimap px per world unit) every frame.
+static func add_minimap(name: String, f: Callable) -> void:
+	_minimap[name] = f
+
+
+static func minimap_overlays() -> Array:
+	_ensure()
+	return _minimap.values()
+
+
+## A projectile spawned with "look": name skips its default glow, trail and drawing. Either f(p) adds its own
+## children once, or f(p, n, lit) draws it every frame on two child nodes (n under, then n additive with lit = true).
 static func add_look(name: String, f: Callable) -> void:
 	_looks[name] = f
 
 
-## How a projectile with "look": `name` is drawn (an invalid Callable if no kit knows it).
+## An ability whose "indicator" is {"shape": "custom", "draw": name} has its aim preview drawn by f.
+static func add_indicator(name: String, f: Callable) -> void:
+	_indicators[name] = f
+
+
+## Node-style looks f(p): runs it and returns true. Draw-style looks (3 arguments) are left to look().
+static func apply_look(name: String, p: Node2D) -> bool:
+	_ensure()
+	var f = _looks.get(name)
+	if f is Callable and f.get_argument_count() < 3:
+		f.call(p)
+		return true
+	return false
+
+
+## How a projectile with a draw-style "look": `name` is drawn (an invalid Callable if no kit knows it).
 static func look(name: String) -> Callable:
 	_ensure()
 	var f = _looks.get(name)
+	if f is Callable and f.get_argument_count() >= 3:
+		return f
+	return Callable()
+
+
+static func indicator(name: String) -> Callable:
+	_ensure()
+	var f = _indicators.get(name)
 	return f if f is Callable else Callable()
 
 

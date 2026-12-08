@@ -74,7 +74,7 @@ const EFFECT_TYPES := [
 ]
 const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break", "on_wall"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).
-const ATTACK_EXTRA_KEYS := ["damage", "damage_type", "pierce", "pierce_range", "pierce_width", "pierce_silent", "pierce_line", "leap", "leap_speed"]
+const ATTACK_EXTRA_KEYS := ["damage", "damage_type", "pierce", "pierce_range", "pierce_width", "pierce_silent", "pierce_line", "leap", "leap_speed", "look"]
 ## Optional basic-attack keys for how an attack feels (plain values, see MODDING.md "How a basic attack feels").
 const ATTACK_FEEL_KEYS := ["windup_ratio", "lunge", "hitstop", "knock", "impact", "punch"]
 const ITEM_RARITIES := ["basic", "epic", "legendary", "mythic", "boots", "starter", "consumable", "jungle", "transform"]
@@ -547,6 +547,8 @@ static func _ability(a: Dictionary, slot: String, def: Dictionary, errors: Packe
 		effects = [effects]
 	ab.effects = effects
 	ab.icon = texture(def, a.icon) if a.has("icon") else null
+	# "icon_marked": shown instead of "icon" while the slot carries a kit mark (Champion.slot_marks, e.g. empowered).
+	ab.icon_marked = texture(def, a.icon_marked) if a.has("icon_marked") else null
 	if not ab.targeting in ["direction", "point", "self", "unit", "ally", "champion", "vector"]:
 		errors.append("%s %s: unknown targeting '%s' (use direction, point, self, unit, ally, champion or vector)" % [def.id, slot, ab.targeting])
 	_validate(effects, "%s %s (%s)" % [def.id, slot.to_upper(), ab.name], errors)
@@ -655,30 +657,51 @@ static func _has_rank_values(v) -> bool:
 static func _indicator(list) -> Dictionary:
 	if not (list is Array):
 		return {}
+	# A cross's central sweet spot is a separate effect, not the spell's full footprint.
+	for e in list:
+		if e is Dictionary and e.get("type") == "area" and e.get("shape") == "cross":
+			return {"shape": "cross", "length": e.get("arm_length", 300.0), "width": e.get("arm_width", 120.0),
+				"rotation": e.get("rotation", 45.0), "arms": e.get("arms", 4), "taper": e.get("taper", true),
+				"radius": 0.0, "center_radius": _find_radius(list)}
 	for e in list:
 		if not (e is Dictionary):
 			continue
 		match str(e.get("type", "")):
 			"projectile":
-				var count := int(_n(e.get("count"), 1.0))
-				return {"shape": "line", "width": _n(e.get("hit_radius", e.get("radius")), 12.0) * 2.0, "count": count,
-					"spread": _n(e.get("spread"), 0.0 if count == 1 else 30.0)}
+				var count = e.get("count", 1)
+				return {"shape": "line", "half_width": e.get("hit_radius", e.get("radius", 12.0)), "count": count,
+					"spread": e.get("spread", 0.0 if count is int and count == 1 else 30.0)}
 			"beam":
-				return {"shape": "line", "width": _n(e.get("width"), 70.0), "count": 1, "spread": 0.0}
+				return {"shape": "line", "width": e.get("width", 70.0), "count": 1, "spread": 0.0}
 			"dash":
 				return {"shape": "dash", "length": e.get("distance", 350.0), "radius": _find_radius(e.get("on_end")),
+					"hit_radius": e.get("hit_radius", 0.0),
 					"full": str(e.get("to", "aim")) == "direction"}
 			"area":
-				var r := _n(e.get("radius"), 150.0) + _n(e.get("scatter"), 0.0)
+				var r = e.get("radius", 150.0)
 				if _n(e.get("angle"), 360.0) < 359.0:
-					return {"shape": "cone", "radius": r, "angle": _n(e.get("angle"), 90.0), "inner": _n(e.get("inner_radius"), 0.0)}
-				return {"shape": "self" if str(e.get("at", "pos")) == "self" else "circle", "radius": r}
+					return {"shape": "cone", "radius": r, "angle": e.get("angle", 90.0),
+						"inner": e.get("inner_radius", 0.0), "at": e.get("at", "pos")}
+				return {"shape": "self" if str(e.get("at", "pos")) == "self" else "circle", "radius": r,
+					"offset": e.get("offset", 0.0), "scatter": e.get("scatter", 0.0)}
+			"grow_area":
+				return {"shape": "self" if str(e.get("from", "self")) == "self" else "circle",
+					"radius": e.get("radius", 300.0), "offset": e.get("offset", 0.0), "center_radius": e.get("center_radius", 0.0)}
 			"zone", "trap":
 				return {"shape": "circle", "radius": _n(e.get("radius"), 150.0)}
 			"teleport", "blink":
 				return {"shape": "circle", "radius": 30.0}
+			"ssk_shift":
+				var inner := _indicator(e.get("effects"))
+				if not inner.is_empty():
+					inner["back"] = e.get("back", 0.0)
+					return inner
 			"repeat", "delay":
 				var inner := _indicator(e.get("effects"))
+				if not inner.is_empty():
+					return inner
+			"rise":
+				var inner := _indicator(e.get("on_end"))
 				if not inner.is_empty():
 					return inner
 	return {}
@@ -1002,11 +1025,14 @@ static func _sprite_clip(frames: SpriteFrames, key: String, a: Dictionary, spec:
 	var n := maxi(int(a.get("frames", 1)), 1)
 	var row := int(a.get("row", 0))
 	var start := int(a.get("start", 0))
+	# "directions": 1 on a clip: one row serves every facing (e.g. a spin whose body angle follows time, not
+	# facing), so turning never pops. Its sockets still list one array per direction.
+	var one_row: bool = dirs > 1 and int(a.get("directions", dirs)) == 1
 	for d in dirs:
 		var name := key if dirs == 1 else "%s/%d" % [key, d]
 		frames.add_animation(name)
 		frames.set_animation_speed(name, float(a.get("fps", 8.0)))
-		var first := (row + d) * cols + start
+		var first := (row + (0 if one_row else d)) * cols + start
 		for i in n:
 			var idx := first + i
 			var at := AtlasTexture.new()
@@ -1057,8 +1083,17 @@ static func _trail_spec(t, n: int) -> Dictionary:
 	if not (t is Dictionary):
 		return {}
 	var from := clampi(int(t.get("from", 0)), 0, n - 1)
-	return {"from": from, "to": clampi(int(t.get("to", n - 1)), from, n - 1), "fade": clampf(float(t.get("fade", 0.12)), 0.02, 2.0),
+	var out := {"from": from, "to": clampi(int(t.get("to", n - 1)), from, n - 1), "fade": clampf(float(t.get("fade", 0.12)), 0.02, 2.0),
 		"width": clampf(float(t.get("width", 1.0)), 0.1, 4.0)}
+	# "style": "smear" - a heavy weapon smear: an opaque body fading to the inner edge, a colored rim and glow past the
+	# blade's path, a white-hot cutting edge ("color", "rim", "core": colors; "glow": px of glow beyond the edge).
+	if str(t.get("style", "")) == "smear":
+		out.style = "smear"
+		out.color = parse_color(t.get("color"), Color(0.84, 0.86, 0.9, 0.85))
+		out.rim = parse_color(t.get("rim"), Color(1.0, 0.54, 0.23, 0.9))
+		out.core = parse_color(t.get("core"), Color(1.0, 0.98, 0.94, 1.0))
+		out.glow = clampf(float(t.get("glow", 10.0)), 0.0, 60.0)
+	return out
 
 
 static func _afterimage_color(v) -> Color:

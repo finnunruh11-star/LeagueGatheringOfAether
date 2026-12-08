@@ -43,13 +43,17 @@ var reflected := false       # turned around by a parry (Projectile.reflect)
 var trail: Line2D
 var origin := Vector2.ZERO   # where it was released
 var plain := false           # "plain": only its sprite (or orb) - no glow, trail or sparkles behind it
-var look := Callable()       # "look": a kit draws it instead (Kits.add_look): look_under, then look_node (additive)
+var look := Callable()       # draw-style kit look: look_under, then look_node (additive)
 var look_under: Node2D
 var look_node: Node2D
 var look_data := {}          # what it was spawned with, for the look
 var swept_hit: Callable
 var swept_wall: Callable
 var sweep_radius := 0.0
+var guide = null             # swept projectiles: a Unit they keep turning toward (still hit the first unit in the way)
+var look_name := ""          # node-style kit look: replaces the default glow, trail and drawing
+var look_state := {}         # free scratch space for the look
+var _kit_dressed := false    # a node-style kit look (Kits.add_look f(p)) dressed it
 
 var net_from := Vector2.ZERO
 var net_to := Vector2.ZERO
@@ -67,6 +71,10 @@ func setup(d: Dictionary) -> void:
 		tex = Content.char_texture(str(d.get("char", "")), spr)
 	sprite_size = float(d.get("sprite_size", 0.0))
 	spin = float(d.get("spin", 0.0))
+	look_name = str(d.get("look", ""))
+	if d.get("look_state") is Dictionary:   # starting data for a kit look (sent to every peer with the spawn)
+		look_state = d.look_state.duplicate()
+	look_state["src"] = int(d.get("src", 0))   # net id of the caster (host and clients), for kit looks
 	origin = global_position
 	plain = bool(d.get("plain", false))
 	if str(d.get("look", "")) != "":
@@ -270,6 +278,11 @@ func _attack_step(delta: float) -> void:
 
 
 func _swept_step(delta: float) -> void:
+	if guide != null and is_instance_valid(guide) and not guide.dead:
+		var to: Vector2 = guide.global_position - global_position
+		if to.length() > 1.0:
+			dir = to.normalized()
+			rotation = dir.angle()
 	var step := minf(speed * delta, max_dist - traveled)
 	var from := global_position
 	var wall := INF if through_walls else world.map.wall_distance(from, dir, step)
@@ -343,6 +356,9 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if look_name != "" and Kits.apply_look(look_name, self):
+		_kit_dressed = true
+		return
 	if look.is_valid():
 		look_under = Node2D.new()
 		look_under.draw.connect(func(): look.call(self, look_under, false))
@@ -412,7 +428,7 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	if look.is_valid():
+	if _kit_dressed or look.is_valid():
 		return
 	if tex != null:
 		var s := (sprite_size if sprite_size > 0.0 else radius * 2.6) / maxf(tex.get_width(), tex.get_height())

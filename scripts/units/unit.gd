@@ -109,6 +109,7 @@ var pre_mult := {}          # stats before multipliers (only filled when some mu
 var hp := 100.0
 var mana := 0.0
 var shield := 0.0
+var shield_guard := 0.0   # shields that show the "guard" clip and the shield circle (all but "quiet" ones; synced)
 var bond := 0.0             # Bond of Life: healing pays this off first instead of restoring HP
 var flags := 0
 var dead := false
@@ -176,6 +177,7 @@ var windup_duration := 0.0
 var windup_dir := Vector2.ZERO
 var winding_attack: Unit
 var attack_starting := false
+var stock_death_fx := true   # false: the engine's death puff is skipped (the kit draws its own)
 var recovery_lock := 0.0
 var windup_marker := Vector2.ZERO
 var last_champion_hit = null
@@ -217,6 +219,7 @@ var flash := 0.0
 var life := 0.0
 var squash := 0.0
 var kick := Vector2.ZERO
+var pose_hold := 0.0        # cosmetic hit-stop: the sprite's animation clock stands still this many seconds
 var hp_ghost := 0.0
 var stat_conversions: Array = []   # [{from, to, ratio}]: part of one stat added to another (Null's passive)
 var _ghost_hold := 0.0
@@ -224,6 +227,8 @@ var _prev_hp := 0.0
 var _last_pos := Vector2.INF
 var _afterimage_t := 0.0
 var _was_shielded := false
+var _fx_rules = null        # cached character rules read by the engine visuals (fx_rule); {} for units without any
+var _fx_tints = null        # cached rules.tints {status: Color}
 var status_fx: CPUParticles2D = null
 
 
@@ -368,7 +373,7 @@ func _act(delta: float) -> void:
 			if windup_left <= 0.00001:
 				var elapsed := windup_duration
 				cancel_attack_windup(true)
-				_begin_attack_recovery(elapsed)
+				_begin_attack_recovery(elapsed, t)
 				if in_reach:
 					perform_attack(t, elapsed)
 			return
@@ -385,13 +390,13 @@ func _act(delta: float) -> void:
 				winding_attack = attack_target
 				var period := 1.0 / maxf(stats.attack_speed, 0.05)
 				var duration := minf(0.45, period * attack_windup_ratio())
-				begin_windup(ANIM_ATTACK, duration, global_position.direction_to(attack_target.global_position))
 				var variant := _attack_variant()
 				# An attack_override with "finisher_anim" (Sniff's dagger) plays the "attack_finisher" clip.
 				if hooks.has("attack_override"):
 					var ov = hooks.attack_override.call(self, attack_target)
 					if ov is Dictionary and bool(ov.get("finisher_anim", false)):
 						variant = ACT_FINISHER
+				begin_windup(ANIM_ATTACK, duration, global_position.direction_to(attack_target.global_position))
 				start_action(ANIM_ATTACK, variant, duration, minf(0.3, (period - duration) * 0.8))
 				if attack_def.get("lunge") is Dictionary and not attack_def.ranged:
 					_send_attack_lunge(attack_target, duration, variant)
@@ -476,6 +481,8 @@ func _send_attack_lunge(t: Unit, windup: float, variant: int) -> void:
 func lean_needed(t: Unit, dir: Vector2, clip, frame: int, spec: Dictionary) -> float:
 	var reach := radius * 1.6
 	var tip := socket_offset(clip, frame, sprite_row(dir.angle()), "sword_tip")
+	if tip == Vector3.INF:
+		tip = socket_offset(clip, frame, sprite_row(dir.angle()), "blade_tip")
 	if tip != Vector3.INF:
 		reach = maxf(Vector2(tip.x, tip.y).dot(dir), 0.0)
 	var near := INF
@@ -781,11 +788,15 @@ func cancel_attack_windup(interrupt := false) -> void:
 	clear_windup()
 
 
-func _begin_attack_recovery(elapsed_windup: float) -> void:
+func _begin_attack_recovery(elapsed_windup: float, target = null) -> void:
 	attack_cd = maxf(0.0, 1.0 / maxf(stats.attack_speed, 0.05) - elapsed_windup)
 	var recovery := minf(0.3, attack_cd * 0.8)
 	recovery_lock = recovery * 0.45
-	set_anim_lock(ANIM_ATTACK, recovery)
+	if hooks.has("attack_override"):
+		var ov = hooks.attack_override.call(self, target)
+		if ov is Dictionary:
+			recovery_lock = maxf(recovery_lock, float(ov.get("recovery_min", 0.0)))
+	set_anim_lock(ANIM_ATTACK, maxf(recovery, recovery_lock))
 	kick = windup_dir * 15.0
 
 
@@ -817,7 +828,7 @@ func perform_attack(t: Unit, _elapsed_windup: float) -> void:
 		var p = world.spawn("projectile", {
 			"pos": muzzle(), "dir": (t.global_position - global_position).normalized(), "team": team,
 			"radius": a.size * (1.4 if crit else 1.0) * (1.3 if pierce else 1.0), "color": a.color, "sprite": a.sprite, "char": a.char,
-			"look": str(a.get("look", "")), "crit": crit, "pierce": pierce,
+			"look": str(a.get("look", "")), "src": net_id, "crit": crit, "pierce": pierce,
 		})
 		p.init_attack(self, t, dmg, a.speed, crit)
 		p.attack = a
@@ -1164,7 +1175,8 @@ func heal(amount: float, _source = null, show := true, convert := true) -> float
 	if Game.debug_log and hp - before >= 0.5:
 		print("[heal] t=%.2f %s +%.1f (raw %.1f)" % [world.time, display_name, hp - before, amount])
 	if show and hp - before >= 1.0 and (is_champion or self is Summon):
-		world.fx("heal", {"p": global_position, "a": hp - before, "v": net_id, "r": radius})
+		world.fx("heal", {"p": global_position, "a": hp - before, "v": net_id, "r": radius,
+			"s": _source.net_id if is_instance_valid(_source) and _source is Unit else 0})
 	return hp - before
 
 
@@ -1197,6 +1209,26 @@ func restore_mana(amount: float) -> void:
 	mana = clampf(mana + amount, 0.0, stats.max_mana)
 
 
+## The engine death puff, unless a character rule replaces it: the victim's rules "death_fx", else (not for
+## structures) the killer's rules "kill_fx". "none" skips it; any other value names a kit fx kind (Kits.add_fx)
+## that gets {"k": "death", "c": the rule owner's net id, "v": victim id, "p", "r", "kind", "col"} instead.
+func death_fx(killer = null) -> void:
+	var how := str(fx_rule("death_fx", ""))
+	var owner_id := net_id
+	if how == "" and not is_structure and killer is Unit and is_instance_valid(killer) and killer != self:
+		how = str((killer as Unit).fx_rule("kill_fx", ""))
+		owner_id = (killer as Unit).net_id
+	if how == "" or how == "quiet":
+		# "quiet" (victim's own rule): the engine death flash/sparks without the smoke (the death clip + VFX layer carry it).
+		var dfx := {"p": global_position, "r": radius, "c": color, "k": kind, "v": net_id}
+		if how == "quiet":
+			dfx.q = true
+		world.fx("death", dfx)
+	elif how != "none":
+		world.fx(how, {"k": "death", "c": owner_id, "v": net_id, "p": global_position, "r": radius, "kind": kind,
+			"col": color})
+
+
 func die(killer = null) -> void:
 	if dead:
 		return
@@ -1215,7 +1247,7 @@ func die(killer = null) -> void:
 	flags = F_DEAD
 	if is_structure:
 		collision_layer = 0
-	world.fx("death", {"p": global_position, "r": radius, "c": color, "k": kind, "v": net_id})
+	death_fx(killer)
 	# Kill/takedown triggers may still look at the victim's marks; clear them afterwards.
 	world.on_unit_died(self, killer if is_instance_valid(killer) else null)
 	statuses = statuses.filter(func(s): return s.get("persist", false))
@@ -1326,6 +1358,7 @@ func cleanse(cc_only := false) -> void:
 func _update_statuses(delta: float) -> void:
 	if statuses.is_empty():
 		shield = 0.0
+		shield_guard = 0.0
 		return
 	for s in statuses.duplicate():
 		s.time -= delta
@@ -1362,9 +1395,12 @@ func _update_statuses(delta: float) -> void:
 	if statuses.size() != before:
 		stats_dirty = true
 	shield = 0.0
+	shield_guard = 0.0
 	for s in statuses:
 		if s.type == "shield":
 			shield += s.amount
+			if not s.get("quiet", false):
+				shield_guard += s.amount
 
 
 ## Optional hook for subclasses to add flat stats (into st) and multipliers (into mult).
@@ -1385,7 +1421,8 @@ func recompute_stats() -> void:
 			for k in s.add:
 				st[k] = float(st.get(k, 0.0)) + s.add[k]
 	for cv in stat_conversions:   # rules.stat_conversions: e.g. Null's lethality -> AD
-		st[cv.to] = float(st.get(cv.to, 0.0)) + float(st.get(cv.from, 0.0)) * float(cv.ratio)
+		if not bool(cv.get("final", false)):
+			st[cv.to] = float(st.get(cv.to, 0.0)) + float(st.get(cv.from, 0.0)) * float(cv.ratio)
 	for s in statuses:
 		if s.type == "buff":
 			for k in s.mult:
@@ -1406,6 +1443,9 @@ func recompute_stats() -> void:
 		pre_mult = {}
 	for k in mult:
 		st[k] = float(st.get(k, 0.0)) * mult[k]
+	for cv in stat_conversions:   # "final": true converts the stat after multipliers (Rabadon's AP counts)
+		if bool(cv.get("final", false)):
+			st[cv.to] = float(st.get(cv.to, 0.0)) + float(st.get(cv.from, 0.0)) * float(cv.ratio)
 	_finish_attack_speed(st)
 	slow = minf(slow + slow_add, 0.99)
 	slow *= 1.0 - clampf(st.slow_resist, 0.0, 1.0)
@@ -1488,7 +1528,8 @@ func _compute_flags() -> int:
 			"silence": f |= F_SILENCE
 			"invulnerable": f |= F_INVULN
 			"buff":
-				if not s.get("hidden", false):
+				# "quiet_fx" buffs (the kit's VFX layer shows them) set no flag: no status particles, here and on guests.
+				if not s.get("hidden", false) and not s.get("quiet_fx", false):
 					f |= F_DEBUFF if is_instance_valid(s.source) and s.source.team != team else F_BUFF
 			"dot": f |= F_DOT
 			"hot": f |= F_HOT
@@ -1653,7 +1694,9 @@ func net_state() -> PackedFloat32Array:
 			set_idx = sprite_info.get("sets", []).find(anim_set) + 1
 		if anim_clip != "":
 			clip_idx = sprite_info.get("names", []).find(anim_clip) + 1
-	return PackedFloat32Array([global_position.x, global_position.y, hp, stats.max_hp, shield, flags, facing, anim + 8 * set_idx, stats.size, bond,
+	# A shield made only of "quiet" shields goes out negative, so guests know not to draw the guard pose/circle.
+	var net_shield := -shield if shield > 0.0 and shield_guard <= 0.0 else shield
+	return PackedFloat32Array([global_position.x, global_position.y, hp, stats.max_hp, net_shield, flags, facing, anim + 8 * set_idx, stats.size, bond,
 		windup_left, windup_duration, windup_dir.x, windup_dir.y, windup_marker.x, windup_marker.y,
 		stats.attack_damage, stats.armor, stats.magic_resist, stats.move_speed, stats.attack_range,
 		face_angle, anim_act + 4 * anim_variant + 256 * anim_seq, anim_windup, anim_span, clip_idx])
@@ -1670,7 +1713,8 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 		flash = 0.12
 	hp = s[2]
 	stats.max_hp = s[3]
-	shield = s[4]
+	shield = absf(s[4])
+	shield_guard = shield if s[4] >= 0.0 else 0.0
 	flags = int(s[5])
 	facing = s[6]
 	anim = int(s[7]) % 8
@@ -1783,7 +1827,8 @@ func action_socket(socket_name: String) -> Vector2:
 ## Where the weapon tip ("sword_tip") is in the hit frame of the action shown right now (else in the frame shown),
 ## in world space with the sprite's lean; Vector2.INF without sockets.
 func weapon_tip() -> Vector2:
-	return action_socket("sword_tip")
+	var p := action_socket("sword_tip")
+	return p if p != Vector2.INF else action_socket("blade_tip")
 
 
 ## Where socket `socket_name` is in the hit frame of the latest attack / cast (its first frame without a "hit"
@@ -1961,7 +2006,8 @@ var _trail_f := -1.0            # the last fractional frame already emitted
 var _trail_seq := -1
 var _trail_clip = null
 var _trail_col := Color(1.0, 1.0, 1.0, 0.85)
-var _trail_nodes: Array = []    # [behind the sprite, in front of it]
+var _trail_nodes: Array = []    # [behind the sprite, in front of it] (+ normal-blend bodies for "smear" trails)
+var _trail_spec := {}
 
 
 ## Clips with a "trail" spec and "blade" sockets leave a ribbon along the blade over their trail frames.
@@ -1982,7 +2028,8 @@ func _tick_trail(ad: float) -> void:
 			_trail_clip = c
 			_trail_seg += 1
 			_trail_f = float(tr.from) - 0.001
-			_trail_col = Color(1.0, 1.0, 1.0, 0.85)
+			_trail_spec = tr
+			_trail_col = tr.get("color", Color(1.0, 1.0, 1.0, 0.85))
 			var hk = hooks.get("trail_color")
 			if hk is Callable:
 				_trail_col = hk.call(self, str(c.get("name", "")))
@@ -1996,25 +2043,29 @@ func _tick_trail(ad: float) -> void:
 				var base: Vector3 = s[2]
 				var b2 := Vector2(tip.x, tip.y).lerp(Vector2(base.x, base.y), clampf(w, 0.1, 1.0))
 				_trail.append({"tip": at + Vector2(tip.x, tip.y).rotated(_aim_shown), "base": at + b2.rotated(_aim_shown), "z": tip.z, "seg": _trail_seg, "fade": fade,
-					"age": maxf((f1 - float(s[0])) / float(c.fps), 0.0), "col": _trail_col})
+					"age": maxf((f1 - float(s[0])) / float(c.fps), 0.0), "col": _trail_col, "smear": _trail_spec.get("style", "") == "smear"})
 			_trail_f = f1
 	if _trail.is_empty() and _trail_nodes.is_empty():
 		return
 	if _trail_nodes.is_empty():
 		for front in [false, true]:
-			var dn := DrawNode.new()
-			dn.material = Vfx.add_material()
-			var fr: bool = front
-			dn.draw_func = func(n: Node2D): _draw_trail(n, fr)
-			add_child(dn)
-			if not front:
-				move_child(dn, sprite.get_index())
-			_trail_nodes.append(dn)
+			for body in [true, false]:
+				var dn := DrawNode.new()
+				if not body:
+					dn.material = Vfx.add_material()
+				var fr: bool = front
+				var bd: bool = body
+				dn.draw_func = func(n: Node2D): _draw_trail(n, fr, bd)
+				add_child(dn)
+				if not front:
+					move_child(dn, sprite.get_index())
+				_trail_nodes.append(dn)
 	for dn in _trail_nodes:
 		dn.queue_redraw()
 
 
-func _draw_trail(n: Node2D, front: bool) -> void:
+## `body`: the normal-blend pass (only "smear" trails draw one); else the additive pass.
+func _draw_trail(n: Node2D, front: bool, body := false) -> void:
 	if _trail.size() < 2:
 		return
 	var o := global_position
@@ -2028,6 +2079,11 @@ func _draw_trail(n: Node2D, front: bool) -> void:
 		var kb := pow(clampf(1.0 - float(b.age) / float(b.fade), 0.0, 1.0), 1.6)
 		if ka <= 0.01 and kb <= 0.01:
 			continue
+		if a.get("smear", false):
+			_draw_smear(n, a, b, ka, kb, o, body)
+			continue
+		if body:
+			continue
 		# The ribbon thins toward its tail: its inner edge slides up the blade as a point ages.
 		var ta: Vector2 = Vector2(a.tip) - o
 		var tb: Vector2 = Vector2(b.tip) - o
@@ -2040,6 +2096,48 @@ func _draw_trail(n: Node2D, front: bool) -> void:
 			Color(hot.lerp(col, 0.35), col.a * kb), Color(col, col.a * kb * 0.65), Color(col, col.a * ka * 0.65)]), PackedVector2Array())
 		n.draw_primitive(PackedVector2Array([ma, mb, bb, ba]), PackedColorArray([Color(col, col.a * ka * 0.65), Color(col, col.a * kb * 0.65),
 			Color(col, 0.0), Color(col, 0.0)]), PackedVector2Array())
+
+
+## One segment of a "smear" trail (see Content._trail_spec): normal-blend body from the cutting edge fading to the
+## inner edge (it thins toward the tail as the inner edge slides up the blade); additive rim glow past the edge
+## and a white-hot core line on it.
+func _draw_smear(n: Node2D, a: Dictionary, b: Dictionary, ka: float, kb: float, o: Vector2, body: bool) -> void:
+	var sp := _trail_spec
+	var col: Color = a.col
+	var ta: Vector2 = Vector2(a.tip) - o
+	var tb: Vector2 = Vector2(b.tip) - o
+	# the body stays wide for most of its life (sqrt), so a fast swing still reads as a broad sheet of steel
+	var wa := sqrt(ka)
+	var wb := sqrt(kb)
+	var ba: Vector2 = ta.lerp(Vector2(a.base) - o, 0.3 + 0.7 * wa)
+	var bb: Vector2 = tb.lerp(Vector2(b.base) - o, 0.3 + 0.7 * wb)
+	ka = wa
+	kb = wb
+	if body:
+		var ma := ta.lerp(ba, 0.45)
+		var mb := tb.lerp(bb, 0.45)
+		n.draw_primitive(PackedVector2Array([ta, tb, mb, ma]), PackedColorArray([Color(col, col.a * ka), Color(col, col.a * kb),
+			Color(col, col.a * kb * 0.6), Color(col, col.a * ka * 0.6)]), PackedVector2Array())
+		n.draw_primitive(PackedVector2Array([ma, mb, bb, ba]), PackedColorArray([Color(col, col.a * ka * 0.6),
+			Color(col, col.a * kb * 0.6), Color(col, 0.0), Color(col, 0.0)]), PackedVector2Array())
+		return
+	var rim: Color = sp.get("rim", col)
+	var core: Color = sp.get("core", Color.WHITE)
+	var glow: float = sp.get("glow", 10.0)
+	var na := (ta - ba).normalized() if ta.distance_to(ba) > 0.5 else Vector2.UP
+	var nb := (tb - bb).normalized() if tb.distance_to(bb) > 0.5 else na
+	var oa := ta + na * glow * ka
+	var ob := tb + nb * glow * kb
+	var ia := ta.lerp(ba, 0.3)
+	var ib := tb.lerp(bb, 0.3)
+	n.draw_primitive(PackedVector2Array([oa, ob, tb, ta]), PackedColorArray([Color(rim, 0.0), Color(rim, 0.0),
+		Color(rim, rim.a * kb), Color(rim, rim.a * ka)]), PackedVector2Array())
+	n.draw_primitive(PackedVector2Array([ta, tb, ib, ia]), PackedColorArray([Color(rim, rim.a * ka), Color(rim, rim.a * kb),
+		Color(rim, 0.0), Color(rim, 0.0)]), PackedVector2Array())
+	var ca := ta.lerp(ba, 0.08)
+	var cb := tb.lerp(bb, 0.08)
+	n.draw_primitive(PackedVector2Array([ta + na * 1.5, tb + nb * 1.5, cb, ca]), PackedColorArray([Color(core, core.a * ka),
+		Color(core, core.a * kb), Color(core, core.a * kb * 0.3), Color(core, core.a * ka * 0.3)]), PackedVector2Array())
 
 
 func _process(delta: float) -> void:
@@ -2140,7 +2238,8 @@ func _update_ghost_hp(delta: float) -> void:
 	_ghost_hold -= delta
 	if _ghost_hold <= 0.0:
 		hp_ghost = move_toward(hp_ghost, hp, stats.max_hp * 0.9 * delta)
-	var shielded := shield > 0.0 and not dead
+	# Only shields that show (shield_guard; also right on guests): "quiet" shields are drawn by the kit's VFX layer.
+	var shielded := shield_guard > 0.0 and not dead
 	var seen := visible and modulate.a > 0.5
 	if not seen:
 		pass
@@ -2155,6 +2254,11 @@ func _afterimages(delta: float) -> void:
 	var moved := 0.0 if _last_pos == Vector2.INF else global_position.distance_to(_last_pos)
 	_last_pos = global_position
 	if dead or is_structure or delta <= 0.0 or moved > 150.0 or moved / delta < 820.0 or not visible or modulate.a < 0.5:
+		return
+	# rules "afterimages": false (the kit draws its own motion trail), or a kit FX layer muting them on this unit
+	# for a moment (meta "no_afterimage_until" = World.time, e.g. a unit flung by a kit that draws its smoke trail).
+	if fx_rule("afterimages", true) == false or (has_meta("no_afterimage_until") and world != null \
+			and world.time < float(get_meta("no_afterimage_until"))):
 		return
 	_afterimage_t -= delta
 	if _afterimage_t > 0.0:
@@ -2323,6 +2427,8 @@ func _update_sprite(delta: float) -> void:
 		_clip_t = 0.0
 		if _clip_state == "move":
 			_move_phase = 0.0
+	elif pose_hold > 0.0:
+		pose_hold -= delta
 	else:
 		_clip_t += ad
 	var frame := _state_frame(pick[0], pick[1], ad)
@@ -2439,7 +2545,7 @@ func _sprite_state() -> Array:
 		var list: Array = _clips(_oneshot)
 		return [_oneshot, list[_fidget_i % list.size()] if _oneshot == "fidget" else list[0]]
 	_oneshot = ""
-	if shield > 0.0 and _clips("guard") != null:
+	if shield_guard > 0.0 and _clips("guard") != null:
 		return ["guard", _clips("guard")[0]]
 	return ["idle", _clips("idle")[0]]
 
@@ -2655,7 +2761,7 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 	if _stop > 0.0:
 		sprite.position += Vector2(randf_range(-2.0, 2.0), randf_range(-1.0, 1.0))
 	sprite.scale = Vector2.ONE * info.scale * stats.size * _squash_scale()
-	sprite.modulate = Color(2.2, 2.2, 2.2) if flash > 0.0 else _tint()
+	sprite.modulate = _flash_col() if flash > 0.0 else _tint()
 	_yaw_shown = 0.0
 	_frame_shown = float(sprite.frame)
 	if model_view != null:
@@ -2772,15 +2878,43 @@ func _update_stealth_look() -> void:
 		m.set_shader_parameter("line_col", Color(1.0, 0.3 + 0.4 * pulse, 0.85, 0.25 + 0.75 * pulse))
 
 
+## A character rule read by the engine visuals (character.json "rules"; cached on first use). Units without a
+## character definition (minions, monsters) have none.
+func fx_rule(key: String, default = null):
+	if _fx_rules == null:
+		var dd = get("def")
+		_fx_rules = dd.rules if dd is Dictionary and dd.get("rules") is Dictionary else {}
+	return _fx_rules.get(key, default)
+
+
+## rules "tints" {"stun": "#c8968c", "slow": ..., "sleep": ..., "dot": ...}: the sprite tint for that status instead
+## of the engine's default (a sprite whose colours clash with the default, e.g. pale skin turning sickly under yellow).
+func _status_tint(status: String, fallback: Color) -> Color:
+	if _fx_tints == null:
+		_fx_tints = {}
+		var t = fx_rule("tints")
+		if t is Dictionary:
+			for k in t:
+				_fx_tints[str(k)] = Color.from_string(str(t[k]), Color.WHITE)
+	return _fx_tints.get(status, fallback)
+
+
+## The sprite colour while the hit flash runs: rules "hit_flash" (a modulate multiplier, default 2.2) lets a
+## character with very light colours keep its shading instead of blowing out to white.
+func _flash_col() -> Color:
+	var k := _hit_flash()
+	return Color(k, k, k)
+
+
 func _tint() -> Color:
 	if flags & F_SLEEP:
-		return Color(0.72, 0.72, 1.05)
+		return _status_tint("sleep", Color(0.72, 0.72, 1.05))
 	if flags & F_STUN:
-		return Color(1, 1, 0.6)
+		return _status_tint("stun", Color(1, 1, 0.6))
 	if flags & F_SLOW:
-		return Color(0.7, 0.85, 1.2)
+		return _status_tint("slow", Color(0.7, 0.85, 1.2))
 	if flags & F_DOT:
-		return Color(1.2, 0.8, 0.6)
+		return _status_tint("dot", Color(1.2, 0.8, 0.6))
 	return Color.WHITE
 
 
@@ -2807,7 +2941,7 @@ func body_color() -> Color:
 	var c := color
 	if flags & F_SLOW:
 		c = c.lerp(Color(0.5, 0.7, 1.0), 0.3)
-	return c.lerp(Color.WHITE, 0.7) if flash > 0.0 else c
+	return c.lerp(Color.WHITE, clampf(0.7 * (_hit_flash() - 1.0) / 1.2, 0.0, 1.0)) if flash > 0.0 else c
 
 
 func _draw() -> void:
@@ -2830,6 +2964,19 @@ func _draw() -> void:
 		Perf.draw(&"units draw", pt)
 
 
+## The character's rules (empty for units without a definition, e.g. minions).
+func _rules() -> Dictionary:
+	var dd = get("def")
+	return dd.rules if dd is Dictionary and dd.get("rules") is Dictionary else {}
+
+
+## Brightness of the hit flash (sprite modulate while `flash` runs): 2.2, or the character's rules "hit_flash"
+## (1.0 = no flash; dark sprites that the default washes out use ~1.3-1.5). Only read while a flash runs.
+func _hit_flash() -> float:
+	var v = _rules().get("hit_flash")
+	return maxf(float(v), 1.0) if v is float or v is int else 2.2
+
+
 func _draw_windup() -> void:
 	if dead or windup_left <= 0.0:
 		return
@@ -2840,12 +2987,22 @@ func _draw_windup() -> void:
 	var progress := clampf(1.0 - windup_left / windup_duration, 0.0, 1.0)
 	var col := Color(1.0, 0.42, 0.20, 0.9) if anim == ANIM_CAST else Color(1.0, 0.81, 0.35, 0.9)
 	var r := (maxf(radius, Content.CHAMPION_ART_HEIGHT * 0.5 * stats.size) if is_champion else radius) + 9.0
-	if anim == ANIM_CAST:
+	# A character's rules "windup_style": {"color": "#8fe3c8", "thin": true} draws its cast ring in its own colour, as a thin
+	# progress ring without the filled disc (Wynn's 5 s E). The progress stays readable for everyone. With "attacks": true
+	# the basic-attack wind-up ring uses it too (otherwise attacks keep the shared yellow ring).
+	var ws = _rules().get("windup_style")
+	var thin := false
+	if ws is Dictionary and (anim == ANIM_CAST or bool(ws.get("attacks", false))):
+		col = Color.from_string(str(ws.get("color", "#ff6b33")), col)
+		col.a = 0.9
+		thin = bool(ws.get("thin", false))
+	if anim == ANIM_CAST and not thin:
 		draw_circle(Vector2.ZERO, r, Color(col, 0.22))
 		draw_arc(Vector2.ZERO, r + 8.0, 0.0, TAU, 40, Color(col, 0.75), 5.0, true)
-	draw_arc(Vector2.ZERO, r, 0.0, TAU, 40, Color(col, 0.35), 3.0, true)
-	draw_arc(Vector2.ZERO, r, -PI * 0.5, -PI * 0.5 + TAU * progress, 40, col, 7.0 if anim == ANIM_CAST else 4.0, true)
-	if anim == ANIM_CAST and windup_dir != Vector2.ZERO:
+	draw_arc(Vector2.ZERO, r, 0.0, TAU, 40, Color(col, 0.2 if thin else 0.35), 2.0 if thin else 3.0, true)
+	draw_arc(Vector2.ZERO, r, -PI * 0.5, -PI * 0.5 + TAU * progress, 40, col, 3.0 if thin else (7.0 if anim == ANIM_CAST else 4.0), true)
+	# "windup_style": {"line": false} leaves the aim line to the character's own telegraph (Lilly's Q X / E chain)
+	if anim == ANIM_CAST and windup_dir != Vector2.ZERO and not (ws is Dictionary and ws.get("line", true) == false):
 		var tip := windup_marker
 		if tip.length() < r + 20.0:
 			tip = windup_dir * (r + 20.0)
@@ -2887,7 +3044,8 @@ func _draw_extra() -> void:
 
 func _draw_statuses() -> void:
 	var t := life
-	if shield > 0.0:
+	# Only "quiet" shields (shield_guard 0, e.g. Wynn's W aura): the kit's VFX layer draws them instead of this circle.
+	if shield > 0.0 and shield_guard > 0.0:
 		draw_circle(Vector2.ZERO, radius + 8.0, Color(0.7, 0.85, 1.0, 0.13))
 		draw_arc(Vector2.ZERO, radius + 8.0, 0, TAU, 40, Color(0.85, 0.93, 1.0, 0.85), 2.5, true)
 		draw_arc(Vector2.ZERO, radius + 4.0, -2.4 + sin(t * 2.0) * 0.2, -1.6 + sin(t * 2.0) * 0.2, 10, Color(1, 1, 1, 0.8), 2.0)
