@@ -1,0 +1,56 @@
+param([Parameter(Mandatory = $true)][string]$Root)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$Root = (Resolve-Path -LiteralPath $Root).Path
+$revision = 'a0bee213c7849bd70a58d99dd651de8d767773ec'
+$packs = 'g', 'wynn', 'hackan', 'margulon', 'lilly', 'link', 'sion'
+$cache = Join-Path $Root '.godot'
+$stamp = Join-Path $cache 'character_packs.txt'
+$missing = @($packs | Where-Object {
+    -not (Test-Path -LiteralPath (Join-Path $Root "characters\$_\character.json"))
+})
+if ((Test-Path -LiteralPath $stamp) -and
+    (Get-Content -LiteralPath $stamp -Raw).Trim() -eq $revision -and $missing.Count -eq 0) {
+    exit 0
+}
+
+Write-Host 'Preparing shared character packs (first launch after an update needs internet)...'
+New-Item -ItemType Directory -Force -Path $cache | Out-Null
+$archive = Join-Path $cache "character-packs-$revision.zip"
+$stage = Join-Path $cache "character-packs-$PID"
+try {
+    if (-not (Test-Path -LiteralPath $archive)) {
+        $download = "$archive.download"
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/finnunruh11-star/CusOba-Characters/zip/$revision" -OutFile $download
+            Move-Item -LiteralPath $download -Destination $archive -Force
+        } finally {
+            if (Test-Path -LiteralPath $download) { Remove-Item -LiteralPath $download }
+        }
+    }
+    Expand-Archive -LiteralPath $archive -DestinationPath $stage
+    $source = Join-Path $stage "CusOba-Characters-$revision"
+    foreach ($pack in $packs) {
+        if (-not (Test-Path -LiteralPath (Join-Path $source "$pack\character.json"))) {
+            throw "Shared character archive is missing $pack."
+        }
+    }
+    if (Test-Path -LiteralPath $stamp) { Remove-Item -LiteralPath $stamp }
+    foreach ($pack in $packs) {
+        $target = Join-Path $Root "characters\$pack"
+        if (Test-Path -LiteralPath $target) {
+            $backup = Join-Path $cache ("character-backups\{0}-{1}-{2}" -f $pack, (Get-Date -Format 'yyyyMMddHHmmssfff'), $PID)
+            New-Item -ItemType Directory -Force -Path (Split-Path $backup -Parent) | Out-Null
+            Move-Item -LiteralPath $target -Destination $backup
+        }
+        New-Item -ItemType Directory -Force -Path $target | Out-Null
+        foreach ($entry in Get-ChildItem -LiteralPath (Join-Path $source $pack) -Force) {
+            # The Sion upload includes an obsolete nested G pack, not Sion assets.
+            if ($entry.PSIsContainer -and (Test-Path -LiteralPath (Join-Path $entry.FullName 'character.json'))) { continue }
+            Copy-Item -LiteralPath $entry.FullName -Destination $target -Recurse
+        }
+    }
+    Set-Content -LiteralPath $stamp -Value $revision -Encoding ASCII
+} finally {
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+}

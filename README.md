@@ -8,6 +8,11 @@ The G., Wynn, Hackan, Margulon and Lilly packs from
 matching gameplay kits included in this game version. Updating only their character
 folders in an older game is not enough: pull this game too, then run **Play.bat**.
 Keep each pack directly under `characters/` (for example `characters/margulon/character.json`).
+**Play.bat installs the matching G., Wynn, Hackan, Margulon, Lilly, Link and Sion
+packs automatically.** Both players only need to pull this game and run it.
+The first launch after a pack update needs internet; subsequent launches work offline.
+Clorinde and Sir Bonk stay at the versions bundled with the game. Existing versions of
+replaced packs are preserved under `.godot/character-backups/`; other packs are untouched.
 With those five packs installed, the focused integration check is
 `godot --headless --path . res://tests/custom_character_support.tscn`.
 
