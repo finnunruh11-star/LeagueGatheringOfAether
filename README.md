@@ -11,6 +11,8 @@ Keep each pack directly under `characters/` (for example `characters/margulon/ch
 **Play.bat installs the matching G., Wynn, Hackan, Margulon, Lilly, Link and Sion
 packs automatically.** Both players only need to pull this game and run it.
 The first launch after a pack update needs internet; subsequent launches work offline.
+Archive extraction supports older Windows .NET Framework installations, without
+requiring a PowerShell upgrade.
 Clorinde and Sir Bonk stay at the versions bundled with the game. Existing versions of
 replaced packs are preserved under `.godot/character-backups/`; other packs are untouched.
 With those five packs installed, the focused integration check is

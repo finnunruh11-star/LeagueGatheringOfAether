@@ -28,7 +28,9 @@ try {
             if (Test-Path -LiteralPath $download) { Remove-Item -LiteralPath $download }
         }
     }
-    Expand-Archive -LiteralPath $archive -DestinationPath $stage
+    # Older .NET Framework builds lack the overload used by some Expand-Archive versions.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $stage)
     $source = Join-Path $stage "CusOba-Characters-$revision"
     foreach ($pack in $packs) {
         if (-not (Test-Path -LiteralPath (Join-Path $source "$pack\character.json"))) {
