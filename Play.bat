@@ -1,4 +1,5 @@
 @echo off
+rem Keep CRLF line endings for reliable cmd.exe label jumps.
 rem Starts the game. Looks for Godot 4.7 in this folder, then in ..\Godot, then on PATH.
 cd /d "%~dp0"
 set "GODOT="
