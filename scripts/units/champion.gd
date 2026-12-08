@@ -216,6 +216,8 @@ func setup(d: Dictionary) -> void:
 		item_stat_mult = float(rr.get("item_stats", 1.0))
 	_init_select()
 	Kits.install(self)
+	if sion != null:
+		hooks["sprite_form"] = func(_u: Unit) -> String: return sion.sprite_form()
 
 
 ## "select" abilities: the picked variant and one cooldown per variant (plus the shared lockout).

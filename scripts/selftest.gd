@@ -320,6 +320,13 @@ func _test_sion() -> void:
 	var foe: Champion = world.spawn("champion", {"peer": 1001, "team": 1, "character": "sion",
 		"name": "Target", "pos": at + Vector2(1100, 0)})
 	var ok := true
+	ok = _check(c.hooks.get("sprite_form") is Callable and c.sion.sprite_form() == "",
+		"Sion starts in the normal sprite form") and ok
+	if c.def.pack.files.has("sprite.json"):
+		var sprite = c.def.get("sprite")
+		ok = _check(sprite is Dictionary and sprite.clips.has("cast_q_recast")
+			and sprite.clips.get("attack", []).size() == 3 and sprite.get("forms", {}).has("charge")
+			and sprite.forms.has("zombie"), "Sion's sheets load with their charge and zombie forms") and ok
 	var fired := c.cast("q", t.global_position, 0)
 	c.command("sion_release", [])
 	await get_tree().create_timer(0.35).timeout
@@ -387,6 +394,7 @@ func _test_sion() -> void:
 	c.knockback(Vector2(-100.0, 0.0), 0.5)
 	ok = _check(fired and not c.cast("r", at, 0) and not c.has_status("stun") and c.forced == null,
 		"R rejects early recast and ignores enemy stuns and knockbacks") and ok
+	ok = _check(c.sion.sprite_form() == "charge", "R's charge shows the charge form") and ok
 	await get_tree().create_timer(1.4).timeout
 	ok = _check(c.sion.action == SionKit.IDLE and c.global_position.x > at.x + 300.0 and foe.has_status("stun"),
 		"R impacts champion (action %d, from %s to %s, radii %.0f/%.0f, targetable %s)" % [
@@ -412,11 +420,12 @@ func _test_sion() -> void:
 	var deaths := c.deaths
 	var kills := foe.kills
 	c.die(foe)
-	ok = _check(c.dead and c.sion.form == SionKit.RISING and c.deaths == deaths + 1 and foe.kills == kills + 1,
-		"Sion's initial death awards exactly one kill") and ok
+	ok = _check(c.dead and c.sion.form == SionKit.RISING and c.deaths == deaths + 1 and foe.kills == kills + 1
+		and c.sion.sprite_form() == "", "Sion's initial death awards exactly one kill") and ok
 	await get_tree().create_timer(1.65).timeout
 	ok = _check(not c.dead and c.sion.form == SionKit.ZOMBIE and is_equal_approx(c.stats.attack_speed, 1.75)
-		and is_equal_approx(c.stats.lifesteal, 1.0), "Sion rises at the corpse with empowered attacks") and ok
+		and is_equal_approx(c.stats.lifesteal, 1.0) and c.sion.sprite_form() == "zombie",
+		"Sion rises at the corpse with empowered attacks") and ok
 	ok = _check(c.cast("e", at, 0) and not c.cast("q", at, 0), "Death Surge shares one use across all ability slots") and ok
 	var puppet: Champion = world.spawn("champion", {"peer": 1002, "team": 0, "character": "sion",
 		"name": "Replica", "pos": at})
@@ -428,9 +437,11 @@ func _test_sion() -> void:
 	await get_tree().create_timer(0.5).timeout
 	ok = _check(c.hp < old_hp, "Zombie health decays without incoming damage") and ok
 	c.die(foe)
+	ok = _check(c.dead and c.sion.sprite_form() == "zombie", "The risen Sion's last death keeps the zombie form") and ok
 	await get_tree().create_timer(1.0).timeout
 	ok = _check(not c.dead and c.sion.form == SionKit.ALIVE and c.deaths == deaths + 1 and foe.kills == kills + 1
-		and is_equal_approx(c.stats.max_hp, 579.0), "Zombie death awards no second kill; permanent health survives respawn") and ok
+		and is_equal_approx(c.stats.max_hp, 579.0) and c.sion.sprite_form() == "",
+		"Zombie death awards no second kill; permanent health survives respawn") and ok
 	print("[sion] ", "passed" if ok else "failed")
 	get_tree().quit(0 if ok else 1)
 

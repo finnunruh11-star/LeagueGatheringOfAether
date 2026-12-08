@@ -382,8 +382,10 @@ traps, knockbacks, beams, zones...), passives and sprites. The bundled character
   pressing Q immediately starts charging the axe in the cursor's direction; release to swing.
   W stacks permanent health and can detonate its shield, and E hurls minions through enemies.
   Steer R with the cursor and press the R binding again to end the charge early. After death,
-  Sion rises briefly; any ability key activates his one-use Death Surge. Uses original
-  procedural art and CusOba's terrain, items, runes, and match rules.
+  Sion rises briefly; any ability key activates his one-use Death Surge. Drawn with 8-direction sheets
+  rendered from his animated model (`tools/sion_sprites/`): the Q charge and smash, R's charge and slam,
+  and the risen Sion fighting without his axe each have their own animations. Uses CusOba's terrain,
+  items, runes, and match rules.
 - **Nad** - support built on stuns, displacement and time manipulation: a point-and-click water jet
   that slams enemies into walls for a share of their max health (more against high armor), a spectral wall
   nobody can walk through (attacks and spells pass), a 3-second stun from across the screen, and an

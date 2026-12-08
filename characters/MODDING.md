@@ -1044,6 +1044,10 @@ outline laid flat.
   plays `cast_q_emp` ... `cast_r_emp` once that ability is empowered (falls back to `cast_q` if missing).
   His R spin uses the forms `spin` / `spin_emp` (rule `"sprite_spin": "r"`: while R's recast is open).
   G.'s sheets come from `tools/g_sprites/`.
+- Sion's sheets are rendered from a rigged, animated glTF model (`sion.glb`) by `tools/sion_sprites/`: `clips.py`
+  says which span of which of the model's animations each sheet samples and its timing marks, `sion_blender.py`
+  renders them (`probe` finds where an attack lands), `pack.py` writes the sheets and `sion/sprite.json`.
+  SionKit's `sprite_form` switches to the `charge` form while R runs and to `zombie` (no axe) while he is risen.
 
 Lilly of the Veil (LillyKit, `scripts/combat/lilly_kit.gd`; zombies `scripts/units/lilly_zombie.gd`, the controlled
 zombie `scripts/units/lilly_thrall.gd`, drawn effects `scripts/vfx/lilly_fx.gd`). Her `"rules"`:

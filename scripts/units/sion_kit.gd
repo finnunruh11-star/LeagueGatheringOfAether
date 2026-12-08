@@ -37,6 +37,16 @@ func _init(champion: Champion) -> void:
 	c = champion
 
 
+## The sprite's form (see characters/sion/sprite.json): "zombie" while Glory in Death holds him up and when that
+## second life ends (a first death goes to RISING instead), "charge" while Unstoppable Onslaught runs.
+func sprite_form() -> String:
+	if form == ZOMBIE or (form == ALIVE and c.dead):
+		return "zombie"
+	if action == CHARGE:
+		return "charge"
+	return ""
+
+
 func start_action(slot: String, cast_ctx: Dictionary) -> void:
 	action = SMASH if slot == "q" else CHARGE
 	ctx = cast_ctx
