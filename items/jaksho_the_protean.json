@@ -1,7 +1,7 @@
 {
   "name": "Jak'Sho, The Protean",
   "cost": 3200,
-  "rarity": "mythic",
+  "rarity": "legendary",
   "from": [
     "aegis_of_the_legion",
     "kindlegem",
@@ -20,10 +20,6 @@
     "armor": 30.0,
     "magic_resist": 30.0,
     "ability_haste": 20.0
-  },
-  "mythic_stats": {
-    "armor": 5,
-    "magic_resist": 5
   },
   "description": "",
   "passives": [

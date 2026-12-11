@@ -77,7 +77,7 @@ const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "o
 const ATTACK_EXTRA_KEYS := ["damage", "damage_type", "pierce", "pierce_range", "pierce_width", "pierce_silent", "pierce_line", "leap", "leap_speed", "look"]
 ## Optional basic-attack keys for how an attack feels (plain values, see MODDING.md "How a basic attack feels").
 const ATTACK_FEEL_KEYS := ["windup_ratio", "lunge", "hitstop", "knock", "impact", "punch"]
-const ITEM_RARITIES := ["basic", "epic", "legendary", "mythic", "boots", "starter", "consumable", "jungle", "transform"]
+const ITEM_RARITIES := ["basic", "epic", "legendary", "mythic", "prismatic", "boots", "starter", "consumable", "jungle", "transform"]
 
 
 static func root_dir() -> String:
@@ -178,6 +178,10 @@ static func build_items(pack: Dictionary, errors: PackedStringArray) -> Dictiona
 		var it := _item(id, raw, holder, errors)
 		if not it.is_empty():
 			out[id] = it
+	for id in PrismaticItems.CATALOG:
+		if not out.has(id):
+			out[id] = _item(id, PrismaticItems.definition(id), holder, errors)
+			out[id].dynamic = true
 	for id in out:
 		for c in out[id].from:
 			if not out.has(c):
@@ -217,7 +221,7 @@ static func _item(id: String, raw: Dictionary, holder: Dictionary, errors: Packe
 	elif g is Array:
 		for x in g:
 			it.groups.append(str(x))
-	it.limit = int(raw.get("limit", 1 if it.rarity in ["legendary", "mythic", "boots", "jungle"] else 0))
+	it.limit = int(raw.get("limit", 1 if it.rarity in ["legendary", "mythic", "prismatic", "boots", "jungle"] else 0))
 	it.stack = maxi(int(raw.get("stack", 1)), 1)
 	it.charges = maxi(int(raw.get("charges", 0)), 0)
 	it.refill = bool(raw.get("refill", it.charges > 0))

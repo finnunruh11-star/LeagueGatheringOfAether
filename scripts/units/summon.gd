@@ -12,6 +12,7 @@ var effect := {}
 var sctx := {}
 var tex: Texture2D = null
 var follow_recall := false   # teleports to the fountain with its owner when the owner's recall finishes
+var locked_target: Unit
 
 
 ## The owner's recall just finished and this summon was teleported with it.
@@ -87,6 +88,10 @@ func _think(delta: float) -> void:
 	if think_t > 0.0:
 		return
 	think_t = 0.2
+	if is_instance_valid(locked_target):
+		attack_target = locked_target if valid_target(locked_target) else null
+		move_goal = null
+		return
 	if ghost_poro:
 		for enemy in world.query(global_position, 450.0, team):
 			if enemy.is_champion:

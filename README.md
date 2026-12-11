@@ -357,10 +357,14 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   (magic damage when 60% AP beats your bonus AD), and never crit them.
 - **Gold & items:** you start with 500 gold and earn 20.4 passive gold per 10 seconds from 1:50.
   Melee/caster/cannon last hits grant 21/14/60-90 gold. Champion and turret rewards follow the
-  historical economy described below. The shop has ~180 League of
-  Legends items from patches 10.23-13.24 (mythics, legendaries, components, boots, potions, elixirs,
+  historical economy described below. The shop has a mixed-era League-inspired catalog
+  (mythics, legendaries, components, boots, potions, elixirs,
   jungle items) with their stats and effects; recipes subtract owned components, only one Mythic and
-  one pair of boots. Sell for 70%.
+  one pair of boots. Normal items sell for 70%; Prismatic items sell for 2000g.
+  **Mythic classifications/passive bonuses follow 11.24:** Infinity Edge, Navori, Guinsoo's
+  and Youmuu's are Legendary; Kraken Slayer, Shieldbow, Mandate, Sunfire and Chemtank are Mythic.
+  Later items such as Heartsteel, Jak'Sho and Radiant Virtue remain as Legendary extras.
+  Existing mixed-era item stats/mechanics are retained; this is not a complete 11.24 item rewrite.
 - **Minion last-hit assist (custom):** the amber portion of an enemy minion's HP bar shows the
   health removed by your guaranteed basic attack; pale yellow means lethal. Crit is assumed only
   at 100%, never at 99%. Armor, penetration, typed shields and authored base attack damage are
@@ -390,14 +394,20 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
   as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
   this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
-  All multiplayer peers need this update (protocol 15).
+  All multiplayer peers need this update (protocol 17).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
-  build for that character in order (the item, or its most expensive affordable component). Make a
+  build for that character in order. It validates Mythic/unique conflicts before spending gold,
+  buys a finished item directly when affordable, and otherwise selects the best combination of
+  missing components that fits the inventory, including repeated components and upgrades.
+  A slot-blocked goal can yield to a later combining purchase; an unaffordable goal keeps its
+  priority. Level/Footwear restrictions defer the goal. Invalid goals are skipped with an
+  explicit notice. Make a
   build in the shop (Ctrl+click items or "Add to build") - until then it follows the shop's
   **suggested items** (default) or the character's **preset build** (switch it next to the
   suggestions). Builds are saved per character.
+
 - **Suggested items:** the top of the shop's lower panel shows the 3 best items to buy next, like
   League's recommended items, with the reason ("core build", "mythic first", "boots",
   "anti-heal vs Mender", "vs magic damage", "vs tanky enemies"...). They follow your champion's
@@ -516,6 +526,41 @@ Quick test of a character from the command line:
 ```
 godot --path . -- --auto=practice --map=arena --selftest --only=ember
 ```
+
+### Adjusted Prismatic items
+
+Buy **Prismatic Item Anvil (4000g)** in the shop. It is consumed immediately and opens
+**three distinct, semi-random offers**, biased toward useful champion stats. Choose one
+at no additional cost. **Each offer can be refreshed once**, independently; refreshed
+offers do not repeat items already shown by that anvil. Owned/invalid items are excluded.
+The exact Riot weighting is private, so the stat-weighted draw is an approximation.
+The per-offer refresh rule is our chosen adaptation, not current Arena's shared reroll bank.
+
+One free item slot is required and reserved until selection. Hide/reopen the picker from
+the shop; leaving the shop retains the offers but pauses selection. Rolls and selections
+cannot be undone. Prismatic items cannot be purchased directly, can coexist with your
+Mythic, **count as Legendary items for Mythic passives**, and sell for **2000g**.
+Bots automatically resolve an anvil in their build while shopping.
+
+The 25-item pool uses original procedural icons and adjusted stats/passives for this economy:
+
+- **Armor/frontline:** Cloak of Starry Night, Darksteel Talons, Eleisa's Miracle,
+  Force of Entropy, Hemomancer's Helm, Reverberation, Shield of Molten Stone.
+- **Attacks/hybrid:** Diamond-Tipped Spear, Flesheater, Fulmination, Hamstringer,
+  Hexbolt Companion, Kinkou Jitte, Mirage Blade, Reality Fracture, Sword of the Divine.
+- **Spells:** Cruelty, Detonation Orb, Lightning Rod, Moonflair Spellblade, Pyromancer's Cloak.
+- **Team support:** Empyrean Promise, Puppeteer, Sanguine Gift, Twin Mask.
+
+Existing normal items have no duplicate Arena versions. Round-dependent items are excluded:
+Black Hole Gauntlet, Demon King's Crown, Dragonheart, Decapitator, Gambler's Blade,
+Innervating Locket, Reaper's Toll, Regicide, Runecarver, Talisman of Ascension and Twilight's Edge.
+Reverberation continuously converts attack speed to capped HP instead of taking a round snapshot;
+Sanguine Gift's residual bank resets on death. Twin Mask uses the nearest living teammate,
+with copy caps and no recursive mirrored-stat scaling.
+
+Source mechanics: [Arena selections](https://wiki.leagueoflegends.com/en-us/Arena#Selection_screens_&_rerolling)
+and [Prismatic item list](https://wiki.leagueoflegends.com/en-us/Prismatic_Item).
+Focused regression: `godot_console --headless --path . --fixed-fps 60 res://tests/prismatic_shop.tscn --quit-after 1800`.
 
 ## Maps
 `maps/*.json`: size, walls, spawn, nexus, lanes (lists of points from blue to red),

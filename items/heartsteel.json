@@ -1,7 +1,7 @@
 {
   "name": "Heartsteel",
   "cost": 3200,
-  "rarity": "mythic",
+  "rarity": "legendary",
   "from": [
     "giants_belt",
     "kindlegem",
@@ -21,9 +21,6 @@
   },
   "stats_mult": {
     "max_hp": "1 + 0.01 * legendaries"
-  },
-  "mythic_stats": {
-    "size": 0.06
   },
   "description": "",
   "passives": [

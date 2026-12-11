@@ -353,6 +353,12 @@ func _dead_process(_delta: float) -> void:
 
 func _act(delta: float) -> void:
 	velocity = Vector2.ZERO
+	for s in statuses:
+		if s.get("id", "") == "puppeteer_berserk" and s.get("flee", false) and is_instance_valid(s.source):
+			if can_move():
+				velocity = s.source.global_position.direction_to(global_position) * stats.move_speed
+				face(global_position + velocity)
+			return
 	var taunter := taunted_by()
 	if taunter != null:
 		# Taunted: attack the taunter, nothing else.
@@ -514,7 +520,14 @@ func attack_windup_ratio() -> float:
 
 
 func valid_target(t) -> bool:
-	return is_instance_valid(t) and not t.dead and t.team != team and t.targetable() and t.visible_to(team)
+	return is_instance_valid(t) and not t.dead and (t.team != team or berserk_target() == t) and t.targetable() and t.visible_to(team)
+
+
+func berserk_target() -> Unit:
+	for s in statuses:
+		if s.get("id", "") == "puppeteer_berserk" and is_instance_valid(s.get("forced_target")):
+			return s.forced_target
+	return null
 
 
 func targetable() -> bool:
@@ -573,6 +586,8 @@ func remove_status_id(id: String, src = null) -> void:
 ## The unit taunting this one (a "taunt" status), or null.
 func taunted_by() -> Unit:
 	for s in statuses:
+		if s.type == "taunt" and s.get("id", "") == "puppeteer_berserk":
+			return berserk_target()
 		if s.type == "taunt" and is_instance_valid(s.source) and not s.source.dead:
 			return s.source
 	return null
@@ -1292,6 +1307,12 @@ func add_status(s: Dictionary, source = null, key := "") -> void:
 			and not bool(hooks.incoming_status.call(self, s, source)):
 		return
 	s["source"] = source if is_instance_valid(source) else null
+	if s.get("id", "") == "puppeteer_berserk":
+		cancel_attack_windup(true)
+		attack_target = null
+		move_goal = null
+	if s.type in ["stun", "root", "taunt", "sleep", "pin"]:
+		s.time = PrismaticItems.cc_duration(source, self, float(s.time))
 	s["key"] = key
 	if is_champion and is_instance_valid(source):
 		var credit := _credit_of(source)
@@ -1599,6 +1620,7 @@ func knockback(vec: Vector2, dur: float, force := false, src = null, slot := "")
 	if src is Unit and src.team != team and hooks.has("incoming_status") \
 			and not bool(hooks.incoming_status.call(self, {"type": "knockback", "vec": vec, "time": dur, "src_slot": slot}, src)):
 		return
+	dur = PrismaticItems.cc_duration(src, self, dur)
 	forced = {"vel": vec / dur, "time": dur, "dash": false}
 	path = PackedVector2Array()
 	_interrupted()
@@ -3309,6 +3331,10 @@ func status_rows() -> Array:
 			"expires_at": -1.0 if s.get("persistent", false) or remaining < 0.0 else world.time + remaining,
 			"stacks": int(s.get("stacks", 0)), "icon_character": source.char_id if source is Champion else "",
 			"icon_key": s.get("icon", "") if s.get("icon") is String else ""})
+		if id == "kinkou_weakpoint":
+			out[-1].weakpoint_angle = float(s.angle)
+			out[-1].weakpoint_expose = float(s.expose)
+			out[-1].source_id = source.net_id if is_instance_valid(source) else 0
 	if self is Champion and world.jungle != null:
 		for objective: Dictionary in world.jungle.objective_statuses(self):
 			out = out.filter(func(row): return row.id != objective.id)
@@ -3354,6 +3380,12 @@ func status_rect(index: int) -> Rect2:
 
 func _draw_status_icons(n: Node2D, _y: float) -> void:
 	var rows := status_rows()
+	if is_instance_valid(world.local_champion):
+		for row in rows:
+			if row.id == "kinkou_weakpoint" and row.get("source_id", 0) == world.local_champion.net_id:
+				var angle: float = row.weakpoint_angle
+				var color := Color("#f7d76a") if world.time >= row.weakpoint_expose else Color("#80758f")
+				n.draw_arc(Vector2.ZERO, radius + 14.0, angle - PI / 4.0, angle + PI / 4.0, 16, color, 4.0, true)
 	for i in rows.size():
 		StatusIcons.draw_entry(n, status_rect(i), rows[i], world.time)
 

@@ -623,7 +623,7 @@ static func _values(ctx: Dictionary) -> Array:
 			vals[60] = float(c.deaths)
 			vals[61] = float(c.assists)
 			vals[62] = c.energy
-			vals[63] = float(c.count_items("legendary"))
+			vals[63] = float(c.count_items("legendary") + c.count_items("prismatic"))
 		vals[64] = 1.0 if c.velocity.length() > 20.0 else 0.0
 	else:
 		vals[2] = 1.0
@@ -754,6 +754,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 					if c is Champion and c.rune_state != null and c.rune_state.has(8224) and ctx.get("src_slot") == "r":
 						amt *= 1.14
 				var healed := u.heal(amt, c, bool(e.get("show", true)), bool(e.get("convert", true)))
+				if c is Champion and u.is_champion and healed > 0.0 and not ctx.get("proc", false):
+					PrismaticItems.support(c)
 				if c and u != c and u.is_champion and healed > 0.0:
 					c.trigger("heal_ally", u, null, {"amount": healed, "is_proc": bool(ctx.get("proc", false))})
 					if c is Champion and c.rune_state != null: c.rune_state.support(u)
@@ -790,6 +792,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				if bool(e.get("decay", false)):
 					sh.decay = amt / maxf(dur, 0.1)
 				_add(u, sh, e, ctx)
+				if c is Champion and u.is_champion and amt > 0.0 and not ctx.get("proc", false):
+					PrismaticItems.support(c)
 				if c and u != c and u.is_champion:
 					c.trigger("shield_ally", u, null, {"amount": amt, "is_proc": bool(ctx.get("proc", false))})
 					if c is Champion and c.rune_state != null: c.rune_state.support(u)
@@ -1449,6 +1453,8 @@ static func _knockback(type: String, e: Dictionary, ctx: Dictionary) -> void:
 	if dist > 0.0:
 		var prev = u.forced
 		u.knockback(dir * dist, dur, false, c, str(ctx.get("src_slot", "")))
+		if u.forced != null and not is_same(u.forced, prev):
+			dur = float(u.forced.time)
 		if e.has("arc") and u.forced != null and not is_same(u.forced, prev):
 			Game.world.fx("arc", {"v": u.net_id, "d": dur, "h": num(e.arc, ctx, 80.0)})
 		if bool(e.get("over_walls", false)) and u.forced != null:

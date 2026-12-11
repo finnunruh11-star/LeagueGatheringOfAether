@@ -505,6 +505,28 @@ func _send_snapshot() -> void:
 		if buffs != _sent_hotbar_buffs.get(peer, []):
 			_sent_hotbar_buffs[peer] = buffs
 			_rpc_hotbar_buffs.rpc_id(peer, buffs)
+		sync_shop_state(champions[peer])
+
+
+var _sent_shop_states := {}
+
+
+func sync_shop_state(c: Champion) -> void:
+	if not online or c.peer <= 1 or not Game.players.has(c.peer):
+		return
+	var state := [c.anvil_serial, c.anvil_offers.duplicate(), c.anvil_rerolled.duplicate(), c.anvil_seen.duplicate()]
+	if state != _sent_shop_states.get(c.peer, []):
+		_sent_shop_states[c.peer] = state
+		_rpc_shop_state.rpc_id(c.peer, c.anvil_serial, c.anvil_offers, c.anvil_rerolled, c.anvil_seen)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_shop_state(serial: int, offers: Array, refreshed: Array, seen: Array) -> void:
+	if not closing and is_instance_valid(local_champion):
+		local_champion.anvil_serial = serial
+		local_champion.anvil_offers = offers
+		local_champion.anvil_rerolled = refreshed
+		local_champion.anvil_seen = seen
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -943,6 +965,7 @@ func _handle_ping_input(event: InputEvent, mouse: Vector2) -> bool:
 
 
 func on_peer_left(id: int, pname: String) -> void:
+	_sent_shop_states.erase(id)
 	_sent_hotbar_buffs.erase(id)
 	if not started:
 		check_ready()
@@ -1340,6 +1363,12 @@ func is_protected(t: Tower) -> bool:
 
 
 func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> void:
+	if victim.is_champion and amount > 0.0:
+		for owner in champions.values():
+			if owner.dead or owner.team == victim.team or not owner.prismatic_owned.has("hemomancers_helm"):
+				continue
+			if owner.stats.lifesteal + owner.stats.omnivamp >= 0.3 - 0.00001 and owner.global_position.distance_to(victim.global_position) <= 525.0:
+				owner.heal(amount * 0.08, owner)
 	if jungle != null and amount > 0.0:
 		jungle.on_damage(victim, src, hit, amount)
 	if victim is Minion and is_instance_valid(src) and amount > 0.0:

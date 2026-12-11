@@ -42,6 +42,7 @@ const SECTIONS := [
 	["starter", "Starter", ""], ["consumable", "Consumables", ""], ["boots", "Boots", "one pair"],
 	["basic", "Basic", ""], ["epic", "Epic", ""], ["legendary", "Legendary", ""],
 	["mythic", "Mythic", "you can own one"], ["jungle", "Jungle", ""], ["other", "Other", ""],
+	["prismatic", "Prismatic", "4000g anvil only"],
 ]
 ## [label, item tags, stat keys]: an item is in a category if it has any of those tags or stats.
 const CATEGORIES := [
@@ -135,6 +136,14 @@ var _autobuy_box: CheckBox
 var _inv: InvRow
 var _sell_btn: Button
 var _msg: Label
+var _anvil_dialog: Window
+var _anvil_key := ""
+
+
+class PrismaticIcon extends Control:
+	var item: String
+	func _draw() -> void:
+		ItemGlyphs.draw(self, Rect2(Vector2.ZERO, size), Game.items[item])
 
 
 func _ready() -> void:
@@ -252,7 +261,7 @@ func _buy(id: String) -> void:
 	if ch == null or not Game.items.has(id):
 		return
 	var err := ch.check_buy(id)
-	if err.begins_with("Not enough gold"):
+	if err.begins_with("Not enough gold") or err == "Your inventory is full":
 		# Quick buy: get the parts you can afford now, spending as much gold as possible.
 		var parts := ch.quick_buy_plan(id)
 		if not parts.is_empty():
@@ -268,9 +277,93 @@ func _buy(id: String) -> void:
 		_flash(err, RED)
 		return
 	world.send_command("buy", [id])
-	_flash("Bought %s" % Game.items[id].name, GREEN)
+	_flash("Choose your Prismatic item." if id == PrismaticAnvil.ID else "Bought %s" % Game.items[id].name, GREEN)
 	_sig = ""
 	_poll()
+
+
+func _poll_anvil(c: Champion) -> void:
+	var key := str([c.anvil_serial, c.anvil_offers, c.anvil_rerolled, c.can_shop()])
+	if key == _anvil_key:
+		return
+	_anvil_key = key
+	if is_instance_valid(_anvil_dialog):
+		_anvil_dialog.queue_free()
+		_anvil_dialog = null
+	if c.anvil_offers.is_empty():
+		return
+	_anvil_dialog = Window.new()
+	_anvil_dialog.title = "PRISMATIC ITEM ANVIL - choose one"
+	_anvil_dialog.size = Vector2i(900, 500)
+	var anvil_theme: Theme = UiKit.loadout_theme().duplicate()
+	var frame := UiKit.panel_style(Color("0b1722"), GOLD)
+	frame.expand_margin_top = 24
+	anvil_theme.set_stylebox("embedded_border", "Window", frame)
+	anvil_theme.set_stylebox("embedded_unfocused_border", "Window", frame)
+	anvil_theme.set_color("title_color", "Window", GOLD)
+	_anvil_dialog.theme = anvil_theme
+	_anvil_dialog.transient = true
+	_anvil_dialog.close_requested.connect(_anvil_dialog.hide)
+	world.hud.add_child(_anvil_dialog)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "top", "right", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 14)
+	_anvil_dialog.add_child(margin)
+	var root := VBoxContainer.new()
+	margin.add_child(root)
+	var info := Label.new()
+	info.text = "Each offer has one refresh. Your 4000g is already paid; choosing costs no extra gold."
+	info.add_theme_font_size_override("font_size", 13)
+	root.add_child(info)
+	var cards := HBoxContainer.new()
+	cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cards.add_theme_constant_override("separation", 12)
+	root.add_child(cards)
+	var serial := c.anvil_serial
+	for i in c.anvil_offers.size():
+		var id: String = c.anvil_offers[i]
+		var it: Dictionary = Game.items[id]
+		var panel := PanelContainer.new()
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cards.add_child(panel)
+		var card := VBoxContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.add_child(card)
+		var icon := PrismaticIcon.new()
+		icon.item = id
+		icon.custom_minimum_size = Vector2(56, 56)
+		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(icon)
+		var name_label := Label.new()
+		name_label.text = it.name
+		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_label.add_theme_color_override("font_color", PURPLE)
+		card.add_child(name_label)
+		var text := RichTextLabel.new()
+		text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		text.add_theme_font_size_override("normal_font_size", 14)
+		var stats := PackedStringArray()
+		for stat in it.stats:
+			stats.append(ItemUI.stat_line(stat, it.stats[stat]))
+		text.text = "\n".join(stats) + "\n\n" + it.description
+		card.add_child(text)
+		var choose := Button.new()
+		choose.text = "CHOOSE"
+		choose.disabled = not c.can_shop()
+		choose.pressed.connect(func(): world.send_command("prismatic_pick", [serial, i, id]))
+		card.add_child(choose)
+		var refresh := Button.new()
+		refresh.text = "Refreshed" if c.anvil_rerolled[i] else "Refresh this offer"
+		refresh.disabled = c.anvil_rerolled[i] or not c.can_shop() or PrismaticAnvil.pool(c, c.anvil_seen).is_empty()
+		refresh.pressed.connect(func(): world.send_command("prismatic_reroll", [serial, i, id]))
+		card.add_child(refresh)
+	var hide_button := Button.new()
+	hide_button.text = "Hide selection - reopen it from the shop"
+	hide_button.pressed.connect(_anvil_dialog.hide)
+	root.add_child(hide_button)
+	_anvil_dialog.popup_centered()
 
 
 func _undo() -> void:
@@ -542,6 +635,8 @@ func _update_add_btn() -> void:
 func _process(delta: float) -> void:
 	var tch := _champ()
 	if tch != null:
+		_poll_anvil(tch)
+	if tch != null:
 		for kind in _trinket_btns:
 			_trinket_btns[kind].set_pressed_no_signal(tch.trinket_kind == kind)
 			_trinket_btns[kind].disabled = kind == "farsight" and tch.level < Champion.FARSIGHT_LEVEL and tch.trinket_kind != kind
@@ -756,7 +851,7 @@ func _build_catalog() -> void:
 		keys[s[0]] = true
 	for id in Game.items:
 		var it: Dictionary = Game.items[id]
-		if not it.buyable or it.rarity == "transform":
+		if (not it.buyable and it.rarity != "prismatic") or it.rarity == "transform":
 			continue
 		_catalog.append(id)
 		var n := str(it.name).to_lower()
@@ -1283,6 +1378,16 @@ func _build_inventory() -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	panel.add_child(v)
+	var resume := Button.new()
+	resume.text = "Show Prismatic selection"
+	resume.pressed.connect(func():
+		var c := _champ()
+		if c != null and not c.anvil_offers.is_empty():
+			_anvil_key = ""
+			_poll_anvil(c)
+		else:
+			_flash("Buy the 4000g Prismatic Item Anvil first.", GOLD))
+	v.add_child(resume)
 
 	var sg := HBoxContainer.new()
 	sg.add_theme_constant_override("separation", 10)

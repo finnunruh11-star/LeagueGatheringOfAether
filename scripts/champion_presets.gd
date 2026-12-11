@@ -19,7 +19,7 @@ const BUILDS := {
 		"Split-push duelist": ["trinity_force", "mercurys_treads", "blade_of_the_ruined_king", "hullbreaker", "titanic_hydra", "steraks_gage"],
 		"Anti-tank fighter": ["divine_sunderer", "plated_steelcaps", "black_cleaver", "titanic_hydra", "wits_end", "guardian_angel"]},
 	"tank": {
-		"Frontline and siege": ["jaksho_the_protean", "plated_steelcaps", "titanic_hydra", "thornmail", "force_of_nature", "hullbreaker"],
+		"Frontline and siege": ["sunfire_aegis", "plated_steelcaps", "titanic_hydra", "thornmail", "force_of_nature", "hullbreaker"],
 		"Scaling juggernaut": ["heartsteel", "mercurys_treads", "titanic_hydra", "sunfire_aegis", "gargoyle_stoneplate", "spirit_visage"],
 		"Armor and peel": ["frostfire_gauntlet", "plated_steelcaps", "frozen_heart", "randuins_omen", "thornmail", "force_of_nature"]},
 	"support": {
@@ -106,12 +106,17 @@ static func build_error(list) -> String:
 	if not list is Array or list.is_empty() or list.size() > 12:
 		return "Choose between one and twelve items."
 	var seen := {}
+	var mythics := 0
 	for id in list:
 		if not id is String or not Game.items.has(id) or not Game.items[id].buyable:
 			return "Build contains an unavailable item: " + str(id)
 		if seen.has(id):
 			return "Duplicate build item: " + str(id)
 		seen[id] = true
+		if Game.items[id].rarity == "mythic":
+			mythics += 1
+			if mythics > 1:
+				return "A build can contain only one Mythic item."
 	return ""
 
 

@@ -1,0 +1,10 @@
+{
+  "name": "Prismatic Item Anvil",
+  "cost": 4000,
+  "rarity": "consumable",
+  "glyph": "hammer",
+  "color": "#b894f6",
+  "description": "Immediately opens three semi-random Prismatic item offers. Choose one. Each individual offer can be refreshed once. Requires one free item slot, reserved until you choose. Choices and refreshes cannot be undone.",
+  "stats": {},
+  "passives": []
+}

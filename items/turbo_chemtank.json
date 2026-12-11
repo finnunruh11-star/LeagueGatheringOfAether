@@ -1,7 +1,7 @@
 {
   "name": "Turbo Chemtank",
   "cost": 2800,
-  "rarity": "legendary",
+  "rarity": "mythic",
   "from": [
     "kindlegem",
     "negatron_cloak",
@@ -22,6 +22,7 @@
     "magic_resist": 50.0,
     "ability_haste": 10.0
   },
+  "mythic_stats": {"max_hp": 50, "ability_haste": 5},
   "description": "",
   "passives": [],
   "active": {

@@ -132,7 +132,7 @@ static func suggest(ch: Champion, count := 3) -> Array:
 		has_mythic = has_mythic or it.rarity == "mythic"
 		has_boots = has_boots or (it.rarity == "boots" and inst.id != "boots")
 		has_grievous = has_grievous or _grievous.has(inst.id)
-		if it.rarity in ["legendary", "mythic"]:
+		if it.rarity in ["legendary", "mythic", "prismatic"]:
 			finished += 1
 	if finished + int(has_boots) >= 6:
 		return []

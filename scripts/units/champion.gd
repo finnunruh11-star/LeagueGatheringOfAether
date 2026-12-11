@@ -68,6 +68,14 @@ var shutdown_gold := 0.0
 var energy := 0.0
 var items: Array = [null, null, null, null, null, null]  # {id, n, cd, cd_total}
 var shop_undo: Array = []     # host: snapshots {items, gold} before each buy/sell while shopping (the shop's Undo)
+var prismatic_owned: Array = []
+var prismatic_state: Dictionary = {}
+var prismatic_busy := false
+var anvil_offers: Array = []
+var anvil_seen: Array = []
+var anvil_rerolled: Array = []
+var anvil_serial := 0
+var _autobuy_issues := {}
 var counters := {}
 var respawn_timer := 0.0
 var recall_timer := 0.0
@@ -314,8 +322,13 @@ func command(cmd: String, args: Array) -> void:
 				var err := buy(args[0])
 				if err != "":
 					world.fx("notice", {"peer": peer, "text": err})
-				else:
+				elif args[0] != PrismaticAnvil.ID:
 					_push_undo(snap)
+			return
+		"prismatic_pick", "prismatic_reroll":
+			var error := PrismaticAnvil.command(self, cmd, args)
+			if not error.is_empty():
+				world.fx("notice", {"peer": peer, "text": error})
 			return
 		"sell":
 			if args.size() > 0 and (args[0] is int or args[0] is float):
@@ -679,6 +692,8 @@ func ability_cost(ab: Dictionary, ctx := {}) -> float:
 
 
 static func sell_value(it: Dictionary) -> int:
+	if it.rarity == "prismatic":
+		return 2000
 	return int(floorf(float(it.cost) * SELL_RATIO + 0.001))
 
 
@@ -1490,6 +1505,8 @@ func _rebuild_triggers() -> void:
 func trigger(event: String, target = null, pos = null, extra := {}, only := "") -> bool:
 	if puppet or _trigger_depth > 3:
 		return false
+	if only.is_empty():
+		PrismaticItems.event(self, event, target, extra)
 	var list = trig_by_event.get(event)
 	if list == null:
 		return _status_triggers(event, target, pos, extra) if only == "" else false
@@ -1739,7 +1756,15 @@ func check_buy(id: String) -> String:
 		return shop_closed_reason()
 	if level < int(it.min_level):
 		return "Requires level %d" % int(it.min_level)
+	if id == PrismaticAnvil.ID:
+		if not anvil_offers.is_empty():
+			return "Choose your pending Prismatic item first."
+		if PrismaticAnvil.pool(self).size() < 3:
+			return "Fewer than three eligible Prismatic items remain."
 	var p := price_for(id)
+	var rules := purchase_rules_error(id, p.uses)
+	if not rules.is_empty():
+		return rules
 	if it.rarity == "boots" and has_page_rune(8304) and not (rune_state.state.get("shoes", false) if rune_state != null else rune_shoes):
 		return "Magical Footwear: wait for your free boots"
 	var fee := 0 if gold >= p.cost else 50
@@ -1748,7 +1773,11 @@ func check_buy(id: String) -> String:
 		credit = 150.0 + 5.0 * floorf(world.time / 60.0)
 	if gold + credit + 0.01 < p.cost + (fee if credit > 0.0 and gold >= 0.0 else 0):
 		return "Not enough gold (%d needed)" % p.cost
-	var uses: Array = p.uses
+	return ""
+
+
+func purchase_rules_error(id: String, uses: Array, selecting := false) -> String:
+	var it: Dictionary = Game.items[id]
 	for s in ITEM_SLOTS:
 		var inst = items[s]
 		if inst == null or uses.has(s):
@@ -1768,6 +1797,8 @@ func check_buy(id: String) -> String:
 			return "You can only own %d of that" % it.limit
 	if _stack_slot(id) < 0 and _free_slot(uses) < 0:
 		return "Your inventory is full"
+	if not selecting and not anvil_offers.is_empty() and _stack_slot(id) < 0 and items.count(null) + uses.size() < 2:
+		return "One item slot is reserved for your Prismatic selection."
 	return ""
 
 
@@ -1804,6 +1835,11 @@ func buy(id: String) -> String:
 	if gold >= 0.0 and gold < p.cost:
 		gold -= 50.0
 	gold -= p.cost
+	if id == PrismaticAnvil.ID:
+		PrismaticAnvil.open(self)
+		world.fx("buy", {"v": net_id, "i": id})
+		trigger("buy", self, null, {"amount": float(p.cost)})
+		return ""
 	if rune_state != null and rune_state.has(8321) and Game.items[id].rarity == "legendary":
 		add_gold(Game.items[id].cost * 0.08)
 	var stack := _stack_slot(id)
@@ -1852,6 +1888,7 @@ func transform_item(slot: int, into: String) -> void:
 
 
 func _items_changed() -> void:
+	PrismaticItems.refresh(self)
 	_rebuild_triggers()
 	_dynamic_stats = false
 	for inst in items:
@@ -1933,7 +1970,7 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 		var it = Game.items.get(inst.id)
 		if it == null:
 			continue
-		if it.rarity == "legendary":
+		if it.rarity in ["legendary", "prismatic"]:
 			legendary += 1
 		elif it.rarity == "mythic":
 			mythic = it
@@ -1947,6 +1984,7 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 			var v = it.stats_mult[k]
 			var f: float = v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 1.0)
 			mult[k] = float(mult.get(k, 1.0)) * (1.0 + (f - 1.0) * item_stat_mult)
+	PrismaticItems.extra_stats(self, st, mult)
 	if mythic != null and legendary > 0:
 		for k in mythic.mythic_stats:
 			var v = mythic.mythic_stats[k]
@@ -2358,29 +2396,52 @@ func _recipe_has(parent: String, id: String) -> bool:
 	return false
 
 
-## Buys toward the first item of `plan` you don't own (the item, or its most expensive affordable
-## component) while gold allows. Returns the items that can't be bought at all (rules, not gold).
+## Finishes each legal goal directly when affordable; otherwise packs its missing components.
+## Permanent rule conflicts are skipped, but gold/slot shortages retain the ordered goal.
 ## `done` collects plan items bought completely: they aren't picked again in this pass even if a
 ## later item used them up (Sheen, then Lich Bane).
 func shop_toward(plan: Array, done: Array) -> Array:
 	var skip := []
-	for attempt in 8:
-		var goal := ""
-		for id in plan:
-			if not has_item(id) and Game.items.has(id) and not skip.has(id) and not done.has(id):
-				goal = id
-				break
-		if goal == "":
-			return skip
-		var step := _bot_step(goal)
-		var err := check_buy(goal) if step == "" else buy(step)
-		if err.begins_with("Not enough gold") or err.begins_with("Your inventory"):
-			return skip
-		if step == "" or err != "":
+	if not anvil_offers.is_empty() or not can_shop():
+		return skip
+	for value in plan:
+		var goal := str(value)
+		if has_item(goal) or built_into(goal) or done.has(goal):
+			continue
+		if not Game.items.has(goal) or not Game.items[goal].buyable:
+			_autobuy_problem(goal, "Item is unavailable.")
 			skip.append(goal)
-		elif step == goal:
-			done.append(goal)
+			continue
+		var rules := purchase_rules_error(goal, price_for(goal).uses)
+		if not rules.is_empty() and rules != "Your inventory is full":
+			_autobuy_problem(goal, rules)
+			skip.append(goal)
+			continue
+		_autobuy_issues.erase(goal)
+		for attempt in ITEM_SLOTS * 2:
+			if not anvil_offers.is_empty():
+				return skip
+			var step := _bot_step(goal)
+			if step.is_empty():
+				var reason := check_buy(goal)
+				if reason == "Your inventory is full" or reason.begins_with("Requires level") or reason.begins_with("Magical Footwear:"):
+					break
+				return skip
+			var err := buy(step)
+			if not err.is_empty():
+				world.fx("notice", {"peer": peer, "text": "Autobuy: " + err})
+				return skip
+			if step == goal:
+				done.append(goal)
+				break
 	return skip
+
+
+func _autobuy_problem(id: String, reason: String) -> void:
+	if _autobuy_issues.get(id, "") != reason:
+		_autobuy_issues[id] = reason
+		var name: String = Game.items[id].name if Game.items.has(id) else id
+		world.fx("notice", {"peer": peer, "text": "Autobuy skipped %s: %s" % [name, reason]})
 
 
 ## League's quick buy (right-click an item you can't afford yet): the parts of `id` you can buy
@@ -2388,7 +2449,7 @@ func shop_toward(plan: Array, done: Array) -> Array:
 ## components are counted as already built). Returns the item ids to buy, in buying order.
 func quick_buy_plan(id: String) -> Array:
 	var it = Game.items.get(id)
-	if it == null or it.from.is_empty():
+	if it == null or it.from.is_empty() or not check_buy_rules(id):
 		return []
 	var root := _missing_parts(id, [])
 	var free := items.count(null)
@@ -2406,8 +2467,11 @@ func quick_buy_plan(id: String) -> Array:
 func quick_buy(id: String) -> Array:
 	var bought := []
 	for part in quick_buy_plan(id):
-		if buy(part) == "":
-			bought.append(part)
+		var error := buy(part)
+		if not error.is_empty():
+			world.fx("notice", {"peer": peer, "text": error})
+			break
+		bought.append(part)
 	return bought
 
 
@@ -2461,8 +2525,10 @@ func _part_options(nodes: Array, budget: int) -> Array:
 
 ## check_buy() without the gold check: whether you could own `id` (level, unique groups...).
 func check_buy_rules(id: String) -> bool:
-	var err := check_buy(id)
-	return err == "" or err.begins_with("Not enough gold") or err.begins_with("Your inventory")
+	if not Game.items.has(id) or not Game.items[id].buyable or level < int(Game.items[id].min_level):
+		return false
+	var err := purchase_rules_error(id, price_for(id).uses)
+	return err.is_empty() or err == "Your inventory is full"
 
 
 ## "mage", "marksman" or "bruiser" - for bot builds, the recommended build, default summoners and
@@ -2737,6 +2803,7 @@ func _think(delta: float) -> void:
 
 
 func _tick_items(delta: float) -> void:
+	PrismaticItems.tick(self)
 	for k in trigger_cds:
 		trigger_cds[k] -= delta
 	var home := -1.0
@@ -2754,6 +2821,9 @@ func _tick_items(delta: float) -> void:
 
 
 func _act(delta: float) -> void:
+	if not find_status("puppeteer_berserk").is_empty():
+		super._act(delta)
+		return
 	# A character kit can drive the movement itself: its "move" hook sets velocity and returns true
 	# (Darkrai's W: a glide with momentum toward the cursor). Move orders are then ignored.
 	if hooks.has("move") and bool(hooks.move.call(self, delta)):
@@ -3566,15 +3636,7 @@ func _bot() -> BotBrain:
 
 ## Next thing to buy toward item `id`: the item itself, or its most expensive affordable component.
 func _bot_step(id: String) -> String:
-	if price_for(id).cost <= gold and check_buy(id) == "":
+	if check_buy(id).is_empty():
 		return id
-	var best := ""
-	var best_cost := 0
-	for c in Game.items[id].from:
-		if has_item(c):
-			continue
-		var s := _bot_step(c)
-		if s != "" and int(Game.items[s].cost) > best_cost:
-			best = s
-			best_cost = int(Game.items[s].cost)
-	return best
+	var parts := quick_buy_plan(id)
+	return str(parts[0]) if not parts.is_empty() else ""
