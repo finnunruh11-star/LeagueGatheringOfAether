@@ -1512,6 +1512,8 @@ func recompute_stats() -> void:
 
 
 func _finish_attack_speed(st: Dictionary) -> void:
+	if self is Champion:
+		st.attack_speed_cap += st.attack_speed * float(self.handicaps.get("stats", {}).get("bonus_attack_speed", 0.0))
 	st.attack_speed = minf(st.attack_speed * maxf(1.0 + st.bonus_attack_speed, 0.1), st.attack_speed_cap)
 
 
@@ -3220,11 +3222,12 @@ func _draw_overlay(n: Node2D) -> void:
 	if bond > 0.0:
 		_draw_bond(n, Rect2(x, top, w, h))
 	if is_champion:
-		var v := 100.0
+		var step := maxf(100.0, ceilf(total / 20000.0) * 100.0)
+		var v := step
 		while v < total:
 			var tx := x + w * v / total
 			n.draw_line(Vector2(tx, top), Vector2(tx, top + (h if int(v) % 1000 == 0 else h * 0.55)), Color(0, 0, 0, 0.55), 1.0)
-			v += 100.0
+			v += step
 	# The local champion's kit can mark an HP value on other units' bars ("bar_mark" hook: Sniff's
 	# Assassinate kill line). Only that player sees it.
 	var lc = world.local_champion if world != null else null
@@ -3270,19 +3273,88 @@ func _draw_bond(n: CanvasItem, r: Rect2) -> void:
 		n.draw_rect(r.grow(1.5), Color(BOND_COLOR.lightened(0.3), pulse), false, 1.5)
 
 
-func _draw_status_icons(n: Node2D, y: float) -> void:
+var remote_status_rows: Array = []
+
+
+func status_rows() -> Array:
+	if puppet:
+		return _flag_status_rows(remote_status_rows.filter(func(row): return float(row.expires_at) < 0.0 or float(row.expires_at) > world.time))
+	var out := []
+	for s: Dictionary in statuses:
+		var remaining := float(s.get("time", -1.0))
+		if remaining == 0.0:
+			continue
+		var id := str(s.get("id", s.get("item", s.get("key", s.type))))
+		if id.is_empty():
+			id = str(s.type)
+		var kind := str(s.type)
+		var source = s.get("source")
+		if kind == "buff" and source is Champion and source.team != team:
+			kind = "debuff"
+		var name := str(s.get("name", s.get("label", id.replace("_", " ").capitalize())))
+		if Game.items.has(id):
+			name = Game.items[id].name
+		var details := []
+		for key in s.get("add", {}):
+			details.append(ItemUI.stat_line(key, s.add[key]))
+		for key in s.get("mult", {}):
+			var stat: Array = ItemUI.STAT_NAMES.get(key, [str(key).capitalize(), false])
+			details.append("%s x%s" % [stat[0], ItemUI._fmt(float(s.mult[key]))])
+		if s.has("amount"):
+			details.append("Amount: " + ItemUI._fmt(float(s.amount)))
+		var desc := str(s.get("description", StatusIcons.DESCRIPTIONS.get(kind, "Active combat effect.")))
+		if not details.is_empty():
+			desc += "\n" + "\n".join(details)
+		out.append({"id": id, "name": name, "kind": kind, "description": desc,
+			"expires_at": -1.0 if s.get("persistent", false) or remaining < 0.0 else world.time + remaining,
+			"stacks": int(s.get("stacks", 0)), "icon_character": source.char_id if source is Champion else "",
+			"icon_key": s.get("icon", "") if s.get("icon") is String else ""})
+	if self is Champion and world.jungle != null:
+		for objective: Dictionary in world.jungle.objective_statuses(self):
+			out = out.filter(func(row): return row.id != objective.id)
+			out.append({"id": objective.id, "name": objective.get("name", str(objective.id).replace("_", " ").capitalize()),
+				"kind": objective.icon, "description": objective.get("description", "Active jungle objective benefit."),
+				"stacks": objective.stacks, "expires_at": -1.0 if float(objective.remaining) < 0.0 else world.time + float(objective.remaining)})
+	return _flag_status_rows(out)
+
+
+func _flag_status_rows(rows: Array) -> Array:
+	var out := rows.filter(func(row):
+		if not row.has("flag"):
+			return true
+		if int(row.flag) > 0:
+			return bool(flags & int(row.flag))
+		return shield > 0.0 if row.kind == "shield" else bond > 0.0)
 	var icons := []
 	for pair in [[F_SLEEP, "sleep"], [F_DROWSY, "drowsy"], [F_STUN, "stun"], [F_ROOT, "root"], [F_SILENCE, "silence"], [F_SLOW, "slow"], [F_DOT, "dot"],
 			[F_HOT, "hot"], [F_BUFF, "buff"], [F_DEBUFF, "debuff"], [F_INVULN, "invuln"]]:
 		if flags & pair[0]:
-			icons.append(pair[1])
+			icons.append(pair)
 	if shield > 0.0:
-		icons.append("shield")
+		icons.append([0, "shield"])
 	if bond > 0.0:
-		icons.append("bond")
-	var x := -(icons.size() - 1) * 8.0
-	for ic in icons:
-		StatusIcons.draw(n, Vector2(x, y), ic)
-		x += 16.0
+		icons.append([0, "bond"])
+	if flags & F_AIR:
+		icons.append([F_AIR, "airborne"])
+	for pair in icons:
+		var ic: String = pair[1]
+		if ic in ["buff", "debuff"] and not out.is_empty():
+			continue
+		if not out.any(func(row): return row.kind == ic):
+			out.append({"id": ic, "name": str(ic).capitalize(), "kind": ic,
+				"description": StatusIcons.DESCRIPTIONS.get(ic, "Active combat effect."), "expires_at": -1.0, "stacks": 0, "flag": pair[0]})
+	return out
+
+
+func status_rect(index: int) -> Rect2:
+	var columns := maxi(1, int(bar_width() / 19.0))
+	return Rect2(Vector2(-bar_width() * 0.5 + (index % columns) * 19.0,
+		icon_y(bar_top()) - 18.0 - int(index / columns) * 19.0), Vector2(17, 17))
+
+
+func _draw_status_icons(n: Node2D, _y: float) -> void:
+	var rows := status_rows()
+	for i in rows.size():
+		StatusIcons.draw_entry(n, status_rect(i), rows[i], world.time)
 
 

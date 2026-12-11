@@ -34,6 +34,43 @@ Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
   to his existing sheets; the shared installer must not replace this bundled pack.
 - Bot configuration is lane/position plus Brick, Normal or Scripting intelligence;
   personality presets and their command-line overrides are removed.
+- Champion select now has portrait-based team cards, highlighted picks and explicit
+  **Lock in**. Everyone locks in before the host starts. Random-card maps retain their draft.
+- **Runes** opens primary/secondary path icons and selectable rows, with selected-state
+  highlighting, descriptions and a separate **Legacy runes** toggle.
+- Every loaded champion has at least **three rune pages and three six-item builds**.
+  Class-specific plans cover bruisers, marksmen, mages, assassins, tanks and supports;
+  authored champion builds remain available (including Link's AD/AP and Sion's siege).
+  Save named rune pages in the picker; save and switch item builds in the shop's
+  **Preset** row. Switching changes the shopping plan, never your owned inventory.
+  Bots choose a legal rune page and a full preset plan, with their normal lane/jungle starters.
+- The **+** badge on each lobby player opens positive bonuses: damage/gold percentages,
+  starting gold and flat stats. Gold/damage bonuses apply once; flat stats survive
+  leveling and respawns. Bright gold badges expose changed values to everyone.
+  **Only host may edit bonuses** is enforced by the server. There are no balance caps;
+  non-finite/negative values and values beyond the numerical safety bound of 10^12 are
+  explicitly rejected. Cooldown bonuses are **ability haste**, so +500 is valid.
+- Turrets are original hooded, shield-bearing stone guardians with an 88.4-unit
+  footprint. Their bases are permanent terrain for movement/pathing, even after destruction.
+- **Spiked Bat** (375g): 30 HP, 10 AD, +2.5 AD per stack (10 maximum).
+  **Mejai's Fleshraker** (1525g, upgrades Bat): 120 HP, 10 AD, +3 AD per stack
+  (25 maximum), +20 lethality at 10 stacks. Bat gains 2/1 stacks for kills/assists and
+  loses 5 on death; Fleshraker gains 4/2 and loses 10. Upgrade carries stacks.
+  Their AD counter is separate from Dark Seal/Mejai's AP Glory; artwork is original
+  reddish-purple bat and spiked-rake rendering.
+- Rift keeps **11.24 economy**, with **14.10-inspired objective mechanics**:
+  elemental Soul effects, Baron-enhanced minions, rideable summoned Herald and
+  Void Grub siege stacks. No elemental map transformations are added.
+- All active status effects have an authored or fallback icon, stack count and
+  hover description above unit bars and beneath inspected-unit stats. Hidden combat
+  buffs and permanent objectives are included; visible non-owner status details
+  replicate to guests. Right-click inspects units while keeping attack/move behavior;
+  right-click an allied Herald to ride it.
+
+Focused feature checks:
+`godot_console --headless --fixed-fps 60 --path . res://tests/loadout_features.tscn --quit-after 2400`
+and
+`godot_console --headless --fixed-fps 60 --path . res://tests/rift_objectives.tscn --quit-after 2400`.
 
 Focused checks:
 `godot_console --headless --path . res://tests/rune_feedback.tscn -- --compact=0`,

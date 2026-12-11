@@ -1,7 +1,7 @@
 extends Control
 ## Lobby (used for practice and online): teams, bots, character select, map.
 
-const CHAMPION_CARD_SIZE := Vector2(150, 160)
+const CHAMPION_CARD_SIZE := Vector2(128, 142)
 
 var main: Node
 var players_box: VBoxContainer
@@ -9,6 +9,10 @@ var grid: GridContainer
 var details: RichTextLabel
 var map_select: OptionButton
 var fog_check: CheckBox
+var handicap_check: CheckBox
+var build_pick: OptionButton
+var lock_button: Button
+var preview_portrait: TextureRect
 var start_btn: Button
 var status: Label
 var problems: RichTextLabel
@@ -32,9 +36,9 @@ var _decline_button: Button
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	theme = UiKit.theme()
+	theme = UiKit.loadout_theme()
 	var bg := ColorRect.new()
-	bg.color = Color(0.07, 0.09, 0.12)
+	bg.color = Color("07131f")
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var margin := MarginContainer.new()
@@ -43,21 +47,29 @@ func _ready() -> void:
 		margin.add_theme_constant_override("margin_" + side, 20)
 	add_child(margin)
 	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 20)
+	cols.add_theme_constant_override("separation", 14)
 	margin.add_child(cols)
 
 	var left := VBoxContainer.new()
-	left.custom_minimum_size = Vector2(400, 0)
-	left.add_theme_constant_override("separation", 8)
+	left.custom_minimum_size = Vector2(285, 0)
+	left.add_theme_constant_override("separation", 6)
 	cols.add_child(left)
-	var title := UiKit.label(left, "Lobby")
-	title.add_theme_font_size_override("font_size", 32)
+	var title := UiKit.label(left, "CHAMPION SELECT")
+	title.add_theme_font_size_override("font_size", 24)
+	title.modulate = Color("dcc18a")
 	status = UiKit.label(left, "")
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.modulate = Color(1, 1, 1, 0.7)
+	status.add_theme_font_size_override("font_size", 12)
+	var player_scroll := ScrollContainer.new()
+	player_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	player_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	player_scroll.custom_minimum_size.y = 140
+	left.add_child(player_scroll)
 	players_box = VBoxContainer.new()
+	players_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	players_box.add_theme_constant_override("separation", 6)
-	left.add_child(players_box)
+	player_scroll.add_child(players_box)
 	var bots := UiKit.row(left)
 	UiKit.button(bots, "+ Blue bot", func(): Game.add_bot(0)).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UiKit.button(bots, "+ Red bot", func(): Game.add_bot(1)).size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -71,26 +83,34 @@ func _ready() -> void:
 		srow.add_child(o)
 		sum_pick.append(o)
 	rune_button = UiKit.button(left, "Runes", _edit_runes)
+	rune_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	build_pick = OptionButton.new()
+	build_pick.clip_text = true
+	build_pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	build_pick.item_selected.connect(_select_build)
+	left.add_child(build_pick)
 	var mrow := UiKit.row(left)
 	UiKit.label(mrow, "Map", 50)
 	map_select = OptionButton.new()
+	map_select.clip_text = true
 	map_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	map_select.item_selected.connect(func(i): Game.set_map(_map_ids[i]))
 	mrow.add_child(map_select)
 	fog_check = CheckBox.new()
-	fog_check.text = "Fog of war"
+	fog_check.text = "Fog"
 	fog_check.toggled.connect(func(on): Game.set_setting("fog", on))
-	left.add_child(fog_check)
+	mrow.add_child(fog_check)
+	handicap_check = CheckBox.new()
+	handicap_check.text = "Only host may edit bonuses"
+	handicap_check.toggled.connect(func(on): Game.set_setting("handicaps_host_only", on))
+	left.add_child(handicap_check)
 	if Game.online:
 		_setup_suggestions(left)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left.add_child(spacer)
-	start_btn = UiKit.button(left, "START MATCH", Game.start_match)
-	start_btn.add_theme_font_size_override("font_size", 26)
-	start_btn.custom_minimum_size = Vector2(0, 56)
+	start_btn = UiKit.button(left, "START MATCH", func(): Game.start_match(true))
+	start_btn.add_theme_font_size_override("font_size", 22)
+	start_btn.custom_minimum_size = Vector2(0, 48)
 	start_btn.visible = Game.is_host()
-	UiKit.button(left, "Settings (controls: classic / WASD / Action, keys, camera, autobuy)", func(): add_child(SettingsMenu.new()))
+	UiKit.button(left, "Controls and settings", func(): add_child(SettingsMenu.new()))
 	UiKit.button(left, "Leave", _leave)
 
 	var mid := VBoxContainer.new()
@@ -98,7 +118,9 @@ func _ready() -> void:
 	cols.add_child(mid)
 	_champion_hint = UiKit.label(mid, "")
 	_champion_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var tips := UiKit.label(mid, "Tip: Hover a champion to preview abilities. Hold Shift for details.")
+	var tips := UiKit.label(mid, "1  PICK CHAMPION     2  CHOOSE RUNES / BUILD     3  LOCK IN")
+	tips.modulate = Color("c4ab76")
+	tips.add_theme_font_size_override("font_size", 13)
 	tips.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_champion_cards = UiKit.row(mid)
 	_champion_scroll = ScrollContainer.new()
@@ -118,14 +140,37 @@ func _ready() -> void:
 	problems.bbcode_enabled = true
 	problems.fit_content = true
 	mid.add_child(problems)
+	lock_button = UiKit.button(mid, "LOCK IN", _lock_pick)
+	lock_button.custom_minimum_size.y = 50
+	lock_button.add_theme_font_size_override("font_size", 23)
+	lock_button.add_theme_stylebox_override("normal", UiKit.panel_style(Color("24404c"), Color("d6b979")))
 
+	var right := VBoxContainer.new()
+	right.custom_minimum_size.x = 280
+	cols.add_child(right)
+	var preview_heading := UiKit.label(right, "CHAMPION PREVIEW")
+	preview_heading.modulate = Color("c4ab76")
+	preview_heading.add_theme_font_size_override("font_size", 13)
+	preview_portrait = TextureRect.new()
+	preview_portrait.custom_minimum_size = Vector2(260, 190)
+	preview_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	preview_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	right.add_child(preview_portrait)
 	details = RichTextLabel.new()
 	details.bbcode_enabled = true
-	details.custom_minimum_size = Vector2(440, 0)
-	cols.add_child(details)
+	details.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(details)
 
 	Game.lobby_changed.connect(_refresh)
 	Game.content_changed.connect(_rebuild_grid)
+	Game.lobby_error.connect(func(text):
+		var notice := AcceptDialog.new()
+		notice.title = "Lobby change rejected"
+		notice.dialog_text = text
+		add_child(notice)
+		notice.confirmed.connect(notice.queue_free)
+		notice.canceled.connect(notice.queue_free)
+		notice.popup_centered())
 	_rebuild_grid()
 	_refresh()
 
@@ -219,6 +264,7 @@ func _rebuild_grid() -> void:
 		var b := Button.new()
 		b.custom_minimum_size = CHAMPION_CARD_SIZE
 		b.text = def.name
+		b.add_theme_font_size_override("font_size", 14)
 		b.icon = UiKit.placeholder(def)
 		b.expand_icon = true
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -245,7 +291,37 @@ func _pick(id: String) -> void:
 		Game.request_change("character", id, editing)
 	else:
 		Game.request_change("character", id)
+		Game.request_change("runes", Game.default_runes(id))
+		var presets := ChampionPresets.builds(Game.characters[id])
+		var preferred: String = Game.prefs.preferred_builds.get(id, "")
+		var chosen: Array = presets.get(preferred, Game.prefs.builds.get(id, presets.values()[0]))
+		if ChampionPresets.build_error(chosen).is_empty():
+			Game.request_change("build", chosen)
 	_show_details(id)
+
+
+func _lock_pick() -> void:
+	var pid := editing if editing != 0 else multiplayer.get_unique_id()
+	if Game.players.has(pid):
+		Game.request_change("lock", not bool(Game.players[pid].get("locked", false)), editing)
+
+
+func _edit_handicaps(pid: int) -> void:
+	var editor := HandicapEditor.new()
+	add_child(editor)
+	editor.open(Game.players[pid].name, Game.players[pid].get("handicaps", {}),
+		func(value): Game.request_change("handicaps", value, pid))
+
+
+func _select_build(index: int) -> void:
+	var pid := editing if editing != 0 else multiplayer.get_unique_id()
+	var chosen: Array = build_pick.get_item_metadata(index)
+	Game.request_change("build", chosen, editing)
+	if editing == 0 and Game.players.has(pid):
+		var cid: String = Game.players[pid].get("draft_character", Game.players[pid].character) if Game.uses_random_draft(Game.settings.map) else Game.players[pid].character
+		Game.prefs.builds[cid] = chosen.duplicate()
+		Game.prefs.preferred_builds[cid] = build_pick.get_item_text(index)
+		Game.save_settings()
 
 
 func _refresh() -> void:
@@ -260,10 +336,20 @@ func _refresh() -> void:
 	if editing != 0 and not Game.players.has(editing):
 		editing = 0
 	var ids := Game.players.keys()
-	ids.sort()
+	ids.sort_custom(func(a, b):
+		return a < b if Game.players[a].team == Game.players[b].team else Game.players[a].team < Game.players[b].team)
+	var last_team := -1
 	for pid in ids:
 		var p: Dictionary = Game.players[pid]
-		var row := UiKit.row(players_box)
+		if int(p.team) != last_team:
+			last_team = int(p.team)
+			var team_label := UiKit.label(players_box, Game.TEAM_NAMES[last_team].to_upper() + " TEAM")
+			team_label.modulate = Game.TEAM_COLORS[last_team]
+			team_label.add_theme_font_size_override("font_size", 13)
+		var card := VBoxContainer.new()
+		card.add_theme_constant_override("separation", 2)
+		players_box.add_child(card)
+		var row := UiKit.row(card)
 		var sw := ColorRect.new()
 		sw.color = Game.TEAM_COLORS[clampi(int(p.team), 0, 1)]
 		sw.custom_minimum_size = Vector2(10, 30)
@@ -272,7 +358,12 @@ func _refresh() -> void:
 		var cname: String = Game.characters[cid].name if Game.characters.has(cid) else "?"
 		var can_edit: bool = pid == me or (Game.is_host() and p.bot)
 		var name_btn := Button.new()
-		name_btn.text = "%s%s  -  %s" % [p.name, "  (you)" if pid == me else "", cname]
+		name_btn.text = "%s%s\n%s%s" % [p.name, " (you)" if pid == me else "", cname,
+			"  [LOCKED]" if bool(p.get("locked", false)) or bool(p.bot) else "  [PICKING]"]
+		if Game.characters.has(cid):
+			name_btn.icon = UiKit.placeholder(Game.characters[cid])
+			name_btn.expand_icon = true
+		name_btn.add_theme_font_size_override("font_size", 13)
 		name_btn.clip_text = true
 		name_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		name_btn.tooltip_text = name_btn.text
@@ -282,11 +373,23 @@ func _refresh() -> void:
 		name_btn.disabled = not can_edit
 		name_btn.pressed.connect(_set_editing.bind(pid if pid != me else 0))
 		row.add_child(name_btn)
+		var bonuses: Dictionary = p.get("handicaps", {})
+		var badge := UiKit.button(row, "+", _edit_handicaps.bind(pid))
+		badge.custom_minimum_size = Vector2(30, 42)
+		badge.tooltip_text = "POSITIVE BONUSES\n" + LobbyHandicaps.summary(bonuses)
+		badge.modulate = Color("ffd26c") if LobbyHandicaps.active(bonuses) else Color("61717e")
+		badge.add_theme_color_override("font_disabled_color", Color("ffd26c") if LobbyHandicaps.active(bonuses) else Color("61717e"))
+		badge.disabled = not LobbyHandicaps.can_edit(pid, me, bool(Game.settings.get("handicaps_host_only", false)))
 		if bool(p.get("bot", false)):
-			_difficulty_picker(row, pid, p)
-			_bot_picker(row, pid, p)
+			name_btn.tooltip_text += "\n%s / %s\nClick to edit champion, difficulty and position." % [
+				BotBrain.LABELS[BotBrain.level_name(p.get("difficulty", "normal"))],
+				BotBrain.POSITION_LABELS[BotBrain.position_name(p.get("position", "auto"))]]
+		if bool(p.get("bot", false)) and editing == pid:
+			var controls := UiKit.row(card)
+			_difficulty_picker(controls, pid, p)
+			_bot_picker(controls, pid, p)
 		if can_edit:
-			UiKit.button(row, "Team", func(): Game.request_change("team", 1 - int(p.team), pid if pid != me else 0))
+			UiKit.button(row, "B/R", func(): Game.request_change("team", 1 - int(p.team), pid if pid != me else 0))
 		if Game.is_host() and p.bot:
 			UiKit.button(row, "X", func(): Game.remove_bot(pid))
 	map_select.clear()
@@ -299,6 +402,8 @@ func _refresh() -> void:
 	map_select.disabled = not Game.is_host()
 	fog_check.set_pressed_no_signal(not aram and bool(Game.settings.get("fog", true)))
 	fog_check.disabled = aram or not Game.is_host()
+	handicap_check.set_pressed_no_signal(bool(Game.settings.get("handicaps_host_only", false)))
+	handicap_check.disabled = not Game.is_host()
 	var md = Game.maps.get(Game.settings.map, {})
 	fog_check.tooltip_text = "This map has fog of war turned off." if md is Dictionary and not bool(md.get("fog", true)) else ""
 	if not Game.online:
@@ -331,11 +436,35 @@ func _refresh() -> void:
 			b.mouse_entered.connect(_show_details.bind(cid))
 	if not picked.is_empty():
 		_show_details(picked)
+	for b in grid.get_children():
+		var selected: bool = Game.characters.has(picked) and b.text == Game.characters[picked].name
+		b.modulate = Color("ffdc98") if selected else Color.WHITE
+		if selected:
+			b.add_theme_stylebox_override("normal", UiKit.panel_style(Color("243b4a"), Color("d6b979")))
+		else:
+			b.remove_theme_stylebox_override("normal")
+	lock_button.disabled = mine == null or (editing != 0 and not (Game.is_host() and bool(mine.bot)))
+	lock_button.text = "LOCKED - CLICK TO UNLOCK" if mine != null and bool(mine.get("locked", false)) else "LOCK IN " + (Game.characters[picked].name.to_upper() if Game.characters.has(picked) else "")
+	start_btn.disabled = false
+	for p in Game.players.values():
+		if not bool(p.get("bot", false)) and not bool(p.get("locked", false)):
+			start_btn.disabled = true
+	start_btn.tooltip_text = "Every player must lock in first." if start_btn.disabled else "All players are ready."
 	_refresh_summoners(mine, mine != null and (editing == 0 or (Game.is_host() and bool(mine.bot))))
 	rune_button.disabled = mine == null or (editing != 0 and not (Game.is_host() and bool(mine.bot)))
 	if mine != null:
 		var page: Dictionary = mine.get("runes", {})
 		rune_button.text = "Runes: " + Runes.keystone(page if Runes.valid(page) else Game.default_runes(picked))
+	build_pick.clear()
+	build_pick.disabled = rune_button.disabled
+	if Game.characters.has(picked):
+		var builds := ChampionPresets.builds(Game.characters[picked])
+		for name in builds:
+			build_pick.add_item(str(name))
+			build_pick.set_item_metadata(build_pick.item_count - 1, builds[name])
+			if mine.get("build", []) == builds[name]:
+				build_pick.select(build_pick.item_count - 1)
+		build_pick.tooltip_text = "Choose an item build. You can switch and save your own builds in the in-game shop."
 
 
 func _edit_runes() -> void:
@@ -354,7 +483,7 @@ func _edit_runes() -> void:
 		if pid == me:
 			Game.prefs.runes = chosen
 			Game.save_settings()
-		Game.request_change("runes", chosen, pid if pid != me else 0))
+		Game.request_change("runes", chosen, pid if pid != me else 0), cid)
 
 
 ## Bot difficulty (host can change it; the choice also becomes the default for new bots).
@@ -441,6 +570,8 @@ func _set_editing(pid: int) -> void:
 
 func _show_details(id: String) -> void:
 	_preview_id = id
+	if Game.characters.has(id):
+		preview_portrait.texture = UiKit.placeholder(Game.characters[id])
 	_expanded = Input.is_key_pressed(KEY_SHIFT)
 	_render_details()
 	details.get_v_scroll_bar().value = 0

@@ -23,6 +23,21 @@ const RELIC_COLOR := Color("78f5a8")
 const PINGS := preload("res://scripts/ui/team_pings.gd")
 const ActionAim := preload("res://scripts/action_aim.gd")
 
+
+class BaronMinion extends Minion:
+	func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -> float:
+		if not bool(hit.get("raw", false)) and not find_status("baron_aura").is_empty():
+			if is_instance_valid(source) and source is Unit and source.team != team:
+				var credit := Unit._credit_of(source)
+				if credit is Champion and minion_type in ["melee", "ranged"]:
+					amount *= 1.0 - lerpf(0.5, 0.7, clampf((world.time - 1200.0) / 1200.0, 0.0, 1.0))
+				elif source is Minion and minion_type == "melee":
+					amount *= 0.15
+			if bool(hit.get("aoe", false)) or bool(hit.get("dot", false)) or bool(hit.get("proc", false)):
+				amount *= 0.85
+		return super.take_damage(amount, source, dtype, hit)
+
+
 var config := {}
 var online := false
 var is_server := true
@@ -260,7 +275,8 @@ func begin() -> void:
 		var sums: Array = p.get("summoners", Game.default_summoners(p.character)).duplicate()
 		if role < 0 and bool(p.get("bot", false)) and jungle != null and Game.summoners.has("smite") and not "smite" in sums and sums.size() == 2:
 			sums[1 if sums[0] == "flash" else 0] = "smite"  # bot junglers take Smite
-		var c: Champion = spawn("champion", {"peer": pid, "team": t, "character": p.character, "name": p.name, "gold": start_gold,
+		var c: Champion = spawn("champion", {"peer": pid, "team": t, "character": p.character, "name": p.name,
+			"gold": start_gold + float(p.get("handicaps", {}).get("start_gold", 0.0)), "handicaps": p.get("handicaps", {}), "build": p.get("build", []),
 			"bot": bool(p.get("bot", false)) or gone, "difficulty": str(p.get("difficulty", "normal")),
 			"pos": map.spawn_point(t) + off, "lane": role, "summoners": sums, "runes": p.get("runes", {}),
 			"position": roles[pid].position})
@@ -355,11 +371,12 @@ func _create(kind: String, id: int, data: Dictionary) -> Node:
 	var layer := unit_layer
 	match kind:
 		"champion": e = Champion.new()
-		"minion": e = Minion.new()
+		"minion": e = BaronMinion.new()
 		"tower": e = Tower.new()
 		"summon": e = Summon.new()
 		"dummy": e = Dummy.new()
 		"monster": e = Monster.new()
+		"siege_herald": e = SiegeHerald.new()
 		"jungle_plant": e = JunglePlant.new()
 		"projectile":
 			e = Projectile.new()
@@ -750,6 +767,8 @@ func _rpc_command(cmd: String, args: Array) -> void:
 func apply_command(pid: int, cmd: String, args: Array) -> void:
 	var c: Champion = champions.get(pid)
 	if c != null and started and not ended:
+		if jungle != null and jungle.command(c, cmd, args):
+			return
 		if cmd == "ping":
 			_send_team_ping(pid, c.team, args)
 		elif cmd in ["augment_pick", "augment_reroll"]:
@@ -1321,6 +1340,8 @@ func is_protected(t: Tower) -> bool:
 
 
 func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> void:
+	if jungle != null and amount > 0.0:
+		jungle.on_damage(victim, src, hit, amount)
 	if victim is Minion and is_instance_valid(src) and amount > 0.0:
 		var credit := Unit._credit_of(src)
 		if credit is Champion:
@@ -2105,7 +2126,7 @@ func _draw_action(n: Node2D, c: Champion) -> void:
 func send_build() -> void:
 	if local_champion == null or ended:
 		return
-	var b = Game.prefs.builds.get(local_champion.char_id, [])
+	var b = Game.prefs.builds.get(local_champion.char_id, local_champion.build)
 	send_command("build", [b if b is Array else []])
 	send_command("autobuy", [bool(Game.prefs.autobuy), str(Game.prefs.get("rec_mode", "dynamic"))])
 
@@ -2154,6 +2175,8 @@ func aim_ability(slot: String):
 	if local_champion == null:
 		return null
 	if slot == "t":
+		if jungle != null and jungle.eye_available(local_champion):
+			return {"name": "Eye of the Herald", "slot": "trinket", "targeting": "point", "range": 600.0, "cast_time": 1.0}
 		return local_champion.trinket_def()
 	if slot.begins_with("i"):
 		var it = local_champion.item_def(int(slot.substr(1)))
@@ -2166,9 +2189,15 @@ func aim_ability(slot: String):
 
 
 func _right_click(with_fx: bool) -> void:
+	var m := get_global_mouse_position()
+	inspect_at(m)
 	if local_champion == null or local_champion.dead:
 		return
-	var m := get_global_mouse_position()
+	var inspected := hud.inspected_unit
+	if is_instance_valid(inspected) and inspected is SiegeHerald and inspected.team == local_team:
+		send_command("ride_herald", [inspected.net_id])
+		rmb_held = false
+		return
 	var t := pick_unit(m, local_team, true, 14.0, true, target_champions_only(), true)
 	if t != null:
 		send_command("attack", [t.net_id])
@@ -2209,7 +2238,9 @@ func _cast(slot: String, at := Vector2.INF, tid_override := -1) -> void:
 		if t != null:
 			tid = t.net_id
 	if slot == "t":
-		if c.trinket_kind == "farsight" and c.level < Champion.FARSIGHT_LEVEL:
+		if jungle != null and jungle.eye_available(c):
+			send_command("trinket", [m])
+		elif c.trinket_kind == "farsight" and c.level < Champion.FARSIGHT_LEVEL:
 			hud.notice("Farsight Alteration unlocks at level %d" % Champion.FARSIGHT_LEVEL)
 		elif c.trinket_charges > 0:
 			send_command("trinket", [m])
@@ -2295,7 +2326,37 @@ func _stream_aim(delta: float) -> void:
 		send_command("aim", [m])
 
 
+var _status_rows_t := 0.0
+
+
+func _send_status_rows() -> void:
+	for peer in champions:
+		if peer <= 1 or not Game.players.has(peer):
+			continue
+		var rows := []
+		for id in entities:
+			var u = entities[id]
+			if u is Unit and not u.dead and can_see(u, champions[peer].team):
+				rows.append([id, u.status_rows()])
+		_rpc_status_rows.rpc_id(peer, rows)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_status_rows(rows: Array) -> void:
+	if closing:
+		return
+	for entry in rows:
+		var u = entities.get(int(entry[0]))
+		if u is Unit:
+			u.remote_status_rows = entry[1]
+
+
 func _process(delta: float) -> void:
+	if online and is_server and started and not closing:
+		_status_rows_t -= delta
+		if _status_rows_t <= 0.0:
+			_status_rows_t = 0.25
+			_send_status_rows()
 	var perf_t := Time.get_ticks_usec() if Perf.on else 0
 	if hud.scores.visible and not keys_free():
 		hud.show_scores(false)

@@ -1,0 +1,18 @@
+{
+  "name": "Mejai's Fleshraker",
+  "cost": 1525,
+  "rarity": "legendary",
+  "from": ["spiked_bat"],
+  "tags": ["Health", "Damage", "ArmorPenetration"],
+  "group": "fleshraker",
+  "glyph": "fleshraker",
+  "color": "#d14b86",
+  "display": "counter('flesh')",
+  "stats": {"max_hp": 120, "attack_damage": "10 + 3 * counter('flesh')", "lethality": "20 * int(counter('flesh') >= 10)"},
+  "passives": [
+    {"name": "Bloodlust", "description": "Champion kills grant 4 stacks; assists grant 2, up to 25. Death removes 10 stacks. Carries Spiked Bat's stacks. Does not share AP Glory.", "on": "takedown",
+      "effects": [{"type": "counter", "id": "flesh", "add": "2 + 2 * int(amount > 0.5)", "max": 25}]},
+    {"name": "Bloodlust", "on": "death", "effects": [{"type": "counter", "id": "flesh", "add": -10}]},
+    {"name": "Flesh rake", "description": "Gain 3 attack damage per stack. At 10 or more stacks, gain 20 lethality."}
+  ]
+}

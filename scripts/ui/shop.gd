@@ -411,19 +411,49 @@ func _update_rec_choice(ch: Champion) -> void:
 	if key == _rec_names_for:
 		return
 	_rec_names_for = key
-	_rec_pick = 0
+	_rec_pick = maxi(0, names.find(Game.prefs.preferred_builds.get(ch.char_id, ""))) if ch != null else 0
 	_rec_for = ""
 	_rec_choice.clear()
 	for n in names:
 		_rec_choice.add_item(str(n))
 	if not names.is_empty():
-		_rec_choice.select(0)
+		_rec_choice.select(_rec_pick)
 
 
 func _on_rec_choice(i: int) -> void:
 	_rec_pick = i
 	_rec_for = ""
-	_update_build()
+	var ch := _champ()
+	if ch != null:
+		Game.prefs.preferred_builds[ch.char_id] = _rec_choice.get_item_text(i)
+		_set_build(_recommended())
+		_flash("Build switched. Your owned items are unchanged.", GOLD)
+
+
+func _save_build_preset() -> void:
+	var ch := _champ()
+	if ch == null:
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Save this champion's item build"
+	var input := LineEdit.new()
+	input.placeholder_text = "My matchup build"
+	dialog.add_child(input)
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		var problem := ChampionPresets.save_custom(ch.char_id, input.text, _plan.duplicate())
+		if not problem.is_empty():
+			_flash(problem, RED)
+		else:
+			Game.prefs.preferred_builds[ch.char_id] = "Custom: " + input.text.strip_edges()
+			Game.save_settings()
+			_rec_names_for = ""
+			_update_build()
+			_flash("Saved champion build preset.", GREEN)
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(430, 100))
+	input.grab_focus()
 
 
 func _clear_build() -> void:
@@ -1290,14 +1320,21 @@ func _build_inventory() -> Control:
 	_build_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_build_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_note.max_lines_visible = 2
-	_use_rec_btn = _small_button(b, "Use recommended", _use_recommended)
+	var preset_row := HBoxContainer.new()
+	preset_row.add_theme_constant_override("separation", 10)
+	v.add_child(preset_row)
+	_label(preset_row, "PRESET", 13, MUTED).custom_minimum_size.x = ROW_LABEL_W
+	_use_rec_btn = _small_button(preset_row, "Apply preset", _use_recommended)
 	_rec_choice = OptionButton.new()
 	_rec_choice.focus_mode = Control.FOCUS_NONE
 	_rec_choice.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_rec_choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rec_choice.clip_text = true
 	_rec_choice.tooltip_text = "Which of this character's recommended builds to show"
 	_rec_choice.visible = false
 	_rec_choice.item_selected.connect(_on_rec_choice)
-	b.add_child(_rec_choice)
+	preset_row.add_child(_rec_choice)
+	_small_button(preset_row, "Save own preset", _save_build_preset)
 	_clear_build_btn = _small_button(b, "Clear", _clear_build)
 	_autobuy_box = CheckBox.new()
 	_autobuy_box.text = "Autobuy"

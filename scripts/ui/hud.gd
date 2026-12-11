@@ -47,6 +47,39 @@ class Scoreboard extends DrawControl:
 		return ItemUI.tooltip(item) if item != null else null
 
 
+class StatusStrip extends Control:
+	var unit: Unit
+	var cells: Array = []
+	var rows: Array = []
+
+	func update_unit(ch: Unit) -> void:
+		unit = ch
+		rows = ch.status_rows() if is_instance_valid(ch) else []
+		visible = not rows.is_empty()
+		var columns := maxi(1, int(size.x / 34.0))
+		size.y = maxf(34.0, ceilf(float(rows.size()) / columns) * 34.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		cells.clear()
+		if not is_instance_valid(unit):
+			return
+		var columns := maxi(1, int(size.x / 34.0))
+		for i in rows.size():
+			var rect := Rect2(Vector2((i % columns) * 34, int(i / columns) * 34), Vector2(30, 30))
+			StatusIcons.draw_entry(self, rect, rows[i], unit.world.time)
+			cells.append([rect, rows[i]])
+
+	func _get_tooltip(at: Vector2) -> String:
+		for cell in cells:
+			if cell[0].has_point(at):
+				return StatusIcons.tooltip(cell[1], unit.world.time)
+		return ""
+
+	func _has_point(at: Vector2) -> bool:
+		return cells.any(func(cell): return cell[0].has_point(at))
+
+
 const SLOT_KEYS := ["p", "q", "w", "e", "r"]
 const BAR_W := 1016.0
 const SLOT_X := 262.0
@@ -89,6 +122,10 @@ var scores: Scoreboard
 var rune_actions: Button
 var inspected_unit: Unit
 var inspect_label: Label
+var inspect_statuses: StatusStrip
+var own_statuses: StatusStrip
+var status_tooltip: PanelContainer
+var status_tooltip_label: Label
 var _score_boxes: Array = []   # scoreboard checkboxes from character kits: [Rect2, cmd, args]
 var end_panel: PanelContainer
 var end_label: Label
@@ -388,6 +425,24 @@ func _ready() -> void:
 	root.add_child(inspect_panel)
 	inspect_label = _label(inspect_panel, 16, HORIZONTAL_ALIGNMENT_CENTER)
 	inspect_panel.hide()
+	inspect_statuses = StatusStrip.new()
+	inspect_statuses.mouse_filter = Control.MOUSE_FILTER_PASS
+	_place(inspect_statuses, 0.0, 0.0, 20, 202, 300, 102)
+	root.add_child(inspect_statuses)
+	own_statuses = StatusStrip.new()
+	own_statuses.mouse_filter = Control.MOUSE_FILTER_PASS
+	_place(own_statuses, 0.5, 1.0, -300, -220, 600, 68)
+	root.add_child(own_statuses)
+	status_tooltip = PanelContainer.new()
+	status_tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color("0b1722"), Color("bfa469")))
+	root.add_child(status_tooltip)
+	status_tooltip_label = UiKit.label(status_tooltip, "")
+	status_tooltip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_tooltip_label.custom_minimum_size.x = 340
+	status_tooltip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_tooltip_label.add_theme_font_size_override("font_size", 14)
+	status_tooltip.hide()
 
 	end_panel = _panel(root)
 	var ev := end_panel.get_child(0)
@@ -748,6 +803,10 @@ func _push_feed(e: Dictionary) -> void:
 func _process(_delta: float) -> void:
 	var pt := Time.get_ticks_usec() if Perf.on else 0
 	_update_inspection()
+	own_statuses.update_unit(world.local_champion)
+	own_statuses.offset_top = -180.0 - own_statuses.size.y
+	own_statuses.offset_bottom = -180.0
+	_update_world_status_hover()
 	top_label.text = "%s %d  :  %d %s" % [Game.TEAM_NAMES[0], world.kills[0], world.kills[1], Game.TEAM_NAMES[1]]
 	if world.urf:
 		top_label.text += "      ARURF"
@@ -1357,10 +1416,8 @@ func _draw_bar(c: Control) -> void:
 	c.draw_string(font, Vector2(gx + 22, 38), str(int(ch.gold)), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 0.88, 0.4))
 	if ch.can_shop():
 		c.draw_string(font, Vector2(gx, 60), "can shop", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 1, 0.6, 0.8))
-	_draw_jungle_pills(c, ch)
 	if ch.hooks.has("hud"):
 		ch.hooks.hud.call(ch, c)
-	_draw_hotbar_buffs(c, ch)
 
 
 func _draw_hotbar_buffs(c: Control, ch: Champion) -> void:
@@ -1478,6 +1535,8 @@ func _draw_kit_rows(c: Control, ch: Champion, y: float) -> float:
 
 func _trinket_tip() -> String:
 	var ch := world.local_champion if world != null else null
+	if ch != null and world.jungle != null and world.jungle.eye_available(ch):
+		return "Eye of the Herald (%s)\nSummon a rideable Herald after channeling. Right-click your allied Herald to ride; move normally to steer.\n%.0f seconds remaining." % [Controls.label("trinket"), world.jungle.eye_remaining(ch)]
 	var tdef: Dictionary = ch.trinket_def() if ch != null else Champion.TRINKET
 	return "%s (%s)\n%s\nSwap trinkets in the shop." % [tdef.name, Controls.label("trinket"), tdef.description]
 
@@ -1489,6 +1548,11 @@ func _draw_trinket(c: Control) -> void:
 	c.draw_rect(r, Color(0.08, 0.09, 0.12))
 	var ch := world.local_champion
 	if ch == null:
+		return
+	if world.jungle != null and world.jungle.eye_available(ch):
+		StatusIcons.draw_entry(c, r.grow(-3), {"kind": "eye_of_the_herald"}, world.time)
+		c.draw_string(font, Vector2(3, 12), Controls.label("trinket"), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("eee6d5"))
+		trinket_box.tooltip_text = _trinket_tip()
 		return
 	if world.aram:
 		c.draw_rect(r, Color(0.25, 0.27, 0.32), false, 1.0)
@@ -2177,7 +2241,9 @@ func _update_inspection() -> void:
 	if not is_instance_valid(u) or u.dead or not world.can_see(u, world.local_team):
 		inspected_unit = null
 		panel.hide()
+		inspect_statuses.hide()
 		return
+	inspect_statuses.update_unit(u)
 	var name_line := u.display_name
 	if u is Champion:
 		name_line += "  Lv %d" % u.level
@@ -2185,3 +2251,23 @@ func _update_inspection() -> void:
 		name_line, u.hp, u.stats.max_hp, u.stats.attack_damage, u.stats.armor, u.stats.magic_resist,
 		u.stats.move_speed, u.stats.attack_range, u.radius]
 	panel.show()
+
+
+func _update_world_status_hover() -> void:
+	status_tooltip.hide()
+	var mouse := world.get_global_mouse_position()
+	for u in world.entities.values():
+		if not u is Unit or u.dead or not world.can_see(u, world.local_team) or not is_instance_valid(u.overlay):
+			continue
+		var local: Vector2 = u.overlay.to_local(mouse)
+		if local.x < -u.bar_width() * 0.5 or local.x > u.bar_width() * 0.5 + 20.0 or local.y > u.icon_y(u.bar_top()):
+			continue
+		var rows: Array = u.status_rows()
+		for i in rows.size():
+			if u.status_rect(i).has_point(local):
+				status_tooltip_label.text = StatusIcons.tooltip(rows[i], world.time)
+				status_tooltip.show()
+				var screen := get_viewport().get_visible_rect().size
+				var size := status_tooltip.get_combined_minimum_size()
+				status_tooltip.position = (get_viewport().get_mouse_position() + Vector2(16, 18)).clamp(Vector2.ZERO, (screen - size).max(Vector2.ZERO))
+				return

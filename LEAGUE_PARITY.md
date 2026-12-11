@@ -13,12 +13,23 @@ The original audit rows below are updated for these changes. Historical referenc
 [turret history](https://wiki.leagueoflegends.com/en-us/Turret), and
 [objective bounty history](https://wiki.leagueoflegends.com/en-us/Objective_bounties).
 
+**Local presentation/objective update:** portrait-based champion selection now requires
+explicit lock-in, and rune selection uses primary/secondary icon rows. Every loaded
+champion receives at least three legal rune pages and three class-specific builds;
+named personal presets and visible positive lobby bonuses are supported.
+Turrets use original hooded/shield-bearing art and persistent 88.4-unit terrain bases.
+Active effects have fallback/authored icons, hover information and replicated inspection
+details; right-click also inspects. These are League-inspired interfaces, not copied assets.
+Dragon Souls, Baron minion empowerment, Void Grubs and rideable Herald now target
+Season 14.10 mechanics without elemental terrain transformations; the custom map,
+monster combat tuning and mixed-era item catalog remain deliberate differences.
+
 ## Mechanics and match pacing
 
 | Area | CusOba | Difference from League and why it matters |
 |---|---|---|
 | Map and lanes | Aether Rift is 14,800 × 14,800 with a 180°-mirrored layout, custom wall and brush polygons, three lanes, top and bottom alcoves and two river pits. The new side-lane paths are about 21,769 units long (mid: 15,274). See [Rift map data](maps/rift.json) and [map logic](scripts/world/map.gd). | The landmarks are familiar, but choke widths, ward spots, pathing, travel times and wall hops aren't interchangeable. |
-| Jungle objectives | Two Scuttlers spawn at 3:15; subsequent spawns are in one river 2:30 after the last living Scuttler dies. Dragon starts at 5:00 and Baron at 20:00. Rift has Blast Cones, Scryer's Blooms and Honeyfruit on fixed timers. The drake rotation, Soul and Elder still use CusOba's own rules. See [jungle rules](scripts/world/jungle.gd) and [Rift map data](maps/rift.json). | [Patch 11.24](https://www.leagueoflegends.com/en-us/news/game-updates/patch-11-24-notes/) is the pacing target for the existing camps, not a full patch recreation. Rift Herald, the additional drake elements, and elemental terrain changes are not implemented. |
+| Jungle objectives | Dragon starts at 5:00 and Baron at 20:00. Elemental Souls, Baron-enhanced minions, Herald Eye/channel/riding, and Void Grub siege stacks now have functional effects. See [jungle rules](scripts/world/jungle.gd), [summoned Herald](scripts/world/siege_herald.gd) and [Rift map data](maps/rift.json). | Objective mechanics target Season 14.10, while rewards remain 11.24. Elemental terrain changes are deliberately excluded. Custom map geometry and monster combat prevent full League parity. |
 | Camp clears and Smite | Standard camps start at 1:30, except Gromp and Krugs at 1:42. Camps use leash distances and scale with average champion level when spawned. Smite is a single 600 true-damage spell with a 60-second cooldown and no upgraded damage tier in its definition. See [jungle rules](scripts/world/jungle.gd), [monster AI](scripts/units/monster.gd), and [Smite](summoners/smite.json). | League's modern jungle progression upgrades Smite. CusOba's objective secure threshold stays at 600, and League clear routes and reset timings should not be assumed to transfer. |
 | Turrets and base | Rift outer turrets have five 160g plates expiring at 14:00, per-plate resistance, 20-second Bulwark and historical ranged/minion, fortification and backdoor reductions. Local gold reaches 1,200; recent contributors qualify within 2,500 and the actual killer always qualifies. Local pools and first-tower gold are shared; global gold includes dead teammates. See [turrets](scripts/units/tower.gd) and [economy](scripts/world/match_economy.gd). | Plate/economy rules target 11.24. Existing turret targeting, custom terrain and minion-shot fractions remain; this is not full turret-AI parity. Other maps do not gain Rift plates/defenses. |
 | Waves and XP | Rift retains its 1:05/30-second waves, custom minion HP and upgrades. Minion XP uses the 11.24 solo/shared 93%/116% multipliers and 1,400 range; actual last hitters retain XP at any distance. Champion-death XP uses 1,600 range, contributor guarantees and a 10-second nearby-dead grace. Ordinary monster XP is killer-only; epic local/global eligibility is separate. See [reward logic](scripts/world/world.gd) and [economy](scripts/world/match_economy.gd). | XP ranges and historical multipliers are no longer modern-patch values. Custom wave/monster tuning and jungle-item effects mean full clear/level timing is still not an exact League replica. |

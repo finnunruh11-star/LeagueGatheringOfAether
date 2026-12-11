@@ -146,8 +146,15 @@ func _ready() -> void:
 	var editor := RunePageEditor.new()
 	add_child(editor)
 	editor.open("Legacy rune selection", page, func(_chosen): pass)
-	var keystone := editor.fields.get_child(1).get_child(1) as OptionButton
-	check(keystone.get_selected_id() == 6362, "the rune editor actually selects Thunderlord's Decree")
+	editor.show_legacy = true
+	editor._select("major", 0, 8112)
+	await frames(1)
+	var keystone := find_rune_button(editor.fields, "Thunderlord's Decree")
+	check(keystone != null, "Thunderlord's Decree has a selectable icon")
+	if keystone != null:
+		keystone.pressed.emit()
+	await frames(1)
+	check(editor.page.major[0] == 6362, "the rune editor actually selects Thunderlord's Decree")
 	await shot("thunderlord-selection", "LEGACY RUNES  |  Thunderlord's Decree is selectable")
 	editor.queue_free()
 
@@ -165,6 +172,16 @@ func _ready() -> void:
 	world.shutdown()
 	await frames(2)
 	get_tree().quit(1 if failed else 0)
+
+
+func find_rune_button(node: Node, label: String) -> Button:
+	if node is Button and node.text == label:
+		return node
+	for child in node.get_children():
+		var found := find_rune_button(child, label)
+		if found != null:
+			return found
+	return null
 
 
 func shot(name: String, title: String) -> void:

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300" viewBox="0 0 200 300">
+ <defs>
+  <linearGradient id="stone" x2=".9" y2="1"><stop stop-color="#aeb6bd"/><stop offset=".5" stop-color="#626e7b"/><stop offset="1" stop-color="#313a48"/></linearGradient>
+  <linearGradient id="hood" x2="1" y2=".7"><stop stop-color="#8d9aa7"/><stop offset=".5" stop-color="#475363"/><stop offset="1" stop-color="#1c2534"/></linearGradient>
+  <linearGradient id="shield" x2=".8" y2="1"><stop stop-color="#c4a877"/><stop offset=".4" stop-color="#7e715e"/><stop offset="1" stop-color="#352f39"/></linearGradient>
+ </defs>
+ <ellipse cx="100" cy="279" rx="94" ry="20" fill="#151b22" opacity=".7"/>
+ <path d="M13 258 36 236 164 236 187 258 178 278 22 278Z" fill="#303b47" stroke="#121b26" stroke-width="5"/>
+ <path d="M24 255 42 243 158 243 176 255 157 267 43 267Z" fill="url(#stone)" stroke="#798994" stroke-width="2"/>
+ <path d="M64 120 133 118 153 235 128 248 78 245 47 230Z" fill="url(#hood)" stroke="#192332" stroke-width="5"/>
+ <path d="M69 129 91 135 77 235 57 230Z M112 130 126 126 137 236 119 241Z" fill="#8b96a4" opacity=".42"/>
+ <path d="M59 90 47 114 39 172 58 184 79 137 92 106 114 114 130 140 160 133 155 101 136 77Z" fill="url(#stone)" stroke="#263343" stroke-width="5"/>
+ <path d="M54 74 Q59 26 99 10 Q139 27 146 80 L128 111 71 109Z" fill="url(#hood)" stroke="#202b3b" stroke-width="5"/>
+ <path d="M65 74 Q76 37 100 25 Q125 39 135 76 L121 96 78 96Z" fill="#111b2b" stroke="#74818e" stroke-width="3"/>
+ <path d="M78 74 93 77 88 80 78 78 M106 77 121 74 121 78 111 80" fill="#d9e6eb"/>
+ <path d="M76 103 98 116 123 102 116 126 92 132Z" fill="#81909d" stroke="#2d3c4a" stroke-width="3"/>
+ <path d="M25 97 35 90 39 223 27 235Z" fill="#333f4f" stroke="#152132" stroke-width="3"/>
+ <path d="M21 89 29 58 43 87 37 100 26 101Z" fill="url(#shield)" stroke="#222b37" stroke-width="3"/>
+ <path d="M25 136 41 135 44 153 25 155Z" fill="url(#stone)" stroke="#233242" stroke-width="3"/>
+ <path d="M104 133 166 122 179 165 Q175 217 136 243 Q100 220 91 175Z" fill="url(#shield)" stroke="#1b2533" stroke-width="6"/>
+ <path d="M111 142 158 135 166 166 Q162 207 136 228 Q109 208 104 174Z" fill="#414e60" stroke="#b4a37c" stroke-width="4"/>
+ <path d="M136 145 150 170 137 210 121 173Z" fill="#202e43" stroke="#8099ab" stroke-width="3"/>
+ <path d="M54 215 78 228 76 246 53 242 M120 228 143 222 150 239 127 247" fill="url(#stone)" stroke="#263242" stroke-width="4"/>
+ <path d="M67 31 80 17 M129 37 139 49 M50 202 62 210 M153 255 173 253" stroke="#d8dddf" stroke-width="2" opacity=".45"/>
+</svg>

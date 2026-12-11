@@ -4,6 +4,7 @@ extends Node
 ## sends its characters to clients, so only the host needs the character files.
 
 signal lobby_changed
+signal lobby_error(text: String)
 signal lobby_joined
 signal content_changed
 signal net_status(text: String)
@@ -16,7 +17,7 @@ signal suggestion_status_changed(text: String)
 const CharacterSuggestions = preload("res://scripts/character_suggestions.gd")
 const Mayhem = preload("res://scripts/mayhem.gd")
 const ARURF_MAP_ID := "arurf"
-const PROTOCOL := 15
+const PROTOCOL := 16
 const DEFAULT_PORT := 7777
 const MAX_APPROVED_SUGGESTIONS := 8
 const SUGGESTION_INTERVAL_MS := 3000
@@ -49,7 +50,7 @@ var _last_suggestion_at := {}
 var online := false
 var in_match := false
 var players := {}          # peer id -> {name, team, character, bot}
-var settings := {"map": "two_lanes", "fog": true}
+var settings := {"map": "two_lanes", "fog": true, "handicaps_host_only": false}
 var world: Node = null
 var match_count := 0
 var cmdline := {}
@@ -72,6 +73,10 @@ var prefs := {
 	"summoners": ["flash", "ignite"],
 	"runes": {},
 	"builds": {},               # character id -> [item ids]: what autobuy buys, in order
+	"champion_builds": {},
+	"champion_runes": {},
+	"preferred_builds": {},
+	"preferred_runes": {},
 	"bot_difficulty": "normal", # difficulty of new bots in the lobby: brick / normal / scripting
 }
 var _ready_peers := {}
@@ -435,6 +440,8 @@ func _rpc_content_ready() -> void:
 		return
 	players[id] = {"name": pname, "team": _smaller_team(), "character": default_character(), "bot": false,
 		"summoners": valid_summoners([])}
+	if characters.has(players[id].character):
+		_set_player_presets(id, players[id].character)
 	if uses_random_draft(settings.map):
 		_deal_champion_cards(id)
 	_broadcast_lobby()
@@ -488,7 +495,7 @@ func default_summoners(cid: String) -> Array:
 
 func default_runes(cid: String) -> Dictionary:
 	var def = characters.get(cid)
-	return Runes.preset(Champion.role_of(def) if def is Dictionary else "bruiser")
+	return ChampionPresets.default_runes(def) if def is Dictionary else Runes.preset("bruiser")
 
 
 func sorted_character_ids() -> Array:
@@ -576,6 +583,14 @@ func _init_lobby() -> void:
 	players[1] = {"name": player_name, "team": 0, "character": default_character(), "bot": false,
 		"summoners": valid_summoners(prefs.summoners),
 		"runes": Runes.canonical(prefs.runes) if Runes.valid(prefs.runes) else {}}
+	var cid: String = players[1].character
+	if characters.has(cid):
+		var builds := ChampionPresets.builds(characters[cid])
+		var preferred: String = prefs.preferred_builds.get(cid, "")
+		var active = prefs.builds.get(cid, builds.get(preferred, builds.values()[0]))
+		players[1].build = active.duplicate() if ChampionPresets.build_error(active).is_empty() else builds.values()[0].duplicate()
+		if prefs.preferred_runes.has(cid) or not Runes.valid(players[1].runes):
+			players[1].runes = default_runes(cid)
 	if uses_random_draft(settings.map):
 		_deal_champion_cards(1)
 	lobby_changed.emit()
@@ -810,10 +825,11 @@ func request_change(key: String, value, who := 0) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_change(key: String, value) -> void:
-	_apply_change(multiplayer.get_remote_sender_id(), key, value)
+	var sender := multiplayer.get_remote_sender_id()
+	_apply_change(sender, key, value, sender)
 
 
-func _apply_change(pid: int, key: String, value) -> void:
+func _apply_change(pid: int, key: String, value, requester := 1) -> void:
 	if not players.has(pid) or in_match:
 		return
 	match key:
@@ -824,10 +840,34 @@ func _apply_change(pid: int, key: String, value) -> void:
 				return
 			if characters.has(str(value)):
 				players[pid].character = str(value)
+				players[pid].locked = false
+				_set_player_presets(pid, str(value))
 		"draft_character":
 			if not uses_random_draft(settings.map) or value not in players[pid].get("champion_cards", []):
 				return
 			players[pid].draft_character = value
+			players[pid].locked = false
+			_set_player_presets(pid, str(value))
+		"lock":
+			if not value is bool:
+				return
+			players[pid].locked = value
+		"build":
+			var problem := ChampionPresets.build_error(value)
+			if not problem.is_empty():
+				_reject_change(requester, problem)
+				return
+			players[pid].build = value.duplicate()
+			players[pid].locked = false
+		"handicaps":
+			if not LobbyHandicaps.can_edit(pid, requester, bool(settings.get("handicaps_host_only", false))):
+				_reject_change(requester, "Only the host can edit lobby bonuses.")
+				return
+			var problem := LobbyHandicaps.error(value)
+			if not problem.is_empty():
+				_reject_change(requester, problem)
+				return
+			players[pid].handicaps = LobbyHandicaps.canonical(value)
 		"summoners":
 			if value is Array and value.size() == 2 and str(value[0]) != str(value[1]):
 				players[pid].summoners = valid_summoners(value)
@@ -836,6 +876,7 @@ func _apply_change(pid: int, key: String, value) -> void:
 				push_warning("Rejected invalid rune page from player %d" % pid)
 				return
 			players[pid].runes = Runes.canonical(value)
+			players[pid].locked = false
 		"difficulty":
 			if bool(players[pid].get("bot", false)):
 				players[pid].difficulty = BotBrain.level_name(value)
@@ -845,11 +886,39 @@ func _apply_change(pid: int, key: String, value) -> void:
 	_broadcast_lobby()
 
 
+func _set_player_presets(pid: int, cid: String) -> void:
+	var d: Dictionary = characters[cid]
+	var pages := ChampionPresets.runes(d)
+	var builds := ChampionPresets.builds(d)
+	var bot: bool = players[pid].get("bot", false)
+	var index := posmod(-pid, 3) if bot else 0
+	players[pid].runes = pages.values()[index].duplicate(true) if bot else default_runes(cid)
+	players[pid].build = builds.values()[index].duplicate()
+
+
+func _reject_change(requester: int, message: String) -> void:
+	push_warning("Rejected lobby change from player %d: %s" % [requester, message])
+	if online and requester > 1:
+		_rpc_lobby_error.rpc_id(requester, message)
+	else:
+		lobby_error.emit(message)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_lobby_error(message: String) -> void:
+	lobby_error.emit(message)
+
+
 func set_map(id: String) -> void:
 	if is_host() and not in_match and maps.has(id) and id != settings.map:
+		var was_draft := uses_random_draft(settings.map)
 		settings.map = id
 		if uses_random_draft(id):
 			_redeal_champion_cards()
+		elif was_draft:
+			for pid in players:
+				players[pid].locked = false
+				_set_player_presets(pid, players[pid].character)
 		_broadcast_lobby()
 
 
@@ -868,6 +937,7 @@ func add_bot(team: int, difficulty := "") -> void:
 	players[_next_bot] = {"name": "Bot %d" % -_next_bot, "team": team, "character": cid, "bot": true,
 		"summoners": default_summoners(cid), "difficulty": BotBrain.level_name(difficulty if difficulty != "" else prefs.bot_difficulty),
 		"position": "auto"}
+	_set_player_presets(_next_bot, cid)
 	if uses_random_draft(settings.map):
 		_deal_champion_cards(_next_bot)
 	_next_bot -= 1
@@ -908,13 +978,20 @@ func _deal_champion_cards(pid: int) -> void:
 				break
 	players[pid].champion_cards = cards
 	players[pid].draft_character = cards[0]
+	players[pid].locked = false
+	_set_player_presets(pid, cards[0])
 
 
 # ------------------------------------------------------------------ match ---
 
-func start_match() -> void:
+func start_match(require_lock := false) -> void:
 	if not is_host() or in_match or maps.is_empty() or characters.is_empty():
 		return
+	if require_lock:
+		for p in players.values():
+			if not bool(p.get("bot", false)) and not bool(p.get("locked", false)):
+				_reject_change(1, "Every player must lock in a champion first.")
+				return
 	var map_id: String = settings.map if maps.has(settings.map) else maps.keys()[0]
 	var aram := Mayhem.is_aram(map_id)
 	var random_draft := uses_random_draft(map_id)
@@ -931,6 +1008,9 @@ func start_match() -> void:
 		p.summoners = aram_summoners(spells) if aram else valid_summoners(spells)
 		if not Runes.valid(p.get("runes")):
 			p.runes = default_runes(p.character)
+		if not ChampionPresets.build_error(p.get("build")).is_empty():
+			p.build = Champion.recommended_build(characters[p.character], bool(p.get("bot", false)))
+		p.handicaps = LobbyHandicaps.canonical(p.get("handicaps", {}))
 	match_count += 1
 	var config := {
 		"id": match_count,

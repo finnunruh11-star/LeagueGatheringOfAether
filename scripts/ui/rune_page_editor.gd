@@ -3,85 +3,233 @@ extends ConfirmationDialog
 
 var page: Dictionary
 var fields: VBoxContainer
+var champion_id := ""
+var preset_name := ""
+var show_legacy := false
+var description: Label
+static var _icons := {}
 
 
-func open(player_name: String, initial: Dictionary, save: Callable) -> void:
-	title = "Rune page - " + player_name
-	ok_button_text = "Save page"
-	page = initial.duplicate(true)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
+func open(player_name: String, initial: Dictionary, save: Callable, cid := "") -> void:
+	title = "RUNES - " + player_name
+	theme = UiKit.loadout_theme()
+	ok_button_text = "APPLY RUNE PAGE"
+	champion_id = cid
+	page = initial.duplicate(true) if Runes.valid(initial) else Runes.preset("bruiser")
 	fields = VBoxContainer.new()
-	fields.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(fields)
+	fields.add_theme_constant_override("separation", 10)
+	add_child(fields)
 	confirmed.connect(func():
-		if Runes.valid(page):
-			save.call(page)
+		if not preset_name.is_empty() and not champion_id.is_empty():
+			Game.prefs.preferred_runes[champion_id] = preset_name
+			Game.save_settings()
+		save.call(Runes.canonical(page))
 		queue_free())
 	canceled.connect(queue_free)
 	_refresh()
-	popup_centered(Vector2i(530, 540))
+	var screen := get_tree().root.get_visible_rect().size
+	popup_centered(Vector2i(mini(1060, int(screen.x) - 36), mini(650, int(screen.y) - 36)))
 
 
 func _refresh() -> void:
 	for child in fields.get_children():
 		fields.remove_child(child)
 		child.queue_free()
-	_tree("Primary path", "primary")
+	_presets()
+	var columns := HBoxContainer.new()
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	columns.add_theme_constant_override("separation", 18)
+	fields.add_child(columns)
+	var primary := _pane(columns, 1.5)
+	_tree(primary, "primary")
 	for i in 4:
-		_pick("Keystone" if i == 0 else "Primary row %d" % i, Runes.row(page.primary, i), "major", i)
-	_tree("Secondary path", "secondary")
-	for i in 2:
-		var choices := []
-		var used: Array = Runes.secondary_rows(page.secondary, [page.minor[1 - i]])
-		for row in range(1, 4):
-			if not used.has(row):
-				choices.append_array(Runes.row(page.secondary, row))
-		_pick("Secondary %d" % (i + 1), choices, "minor", i)
+		_heading(primary, ["KEYSTONE", "PRIMARY ROW 1", "PRIMARY ROW 2", "PRIMARY ROW 3"][i], Runes.TREE_COLORS[page.primary])
+		_choices(primary, _row(page.primary, i, page.major), "major", i, 4 if i == 0 else 3)
+	var secondary := _pane(columns, 1.0)
+	_tree(secondary, "secondary")
+	_heading(secondary, "SELECT TWO RUNES FROM DIFFERENT ROWS (%d/2)" % page.minor.size(), Runes.TREE_COLORS[page.secondary])
+	for i in range(1, 4):
+		_choices(secondary, _row(page.secondary, i, page.minor), "minor", i, 3)
 	for i in 3:
-		_pick(["Offense shard", "Flex shard", "Defense shard"][i], Runes.SHARDS[i], "shards", i)
+		_heading(secondary, ["OFFENSE", "FLEX", "DEFENSE"][i], Color("bfa469"))
+		_choices(secondary, Runes.SHARDS[i], "shards", i, 3)
+	description = UiKit.label(fields, "Choose one rune in each primary row, two secondary runes and three shards.\nHover an icon for its full effect and historical patch.")
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.custom_minimum_size.y = 48
+	get_ok_button().disabled = not Runes.valid(page)
 
 
-func _option(label: String) -> OptionButton:
+func _pane(parent: Control, ratio: float) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_stretch_ratio = ratio
+	parent.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 6)
+	scroll.add_child(column)
+	return column
+
+
+func _heading(parent: Control, text: String, color: Color) -> void:
+	var label := UiKit.label(parent, text)
+	label.add_theme_font_size_override("font_size", 12)
+	label.modulate = color
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func _tree(parent: Control, key: String) -> void:
+	_heading(parent, key.to_upper() + " PATH - " + str(page[key]).to_upper(), Runes.TREE_COLORS[page[key]])
+	var row := UiKit.row(parent)
+	row.add_theme_constant_override("separation", 4)
+	for tree in Runes.TREES:
+		var b := UiKit.button(row, tree.substr(0, 3).to_upper(), _change_tree.bind(key, tree))
+		b.icon = icon(hash(tree), Runes.TREE_COLORS[tree])
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+		b.add_theme_font_size_override("font_size", 11)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.tooltip_text = tree
+		b.modulate = Color.WHITE if page[key] == tree else Color(0.65, 0.65, 0.65)
+		if page[key] == tree:
+			b.add_theme_stylebox_override("normal", UiKit.panel_style(Color("233b48"), Runes.TREE_COLORS[tree]))
+
+
+func _change_tree(key: String, tree: String) -> void:
+	var other := "secondary" if key == "primary" else "primary"
+	if tree == page[other]:
+		page[other] = page[key]
+	page[key] = tree
+	for i in 4:
+		if not Runes._has(Runes.row(page.primary, i), page.major[i]):
+			page.major[i] = Runes.TREES[page.primary][i][0][0]
+	if Runes.secondary_rows(page.secondary, page.minor).size() != 2:
+		page.minor = [Runes.TREES[page.secondary][1][0][0], Runes.TREES[page.secondary][2][0][0]]
+	preset_name = ""
+	_refresh.call_deferred()
+
+
+func _row(tree: String, index: int, selected: Array) -> Array:
+	var choices: Array = Runes.TREES[tree][index].duplicate()
+	for choice in Runes.LEGACY.get(tree, {}).get(index, []):
+		if show_legacy or choice[0] in selected:
+			choices.append(choice)
+	return choices
+
+
+func _choices(parent: Control, choices: Array, key: String, slot: int, count: int) -> void:
+	var grid := GridContainer.new()
+	grid.columns = count
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	parent.add_child(grid)
+	for choice: Array in choices:
+		var selected: bool = choice[0] in page[key] if key == "minor" else choice[0] == page[key][slot]
+		var color: Color = Runes.TREE_COLORS[page.primary if key == "major" else page.secondary] if key != "shards" else Color("c8ac70")
+		var b := UiKit.button(grid, choice[1], _select.bind(key, slot, int(choice[0])))
+		b.icon = icon(choice[0], color)
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.custom_minimum_size = Vector2(88 if key != "major" else 104, 36 if key == "shards" else (56 if key == "major" and slot == 0 else 44))
+		if key != "major" or slot != 0:
+			b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.add_theme_font_size_override("font_size", 11)
+		b.tooltip_text = str(choice[1]) + "\n" + Runes.tooltip(choice)
+		b.mouse_entered.connect(func(): description.text = str(choice[1]) + "\n" + Runes.tooltip(choice))
+		b.modulate = Color.WHITE if selected else Color(0.67, 0.7, 0.74)
+		if selected:
+			b.add_theme_stylebox_override("normal", UiKit.panel_style(Color("253c45"), color))
+
+
+func _select(key: String, slot: int, id: int) -> void:
+	if key == "minor":
+		if id in page.minor:
+			page.minor.erase(id)
+		else:
+			for old in page.minor.duplicate():
+				if Runes.secondary_rows(page.secondary, [old]).has(slot):
+					page.minor.erase(old)
+			if page.minor.size() == 2:
+				page.minor.pop_front()
+			page.minor.append(id)
+	else:
+		page[key][slot] = id
+	preset_name = ""
+	_refresh.call_deferred()
+
+
+func _presets() -> void:
 	var row := UiKit.row(fields)
-	UiKit.label(row, label, 145)
-	var option := OptionButton.new()
-	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(option)
-	return option
-
-
-func _tree(label: String, key: String) -> void:
-	var option := _option(label)
-	var keys := Runes.TREES.keys()
-	for tree in keys:
-		option.add_item(tree)
-	option.select(keys.find(page[key]))
-	option.item_selected.connect(func(index: int):
-		var other := "secondary" if key == "primary" else "primary"
-		if keys[index] == page[other]:
-			page[other] = page[key]
-		page[key] = keys[index]
-		for i in 4:
-			if not Runes._has(Runes.row(page.primary, i), page.major[i]):
-				page.major[i] = Runes.TREES[page.primary][i][0][0]
-		if Runes.secondary_rows(page.secondary, page.minor).size() != 2:
-			page.minor = [Runes.TREES[page.secondary][1][0][0], Runes.TREES[page.secondary][2][0][0]]
-		_refresh.call_deferred())
-
-
-func _pick(label: String, choices: Array, key: String, slot: int) -> void:
-	var option := _option(label)
-	for i in choices.size():
-		var choice: Array = choices[i]
-		option.add_item(choice[1], choice[0])
-		option.set_item_tooltip(i, Runes.tooltip(choice))
-		if choice[0] == page[key][slot]:
-			option.select(i)
-			option.tooltip_text = Runes.tooltip(choice)
-	option.item_selected.connect(func(index: int):
-		page[key][slot] = choices[index][0]
-		option.tooltip_text = Runes.tooltip(choices[index])
-		if key == "minor":
+	if Game.characters.has(champion_id):
+		var pages := ChampionPresets.runes(Game.characters[champion_id])
+		var names := pages.keys()
+		var pick := OptionButton.new()
+		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pick.clip_text = true
+		pick.add_item("Custom draft")
+		preset_name = ""
+		for name in names:
+			pick.add_item(str(name))
+			if pages[name] == page:
+				pick.select(pick.item_count - 1)
+				preset_name = str(name)
+		pick.item_selected.connect(func(i):
+			if i == 0:
+				return
+			preset_name = str(names[i - 1])
+			page = pages[names[i - 1]].duplicate(true)
 			_refresh.call_deferred())
+		row.add_child(pick)
+		var save := UiKit.button(row, "Save own preset", _save_preset)
+		save.disabled = not Runes.valid(page)
+	var legacy := CheckBox.new()
+	legacy.text = "Legacy runes"
+	legacy.button_pressed = show_legacy
+	legacy.toggled.connect(func(on):
+		show_legacy = on
+		_refresh.call_deferred())
+	row.add_child(legacy)
+
+
+func _save_preset() -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Name this champion's rune preset"
+	var input := LineEdit.new()
+	input.placeholder_text = "My matchup page"
+	dialog.add_child(input)
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		var problem := ChampionPresets.save_custom(champion_id, input.text, page, true)
+		if not problem.is_empty():
+			description.text = problem
+		else:
+			preset_name = "Custom: " + input.text.strip_edges()
+			_refresh.call_deferred()
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(420, 100))
+	input.grab_focus()
+
+
+static func icon(id: int, color: Color) -> Texture2D:
+	var key := str(id) + color.to_html()
+	if _icons.has(key):
+		return _icons[key]
+	var shapes := ["M16 5 22 16 16 27 10 16Z", "M18 5 9 18 16 18 14 27 24 13 17 13Z",
+		"M7 9 16 5 25 9 23 22 16 27 9 22Z", "M16 5V27M5 16H27M8 8 24 24M24 8 8 24",
+		"M8 24Q5 8 25 7Q26 25 8 24M9 23 22 11", "M6 16Q16 3 26 16Q16 29 6 16ZM16 10V22"]
+	var image := Image.new()
+	var result := image.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15" fill="#091522" stroke="#%s"/><path d="%s" fill="none" stroke="#%s" stroke-width="2" stroke-linejoin="round"/></svg>' % [color.to_html(false), shapes[posmod(id, shapes.size())], color.to_html(false)])
+	if result != OK:
+		push_error("Rune icon generation failed: " + str(result))
+		return null
+	image.resize(20, 20, Image.INTERPOLATE_LANCZOS)
+	var texture := ImageTexture.create_from_image(image)
+	_icons[key] = texture
+	return texture

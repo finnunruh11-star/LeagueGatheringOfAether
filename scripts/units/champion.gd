@@ -123,6 +123,7 @@ var sion: SionKit
 var bot_lane := 0
 var bot_plan: Array = []
 var rec_mode := "dynamic"       # autobuy without your own build: "dynamic" (ItemAdvisor) or "preset"
+var handicaps: Dictionary = {}
 var _dyn_goal := ""             # the item dynamic autobuy is working toward
 var bot_position := "auto"     # lobby position: top / jungle / mid / adc / support (auto = filled by the map)
 var bot_difficulty := "normal"  # brick / normal / scripting (see BotBrain)
@@ -197,6 +198,11 @@ func setup(d: Dictionary) -> void:
 		skill_points = 0
 		zeri_charge = 100.0
 	gold = float(d.get("gold", 0.0))
+	handicaps = d.get("handicaps", {}).duplicate(true)
+	build = d.get("build", []).duplicate()
+	if is_bot:
+		rec_mode = "preset"
+		bot_plan = build.duplicate() if not build.is_empty() else recommended_build(def, true)
 	if Runes.valid(d.get("runes")):
 		rune_page = Runes.canonical(d.runes)
 		if not puppet:
@@ -215,6 +221,7 @@ func setup(d: Dictionary) -> void:
 	if rr is Dictionary:
 		gold_gain = float(rr.get("gold_gain", 0.0))
 		item_stat_mult = float(rr.get("item_stats", 1.0))
+	gold_gain = (1.0 + gold_gain) * (1.0 + float(handicaps.get("gold_percent", 0.0)) / 100.0) - 1.0
 	_init_select()
 	Kits.install(self)
 	if sion != null:
@@ -1909,6 +1916,9 @@ func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
 
 
 func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
+	for key in handicaps.get("stats", {}):
+		st[key] = float(st.get(key, 0.0)) + float(handicaps.stats[key])
+	mult.damage_mult = float(mult.get("damage_mult", 1.0)) * (1.0 + float(handicaps.get("damage_percent", 0.0)) / 100.0)
 	if world.urf:
 		st.ability_haste += 300.0
 		st.summoner_haste += 300.0
@@ -2496,8 +2506,7 @@ static func _count_word(text: String, word: String) -> int:
 
 ## A character's curated builds ("rules": {"builds": {"AD": [item ids], "AP": [...]}}), in JSON order.
 static func curated_builds(d: Dictionary) -> Dictionary:
-	var rr = d.get("rules")
-	return rr.builds if rr is Dictionary and rr.get("builds") is Dictionary else {}
+	return ChampionPresets.builds(d)
 
 
 ## The character's curated build (`pick`: which of its "builds", in JSON order), else its preset build
@@ -2507,6 +2516,8 @@ static func recommended_build(d: Dictionary, shuffle := false, pick := 0) -> Arr
 	var curated := curated_builds(d)
 	if not curated.is_empty():
 		var names := curated.keys()
+		if shuffle:
+			pick = randi() % mini(3, names.size())
 		var list = curated[names[clampi(pick, 0, names.size() - 1)]]
 		var out := []
 		if list is Array:

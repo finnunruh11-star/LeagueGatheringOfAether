@@ -36,8 +36,14 @@ const KINDS := {
 	"baron": {"name": "Baron Nashor", "hp": 9000.0, "ad": 150.0, "as": 0.75, "range": 650.0, "ranged": true, "dtype": "magic",
 		"armor": 120.0, "mr": 70.0, "ms": 0.0, "radius": 110.0, "gold": 0.0, "xp": 800.0, "shape": "baron", "color": "9a4ad8",
 		"epic": true, "special": "acid", "special_cd": 6.0},
+	"rift_herald": {"name": "Rift Herald", "hp": 7125.0, "ad": 99.5, "as": 0.4, "range": 250.0,
+		"armor": 60.0, "mr": 50.0, "ms": 325.0, "radius": 100.0, "gold": 100.0, "xp": 306.0, "shape": "crab", "color": "a65bc7", "epic": true},
+	"void_grub": {"name": "Voidgrub", "hp": 1500.0, "ad": 22.5, "as": 0.5, "range": 500.0, "ranged": true,
+		"armor": 0.0, "mr": 0.0, "ms": 350.0, "radius": 48.0, "gold": 20.0, "xp": 75.0, "shape": "frog", "color": "a66dd1", "large": true},
+	"void_mite": {"name": "Voidmite", "hp": 220.0, "ad": 8.5, "as": 2.0, "range": 125.0,
+		"armor": 0.0, "mr": 0.0, "ms": 420.0, "radius": 22.0, "gold": 1.0, "xp": 0.0, "shape": "frog", "color": "c184dc"},
 }
-const ELEMENT_COLORS := {"infernal": "e8602a", "mountain": "b48c5a", "ocean": "3aa0d8", "cloud": "c8dcef", "elder": "b8a8ff"}
+const ELEMENT_COLORS := {"infernal": "e8602a", "mountain": "b48c5a", "ocean": "3aa0d8", "cloud": "c8dcef", "hextech": "53aee8", "chemtech": "9dcf4c", "elder": "b8a8ff"}
 
 var kind_id := ""
 var info := {}
@@ -54,6 +60,9 @@ var special_t := 3.0
 var route := PackedVector2Array()
 var route_i := 0
 var route_dir := 1
+var mite_timer := 12.0
+var lifespan := 20.0
+var gaze_target_id := 0
 
 
 func setup(d: Dictionary) -> void:
@@ -73,6 +82,12 @@ func setup(d: Dictionary) -> void:
 	var hp_mult := 1.0 + 0.06 * (lvl - 1.0)
 	base_stats.max_hp = float(info.hp) * hp_mult + float(d.get("bonus_hp", 0.0))
 	base_stats.attack_damage = float(info.ad) * (1.0 + 0.07 * (lvl - 1.0))
+	if kind_id == "void_grub":
+		base_stats.max_hp = 250.0 + 250.0 * world.time / 60.0
+		base_stats.attack_damage = 10.0 + 2.5 * world.time / 60.0
+	elif kind_id == "void_mite":
+		base_stats.max_hp = 20.0 + 40.0 * world.time / 60.0
+		base_stats.attack_damage = 6.0 + 0.5 * world.time / 60.0
 	base_stats.attack_speed = float(info["as"])
 	base_stats.attack_range = float(info.range)
 	base_stats.armor = float(info.armor)
@@ -104,6 +119,22 @@ func setup(d: Dictionary) -> void:
 
 
 func _think(delta: float) -> void:
+	if kind_id == "void_mite":
+		lifespan -= delta
+		if lifespan <= 0.0:
+			world.despawn(self)
+			return
+		if not is_instance_valid(attack_target) or attack_target.dead:
+			attack_target = world.nearest_enemy(global_position, team, 1000.0, false, false, false)
+		return
+	if kind_id == "void_grub" and is_instance_valid(attack_target) and not attack_target.dead:
+		mite_timer -= delta
+		if mite_timer <= 0.0:
+			mite_timer = 12.0
+			for i in 4:
+				var at := global_position + Vector2.from_angle(TAU * i / 4.0) * 80.0
+				var mite: Monster = world.spawn("monster", {"kind": "void_mite", "pos": at, "home": at, "camp": -1, "level": 1.0, "leash": 1000.0})
+				mite.attack_target = attack_target
 	if passive:
 		_wander()
 		return
@@ -137,6 +168,7 @@ func _think(delta: float) -> void:
 
 func start_reset() -> void:
 	resetting = true
+	gaze_target_id = 0
 	attack_target = null
 	cancel_attack_windup()
 	statuses = statuses.filter(func(s): return not s.type in HARD_CC)
@@ -167,6 +199,18 @@ func provoke(src: Unit) -> void:
 func on_damaged(_amount: float, src) -> void:
 	if world.jungle != null and is_instance_valid(src):
 		world.jungle.provoke(camp_id, src)
+
+
+func on_attack_hit(target, _crit := false) -> void:
+	if kind_id == "rift_herald" and target is Unit and target.team != team:
+		gaze_target_id = target.net_id
+
+
+func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -> float:
+	if kind_id == "rift_herald" and gaze_target_id != 0 and is_instance_valid(source) \
+			and source is Unit and source.net_id == gaze_target_id and not bool(hit.get("raw", false)):
+		amount *= 0.5
+	return super.take_damage(amount, source, dtype, hit)
 
 
 ## Rift Scuttler: walks back and forth along its river route.

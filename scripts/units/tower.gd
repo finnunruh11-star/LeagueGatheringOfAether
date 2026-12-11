@@ -3,11 +3,12 @@ extends Unit
 ## Defensive tower or Nexus. Towers shoot minions first, champions last
 ## (unless a champion attacks an allied champion nearby). Destroy the enemy Nexus to win.
 
-const TURRET_ART := preload("res://assets/structures/turret.svg")
+const TURRET_ART := preload("res://assets/structures/classic_guardian.svg")
 const NEXUS_ART := preload("res://assets/structures/nexus.svg")
 const CRYSTAL_ART := preload("res://assets/structures/crystal.svg")
-const TURRET_ART_SIZE := Vector2(120, 140)
-const TURRET_ART_SCALE := 1.4
+const TURRET_ART_SIZE := Vector2(200, 300)
+const TURRET_ART_SCALE := 1.0
+const TERRAIN_RADIUS := 88.4
 const NEXUS_ART_SIZE := Vector2(208, 146)
 const NEXUS_CORE_Y := -77.0
 
@@ -66,7 +67,7 @@ func setup(d: Dictionary) -> void:
 		base_stats.attack_damage = 182.0 if order == 0 and not is_nexus_turret else 195.0
 		base_stats.attack_speed = 0.833
 		base_stats.attack_range = 750.0
-		base_radius = 38.0
+		base_radius = TERRAIN_RADIUS
 		display_name = "Nexus Turret" if is_nexus_turret else "Turret"
 	var stat_key := "nexus_stats" if is_nexus else ("inhibitor_stats" if is_inhibitor else "tower_stats")
 	var ov = world.map.data.get(stat_key, {})
@@ -254,15 +255,15 @@ func bar_height() -> float:
 func bar_top() -> float:
 	if is_inhibitor:
 		return -radius * 2.35 - 10.0
-	return -(142.0 if is_nexus else 114.0) * _art_scale() - 10.0
+	return -(142.0 if is_nexus else 278.0) * _art_scale() - 10.0
 
 
 func _art_scale() -> float:
-	return radius / 62.0 if is_nexus else TURRET_ART_SCALE * radius / 38.0
+	return radius / 62.0 if is_nexus else radius / TERRAIN_RADIUS
 
 
 func _turret_core() -> Vector2:
-	return Vector2(0, -radius * 1.75 * TURRET_ART_SCALE)
+	return Vector2(36, -105) * _art_scale()
 
 
 func _ready() -> void:
@@ -324,11 +325,12 @@ func _draw_turret_art(c: Color) -> void:
 	var s := _art_scale()
 	var core := _turret_core()
 	var stone_tint := Color(1.15, 1.15, 1.15) if flash > 0.0 else Color.WHITE
-	draw_texture_rect(TURRET_ART, Rect2(core - Vector2(60, 47) * s, TURRET_ART_SIZE * s), false, stone_tint)
+	draw_texture_rect(TURRET_ART, Rect2(Vector2(-100, -278) * s, TURRET_ART_SIZE * s), false, stone_tint)
 	var energy := c.lightened(0.35 if target_id != 0 else 0.18)
-	draw_arc(core, 11.5 * s, 0.0, TAU, 32, Color(energy, 0.8), 1.6 * s, true)
-	_draw_crystal(core, Vector2(16, 22) * s, energy)
-	_draw_crystal(core + Vector2(0, 32) * s, Vector2(12, 21) * s, c)
+	draw_arc(core, 17 * s, 0.0, TAU, 32, Color(energy, 0.8), 2.0 * s, true)
+	_draw_crystal(core, Vector2(22, 42) * s, energy)
+	draw_line(Vector2(-21, -201) * s, Vector2(-12, -199) * s, energy, 2.0 * s)
+	draw_line(Vector2(7, -199) * s, Vector2(17, -201) * s, energy, 2.0 * s)
 
 
 func _nexus_core() -> Vector2:

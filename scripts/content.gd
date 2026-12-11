@@ -1130,6 +1130,38 @@ static func texture(def: Dictionary, rel, _quiet := false) -> Texture2D:
 	return tex
 
 
+static func sprite_portrait(def: Dictionary) -> Texture2D:
+	var info = def.get("sprite")
+	if not info is Dictionary or not info.clips.has("idle") or info.clips.idle.is_empty():
+		return null
+	var frames: SpriteFrames = info.frames
+	var animation := "idle/2" if frames.has_animation("idle/2") else "idle"
+	if not frames.has_animation(animation) or frames.get_frame_count(animation) == 0:
+		return null
+	var frame := frames.get_frame_texture(animation, 0)
+	if not frame is AtlasTexture:
+		return frame
+	var file: String = info.clips.idle[0].get("sheet", "")
+	if not def.pack.files.has(file):
+		return null
+	var image := Image.new()
+	var error := _decode(image, file, def.pack.files[file])
+	if error != OK:
+		push_warning("%s: could not decode sprite portrait (%d)" % [def.id, error])
+		return null
+	var pose := image.get_region(Rect2i(frame.region))
+	var used := pose.get_used_rect()
+	if not used.has_area():
+		return null
+	pose = pose.get_region(used)
+	var scale := 88.0 / maxf(pose.get_width(), pose.get_height())
+	pose.resize(maxi(1, int(pose.get_width() * scale)), maxi(1, int(pose.get_height() * scale)), Image.INTERPOLATE_LANCZOS)
+	var portrait := Image.create(96, 96, false, Image.FORMAT_RGBA8)
+	portrait.fill(def.color.darkened(0.65))
+	portrait.blend_rect(pose, Rect2i(Vector2i.ZERO, pose.get_size()), (portrait.get_size() - pose.get_size()) / 2)
+	return ImageTexture.create_from_image(portrait)
+
+
 static func _decode(img: Image, file: String, bytes: PackedByteArray) -> Error:
 	match file.get_extension().to_lower():
 		"png": return img.load_png_from_buffer(bytes)

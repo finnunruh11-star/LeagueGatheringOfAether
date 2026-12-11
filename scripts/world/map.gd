@@ -299,6 +299,15 @@ func _build_bodies() -> void:
 		var cp := CollisionPolygon2D.new()
 		cp.polygon = p
 		body.add_child(cp)
+	for s in structures:
+		if s.kind not in ["tower", "nexus_turret"]:
+			continue
+		var cs := CollisionShape2D.new()
+		var shape := CircleShape2D.new()
+		shape.radius = Tower.TERRAIN_RADIUS
+		cs.shape = shape
+		cs.position = s.pos
+		body.add_child(cs)
 
 
 func _build_grid() -> void:
@@ -322,7 +331,7 @@ func _build_grid() -> void:
 			for i in range(span.z * cols + span.x, span.z * cols + span.y + 1):
 				_solid[i] = 1
 	for s in structures:
-		var rad: float = (62.0 if s.kind == "nexus" else 38.0) * 0.8
+		var rad: float = Tower.TERRAIN_RADIUS if s.kind in ["tower", "nexus_turret"] else (62.0 if s.kind == "nexus" else 38.0) * 0.8
 		_fill(Rect2(s.pos - Vector2(rad, rad), Vector2(rad, rad) * 2.0))
 	for x in cols:
 		_block(Vector2i(x, 0), true)

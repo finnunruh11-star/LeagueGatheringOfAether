@@ -3253,30 +3253,16 @@ func _sell_junk() -> bool:
 
 
 func _make_plan() -> Array:
-	if cfg.build == "random":
-		return Champion.recommended_build(me.def, true)
 	var role := Champion.role_of(me.def)
 	var fresh := world.time < 90.0 and me.count_items("") == 0
 	var out := []
 	var b = BotKit.BUILDS.get(me.char_id)
-	if b == null:
-		if fresh:
-			out += _jungle_start(role) if _jungler() else BotKit.ROLE_START.get(role, [])
-		out += Champion.recommended_build(me.def)
-	else:
-		if fresh:
-			out += _jungle_start(role) if _jungler() else b.start
-		var items: Array = b.items
-		if b.has("support") and _lane_partner():
-			items = b.support
-		var core := 0
-		for id in items:
-			var r := _resolve(str(id), role)
-			if r != "" and not out.has(r):
-				out.append(r)
-				core += 1
-				if core >= 3:
-					break   # the rest comes from ItemAdvisor (see _shop)
+	if fresh:
+		out += _jungle_start(role) if _jungler() else (b.start if b != null else BotKit.ROLE_START.get(role, []))
+	var selected := me.bot_plan if not me.bot_plan.is_empty() else Champion.recommended_build(me.def, true)
+	for id in selected:
+		if not out.has(id):
+			out.append(id)
 	return out.filter(func(id): return Game.items.has(id))
 
 
