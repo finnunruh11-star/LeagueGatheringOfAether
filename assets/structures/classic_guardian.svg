@@ -3,6 +3,7 @@
   <linearGradient id="stone" x2=".9" y2="1"><stop stop-color="#aeb6bd"/><stop offset=".5" stop-color="#626e7b"/><stop offset="1" stop-color="#313a48"/></linearGradient>
   <linearGradient id="hood" x2="1" y2=".7"><stop stop-color="#8d9aa7"/><stop offset=".5" stop-color="#475363"/><stop offset="1" stop-color="#1c2534"/></linearGradient>
   <linearGradient id="shield" x2=".8" y2="1"><stop stop-color="#c4a877"/><stop offset=".4" stop-color="#7e715e"/><stop offset="1" stop-color="#352f39"/></linearGradient>
+  <linearGradient id="trim" x2="1" y2="1"><stop stop-color="#e0d3a6"/><stop offset=".45" stop-color="#8d8774"/><stop offset="1" stop-color="#393d43"/></linearGradient>
  </defs>
  <ellipse cx="100" cy="279" rx="94" ry="20" fill="#151b22" opacity=".7"/>
  <path d="M13 258 36 236 164 236 187 258 178 278 22 278Z" fill="#303b47" stroke="#121b26" stroke-width="5"/>
@@ -22,4 +23,11 @@
  <path d="M136 145 150 170 137 210 121 173Z" fill="#202e43" stroke="#8099ab" stroke-width="3"/>
  <path d="M54 215 78 228 76 246 53 242 M120 228 143 222 150 239 127 247" fill="url(#stone)" stroke="#263242" stroke-width="4"/>
  <path d="M67 31 80 17 M129 37 139 49 M50 202 62 210 M153 255 173 253" stroke="#d8dddf" stroke-width="2" opacity=".45"/>
+ <path d="M61 75Q67 35 99 18Q129 35 139 77M72 107L98 121L123 106" fill="none" stroke="url(#trim)" stroke-width="3"/>
+ <path d="M49 115L66 104L76 126L61 153L46 147ZM132 94L151 105L155 126L139 135L126 118Z" fill="url(#stone)" stroke="#657785" stroke-width="2"/>
+ <path d="M65 154L77 146L68 207L57 215M107 144L116 159L125 211" fill="none" stroke="#c0c4ba" stroke-width="2" opacity=".45"/>
+ <path d="M110 149L136 145L155 140M116 196L137 217L153 196M120 158L124 184M150 155L155 181" fill="none" stroke="url(#trim)" stroke-width="2"/>
+ <path d="M118 157L110 168L116 182M152 148L159 159L156 173M123 205L136 211L145 205" fill="none" stroke="#c6bea0" stroke-width="1.5" opacity=".75"/>
+ <path d="M42 248L63 253L72 247M89 252L103 261L116 251M138 247L149 258L163 253" fill="none" stroke="#27333e" stroke-width="2"/>
+ <path d="M43 264L62 267M82 267L117 269M143 265L158 261" stroke="#d0c5a1" stroke-width="1.5" opacity=".6"/>
 </svg>

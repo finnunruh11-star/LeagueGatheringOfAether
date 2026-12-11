@@ -25,7 +25,8 @@ func clear_items() -> void:
 func _ready() -> void:
 	get_tree().root.gui_embed_subwindows = true
 	Content.wait_for_sprites = true
-	Game.cmdline.merge({"auto": "practice", "map": "rift", "char": "sion", "compact": "1"}, true)
+	var capture := Array(OS.get_cmdline_user_args()).any(func(arg): return arg.begins_with("--prismatic_shot="))
+	Game.cmdline.merge({"auto": "practice", "map": "rift", "char": "sion", "compact": "0" if capture else "1"}, true)
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	for i in 36: await get_tree().physics_frame

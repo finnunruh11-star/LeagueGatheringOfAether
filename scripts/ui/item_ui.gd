@@ -20,6 +20,7 @@ const RARITY_COLORS := {
 	"basic": Color(0.55, 0.57, 0.62), "epic": Color(0.35, 0.6, 1.0), "legendary": Color(1.0, 0.55, 0.2),
 	"mythic": Color(0.85, 0.35, 1.0), "boots": Color(0.55, 0.85, 0.55), "starter": Color(0.6, 0.8, 0.7),
 	"consumable": Color(0.95, 0.45, 0.5), "jungle": Color(0.45, 0.8, 0.35), "transform": Color(1.0, 0.85, 0.3),
+	"prismatic": Color("b99ff2"),
 }
 
 
@@ -34,23 +35,25 @@ static func draw_icon(ci: CanvasItem, r: Rect2, it: Dictionary, dim := false) ->
 	if it.get("icon") != null:
 		ci.draw_texture_rect(it.icon, r, false, Color(0.5, 0.5, 0.5) if dim else Color.WHITE)
 	else:
-		var top := col.darkened(0.15)
-		var bottom := col.darkened(0.6)
-		var steps := 6
+		var top := col.lerp(Color("325369"), 0.6).darkened(0.2)
+		var bottom := Color("050d18").lerp(col, 0.13)
+		var steps := 16
 		for i in steps:
 			var y0 := r.position.y + r.size.y * i / steps
 			ci.draw_rect(Rect2(r.position.x, y0, r.size.x, r.size.y / steps + 1.0), top.lerp(bottom, float(i) / (steps - 1)))
-		ci.draw_circle(r.position + r.size * Vector2(0.3, 0.28), r.size.x * 0.22, Color(1, 1, 1, 0.12))
+		ci.draw_circle(r.position + r.size * Vector2(0.42, 0.38), r.size.x * 0.3, Color(col.lightened(0.2), 0.12))
 		if it.get("badge", false):
 			var fs := int(r.size.y * (0.42 if str(it.get("short", "")).length() <= 2 else 0.34))
 			var y := r.position.y + r.size.y * 0.5 + fs * 0.36
 			ci.draw_string_outline(font, Vector2(r.position.x, y), str(it.get("short", "?")), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, 4, Color(0, 0, 0, 0.7))
 			ci.draw_string(font, Vector2(r.position.x, y), str(it.get("short", "?")), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, Color(1, 1, 1, 0.95))
 		else:
-			ItemGlyphs.draw(ci, r, it)
+			ItemGlyphs.draw(ci, r.grow(-r.size.x * 0.05), it)
 		if dim:
 			ci.draw_rect(r, Color(0, 0, 0, 0.5))
-	ci.draw_rect(r, rarity_color(it), false, 2.0)
+	ci.draw_rect(r.grow(-1), Color("02080e"), false, 1.0)
+	ci.draw_rect(r, rarity_color(it).lerp(UiKit.GOLD, 0.2), false, 1.5)
+	ci.draw_line(r.position + Vector2(2, 2), Vector2(r.end.x - 2, r.position.y + 2), Color(1, 1, 1, 0.18), 1.0)
 
 
 ## The local player's champion: expression stats and cooldowns are shown as their current value for it.

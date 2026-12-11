@@ -17,7 +17,6 @@ extends PanelContainer
 ##             --shop_build=<id>,<id> (sets this character's build, empty = recommended)
 
 const PANEL_SIZE := Vector2(1100, 660)
-const RAISE := 80.0   # keeps the panel above the HUD's ability bar
 const REFRESH_EVERY := 0.2
 const ICON := 44.0
 const CELL := Vector2(52, 66)
@@ -25,11 +24,11 @@ const HEAD_H := 30.0
 const BUILD_MAX := 12          # the host keeps at most 12 build items
 const ROW_LABEL_W := 86.0      # "BUILD" / "YOUR ITEMS", so both bottom rows line up
 
-const BG := Color(0.05, 0.06, 0.08, 0.95)
-const BG_INNER := Color(0.075, 0.085, 0.11, 0.9)
-const BORDER := Color(0.3, 0.32, 0.38)
-const BORDER_DIM := Color(0.19, 0.21, 0.26)
-const GOLD := Color(1, 0.85, 0.4)
+const BG := Color("07131cfa")
+const BG_INNER := Color("0d202bec")
+const BORDER := Color("8b7751")
+const BORDER_DIM := Color("344851")
+const GOLD := Color("e0c389")
 const TEXT := Color(0.9, 0.91, 0.94)
 const MUTED := Color(0.58, 0.61, 0.68)
 const RED := Color(1, 0.42, 0.38)
@@ -107,6 +106,7 @@ var _rec_choice: OptionButton
 
 var _gold_label: Label
 var _close_btn: Button
+var _resume_anvil: Button
 var _search: LineEdit
 var _clear_btn: Button
 var _cat_box: VBoxContainer
@@ -143,15 +143,17 @@ var _anvil_key := ""
 class PrismaticIcon extends Control:
 	var item: String
 	func _draw() -> void:
-		ItemGlyphs.draw(self, Rect2(Vector2.ZERO, size), Game.items[item])
+		ItemUI.draw_icon(self, Rect2(Vector2.ONE, size - Vector2(2, 2)), Game.items[item])
 
 
 func _ready() -> void:
 	visible = false
 	_font = ThemeDB.fallback_font
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	z_index = 20
 	mouse_force_pass_scroll_events = false
 	custom_minimum_size = PANEL_SIZE
+	get_viewport().size_changed.connect(_place)
 	theme = _make_theme()
 	add_theme_stylebox_override("panel", _box(BG, BORDER, 2, 6, 12))
 	_build_ui()
@@ -182,11 +184,15 @@ func is_open() -> bool:
 
 
 func _place() -> void:
+	var screen := get_viewport_rect().size
+	var factor := minf(1.0, minf((screen.x - 32.0) / PANEL_SIZE.x, (screen.y - 180.0) / PANEL_SIZE.y))
+	factor = maxf(factor, 0.5)
+	scale = Vector2.ONE * factor
 	set_anchors_preset(Control.PRESET_CENTER)
-	offset_left = -PANEL_SIZE.x * 0.5
-	offset_right = PANEL_SIZE.x * 0.5
-	offset_top = -PANEL_SIZE.y * 0.5 - RAISE
-	offset_bottom = PANEL_SIZE.y * 0.5 - RAISE
+	offset_left = -PANEL_SIZE.x * factor * 0.5
+	offset_right = offset_left + PANEL_SIZE.x
+	offset_top = -screen.y * 0.5 + maxf(12.0, (screen.y - 168.0 - PANEL_SIZE.y * factor) * 0.5)
+	offset_bottom = offset_top + PANEL_SIZE.y
 
 
 func _champ() -> Champion:
@@ -295,13 +301,7 @@ func _poll_anvil(c: Champion) -> void:
 	_anvil_dialog = Window.new()
 	_anvil_dialog.title = "PRISMATIC ITEM ANVIL - choose one"
 	_anvil_dialog.size = Vector2i(900, 500)
-	var anvil_theme: Theme = UiKit.loadout_theme().duplicate()
-	var frame := UiKit.panel_style(Color("0b1722"), GOLD)
-	frame.expand_margin_top = 24
-	anvil_theme.set_stylebox("embedded_border", "Window", frame)
-	anvil_theme.set_stylebox("embedded_unfocused_border", "Window", frame)
-	anvil_theme.set_color("title_color", "Window", GOLD)
-	_anvil_dialog.theme = anvil_theme
+	UiKit.skin_window(_anvil_dialog)
 	_anvil_dialog.transient = true
 	_anvil_dialog.close_requested.connect(_anvil_dialog.hide)
 	world.hud.add_child(_anvil_dialog)
@@ -662,6 +662,8 @@ func _process(delta: float) -> void:
 ## Cheap check (gold, level, items, where you are) - only redraws when something changed.
 func _poll() -> void:
 	_tick = 0.0
+	var champion := _champ()
+	_resume_anvil.visible = champion != null and not champion.anvil_offers.is_empty()
 	_sync_autobuy()
 	var s := _signature()
 	if s != _sig:
@@ -1379,6 +1381,7 @@ func _build_inventory() -> Control:
 	v.add_theme_constant_override("separation", 6)
 	panel.add_child(v)
 	var resume := Button.new()
+	_resume_anvil = resume
 	resume.text = "Show Prismatic selection"
 	resume.pressed.connect(func():
 		var c := _champ()
@@ -1534,13 +1537,13 @@ static func _box(bg: Color, border := Color(0, 0, 0, 0), width := 0, radius := 4
 
 
 func _make_theme() -> Theme:
-	var t := Theme.new()
+	var t: Theme = UiKit.theme().duplicate()
 	t.default_font_size = 15
 	t.set_color("font_color", "Label", TEXT)
 
-	t.set_stylebox("normal", "Button", _box(Color(0.12, 0.13, 0.17), BORDER, 1, 4, 10, 4))
-	t.set_stylebox("hover", "Button", _box(Color(0.17, 0.18, 0.23), BORDER.lightened(0.25), 1, 4, 10, 4))
-	t.set_stylebox("pressed", "Button", _box(Color(0.09, 0.1, 0.13), GOLD.darkened(0.3), 1, 4, 10, 4))
+	t.set_stylebox("normal", "Button", _box(Color("10232e"), BORDER, 1, 2, 10, 4))
+	t.set_stylebox("hover", "Button", _box(Color("1c3945"), BORDER.lightened(0.25), 1, 2, 10, 4))
+	t.set_stylebox("pressed", "Button", _box(Color("0b1b25"), GOLD.darkened(0.3), 1, 2, 10, 4))
 	t.set_stylebox("disabled", "Button", _box(Color(0.085, 0.09, 0.115), Color(0.2, 0.21, 0.25), 1, 4, 10, 4))
 	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	t.set_color("font_color", "Button", TEXT)

@@ -648,6 +648,14 @@ Flash during casts, terrain and structure rules, minion stats and targeting, pas
 item swaps, ward trinket, runes, kill feed, replication of the new HUD values and the camera.
 
 ## Visual effects
+The local presentation pass uses a shared dark-blue, restrained-gold theme across champion select,
+runes, bonuses, shop and HUD. Missing ability artwork gets an original effect-aware emblem rather
+than initials; authored artwork is preserved. Rune/status emblems, stack labels and HUD buff timers
+use the same visual language. These are original League-inspired graphics, not extracted League assets.
+The HUD scales to stay clear of the minimap, and the shop stays inside the viewport at 1280x720.
+Terrain uses quieter grass/water, worn stone lanes and softer foliage; unit rings and hit flashes
+are less intrusive. This changes presentation only, not hitboxes, attack timing or effect ranges.
+
 Hit impacts, slashes, explosions and smoke use the pixel-art packs in the project root
 ("Pixel Art VFX Impacts", "Pixel Art VFX - Warlock", "Pixel Art Animations - Slashes"). The sprite
 sheets actually used are copied to `assets/vfx/`; the original pack folders have a `.gdignore` so Godot

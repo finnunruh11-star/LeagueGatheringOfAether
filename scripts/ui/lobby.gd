@@ -13,6 +13,7 @@ var handicap_check: CheckBox
 var build_pick: OptionButton
 var lock_button: Button
 var preview_portrait: TextureRect
+var preview_abilities: HBoxContainer
 var start_btn: Button
 var status: Label
 var problems: RichTextLabel
@@ -37,8 +38,8 @@ var _decline_button: Button
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = UiKit.loadout_theme()
-	var bg := ColorRect.new()
-	bg.color = Color("07131f")
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var bg := UiKit.Backdrop.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var margin := MarginContainer.new()
@@ -52,7 +53,7 @@ func _ready() -> void:
 
 	var left := VBoxContainer.new()
 	left.custom_minimum_size = Vector2(285, 0)
-	left.add_theme_constant_override("separation", 6)
+	left.add_theme_constant_override("separation", 4)
 	cols.add_child(left)
 	var title := UiKit.label(left, "CHAMPION SELECT")
 	title.add_theme_font_size_override("font_size", 24)
@@ -155,7 +156,12 @@ func _ready() -> void:
 	preview_portrait.custom_minimum_size = Vector2(260, 190)
 	preview_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	preview_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	right.add_child(preview_portrait)
+	var portrait_frame := PanelContainer.new()
+	portrait_frame.add_theme_stylebox_override("panel", UiKit.panel_style(Color("081722"), UiKit.GOLD.darkened(0.25)))
+	right.add_child(portrait_frame)
+	portrait_frame.add_child(preview_portrait)
+	preview_abilities = UiKit.row(right)
+	preview_abilities.add_theme_constant_override("separation", 8)
 	details = RichTextLabel.new()
 	details.bbcode_enabled = true
 	details.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -252,7 +258,7 @@ func _resolve_suggestion(approve: bool) -> void:
 func _layout_champion_grid() -> void:
 	var width := _champion_scroll.size.x - _champion_scroll.get_v_scroll_bar().get_combined_minimum_size().x
 	var gap := grid.get_theme_constant("h_separation")
-	grid.columns = clampi(floori((width + gap) / (CHAMPION_CARD_SIZE.x + gap)), 1, 4)
+	grid.columns = clampi(floori((width + gap) / (CHAMPION_CARD_SIZE.x + gap)), 1, 6)
 
 
 func _rebuild_grid() -> void:
@@ -348,7 +354,15 @@ func _refresh() -> void:
 			team_label.add_theme_font_size_override("font_size", 13)
 		var card := VBoxContainer.new()
 		card.add_theme_constant_override("separation", 2)
-		players_box.add_child(card)
+		var player_frame := PanelContainer.new()
+		var player_style := UiKit.panel_style(Color("0b1c27"), Game.TEAM_COLORS[clampi(int(p.team), 0, 1)].darkened(0.45))
+		player_style.content_margin_top = 2
+		player_style.content_margin_bottom = 2
+		player_style.content_margin_left = 4
+		player_style.content_margin_right = 4
+		player_frame.add_theme_stylebox_override("panel", player_style)
+		players_box.add_child(player_frame)
+		player_frame.add_child(card)
 		var row := UiKit.row(card)
 		var sw := ColorRect.new()
 		sw.color = Game.TEAM_COLORS[clampi(int(p.team), 0, 1)]
@@ -375,7 +389,7 @@ func _refresh() -> void:
 		row.add_child(name_btn)
 		var bonuses: Dictionary = p.get("handicaps", {})
 		var badge := UiKit.button(row, "+", _edit_handicaps.bind(pid))
-		badge.custom_minimum_size = Vector2(30, 42)
+		badge.custom_minimum_size = Vector2(30, 36)
 		badge.tooltip_text = "POSITIVE BONUSES\n" + LobbyHandicaps.summary(bonuses)
 		badge.modulate = Color("ffd26c") if LobbyHandicaps.active(bonuses) else Color("61717e")
 		badge.add_theme_color_override("font_disabled_color", Color("ffd26c") if LobbyHandicaps.active(bonuses) else Color("61717e"))
@@ -438,7 +452,7 @@ func _refresh() -> void:
 		_show_details(picked)
 	for b in grid.get_children():
 		var selected: bool = Game.characters.has(picked) and b.text == Game.characters[picked].name
-		b.modulate = Color("ffdc98") if selected else Color.WHITE
+		b.modulate = Color.WHITE
 		if selected:
 			b.add_theme_stylebox_override("normal", UiKit.panel_style(Color("243b4a"), Color("d6b979")))
 		else:
@@ -571,7 +585,21 @@ func _set_editing(pid: int) -> void:
 func _show_details(id: String) -> void:
 	_preview_id = id
 	if Game.characters.has(id):
-		preview_portrait.texture = UiKit.placeholder(Game.characters[id])
+		var definition: Dictionary = Game.characters[id]
+		preview_portrait.texture = UiKit.placeholder(definition)
+		for child in preview_abilities.get_children():
+			preview_abilities.remove_child(child)
+			child.queue_free()
+		for slot in ["p", "q", "w", "e", "r"]:
+			var ability: Dictionary = definition.passive if slot == "p" else definition.abilities.get(slot, {})
+			if ability.is_empty(): continue
+			var icon := TextureRect.new()
+			icon.texture = ability.get("icon") if ability.get("icon") != null else UiKit.ability_icon(ability, definition.color, slot)
+			icon.custom_minimum_size = Vector2(42, 42)
+			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			icon.tooltip_text = slot.to_upper() + " - " + str(ability.name) + "\n" + _ability_text(ability)
+			preview_abilities.add_child(icon)
 	_expanded = Input.is_key_pressed(KEY_SHIFT)
 	_render_details()
 	details.get_v_scroll_bar().value = 0

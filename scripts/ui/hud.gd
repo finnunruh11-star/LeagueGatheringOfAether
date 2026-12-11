@@ -198,6 +198,8 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	ui_root = root
+	root.theme = UiKit.theme()
+	root.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	vignette = _vignette(root, Color(0, 0, 0, 0.55), 0.6)
 	slowmo_rect = _vignette(root, Color(0.1, 0.12, 0.32, 0.8), 0.35)
 	slowmo_rect.modulate.a = 0.0
@@ -216,8 +218,12 @@ func _ready() -> void:
 	banner.pivot_offset = Vector2(500, 35)
 	banner.modulate.a = 0.0
 
-	top_label = _label(root, 26, HORIZONTAL_ALIGNMENT_CENTER)
-	_place(top_label, 0.5, 0.0, -300, 8, 600, 40)
+	var team_panel := PanelContainer.new()
+	team_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	team_panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color("07131ced"), UiKit.GOLD.darkened(0.35)))
+	_place(team_panel, 0.5, 0.0, -244, 0, 488, 42)
+	root.add_child(team_panel)
+	top_label = _label(team_panel, 20, HORIZONTAL_ALIGNMENT_CENTER)
 	stats_panel = DrawControl.new()
 	stats_panel.draw_func = _draw_stats_panel
 	stats_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -250,6 +256,8 @@ func _ready() -> void:
 	help_label = _label(root, 13, HORIZONTAL_ALIGNMENT_LEFT)
 	help_label.text = Controls.help_text(Game.prefs.move_mode)
 	help_label.modulate = Color(1, 1, 1, 0.55)
+	help_label.clip_text = true
+	help_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(help_label, 0.0, 1.0, 12, -26, 1400, 20)
 
 	bar = DrawControl.new()
@@ -422,8 +430,9 @@ func _ready() -> void:
 	var inspect_panel := PanelContainer.new()
 	inspect_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(inspect_panel, 0.0, 0.0, 20, 100, 300, 90)
+	inspect_panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color("07131cf2"), UiKit.GOLD.darkened(0.2)))
 	root.add_child(inspect_panel)
-	inspect_label = _label(inspect_panel, 16, HORIZONTAL_ALIGNMENT_CENTER)
+	inspect_label = _label(inspect_panel, 15, HORIZONTAL_ALIGNMENT_LEFT)
 	inspect_panel.hide()
 	inspect_statuses = StatusStrip.new()
 	inspect_statuses.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -1132,12 +1141,17 @@ func _item_drag(idx: int):
 ## Keeps the ability bar centered, but slides it left when it would cover the minimap.
 func _place_bar() -> void:
 	var vw := ui_root.size.x
-	var left := -BAR_W * 0.5
-	var limit := vw * 0.5 - minimap.size.x - 22.0 - BAR_W
+	var factor := minf(1.0, maxf(0.6, (vw - minimap.size.x - 32.0) / BAR_W))
+	bar.scale = Vector2.ONE * factor
+	bar.offset_top = -32.0 - 136.0 * factor
+	bar.offset_bottom = bar.offset_top + 136.0
+	var left := -BAR_W * factor * 0.5
+	var limit := vw * 0.5 - minimap.size.x - 22.0 - BAR_W * factor
 	left = maxf(minf(left, limit), 8.0 - vw * 0.5)
 	if not is_equal_approx(bar.offset_left, left):
 		bar.offset_left = left
 		bar.offset_right = left + BAR_W
+	help_label.size.x = vw - 24.0
 
 
 # ---------------------------------------------------------------- drawing ---
@@ -1316,8 +1330,12 @@ func _draw_select_wheel(c: Control) -> void:
 
 
 func _draw_bar(c: Control) -> void:
-	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.05, 0.06, 0.08, 0.92))
-	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.3, 0.32, 0.38), false, 2.0)
+	c.draw_rect(Rect2(Vector2.ZERO, c.size).grow(3), Color("02080dcc"))
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color("0a1721f5"))
+	c.draw_rect(Rect2(2, 2, c.size.x - 4, 4), Color("6d6249"))
+	c.draw_rect(Rect2(Vector2.ONE, c.size - Vector2(2, 2)), UiKit.GOLD.darkened(0.4), false, 1.0)
+	for x in [154.0, SLOT_X - 7.0, ITEM_X - 7.0, GOLD_X - 7.0]:
+		c.draw_line(Vector2(x, 12), Vector2(x, 125), Color("34424b"), 1.0)
 	var ch := world.local_champion
 	if ch == null:
 		return
@@ -1347,12 +1365,9 @@ func _draw_bar(c: Control) -> void:
 		c.draw_string(font, Vector2(10, 128), "  ".join(pen), HORIZONTAL_ALIGNMENT_LEFT, 145, 11, Color(1, 0.75, 0.55))
 	# Portrait
 	var pr := Rect2(160, 10, 92, 92)
-	if ch.def.get("portrait") != null:
-		c.draw_texture_rect(ch.def.portrait, pr, false)
-	else:
-		c.draw_rect(pr, ch.color.darkened(0.2))
-		c.draw_string(font, Vector2(pr.position.x, pr.position.y + 58), ch.display_name.substr(0, 2), HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 34)
-	c.draw_rect(pr, ch.team_color(), false, 3.0)
+	c.draw_texture_rect(UiKit.placeholder(ch.def), pr, false)
+	c.draw_rect(pr.grow(2), UiKit.GOLD.darkened(0.3), false, 2.0)
+	c.draw_rect(pr.grow(-1), Color("020a10"), false, 1.0)
 	if ch.rune_keystone != 0:
 		_draw_keystone(c, pr.position + Vector2(14, 14), 13.0, ch)
 	c.draw_circle(Vector2(250, 100), 14.0, Color(0.1, 0.1, 0.12))
@@ -1382,6 +1397,8 @@ func _draw_bar(c: Control) -> void:
 	var colorblind: bool = Game.prefs.colorblind_mode
 	c.draw_rect(hb, Unit.COLORBLIND_HP_TRACK if colorblind else Color(0.18, 0.06, 0.06))
 	c.draw_rect(Rect2(hb.position, Vector2(hb.size.x * ch.hp / total, hb.size.y)), ch.bar_color() if colorblind else Color(0.25, 0.75, 0.3))
+	c.draw_rect(Rect2(hb.position, Vector2(hb.size.x * ch.hp / total, 3)), Color(1, 1, 1, 0.18))
+	c.draw_rect(hb.grow(1), Color("01060b"), false, 1.0)
 	if ch.shield > 0.0:
 		c.draw_rect(Rect2(hb.position + Vector2(hb.size.x * ch.hp / total, 0), Vector2(hb.size.x * ch.shield / total, hb.size.y)), Color(0.9, 0.9, 0.95))
 	if ch.bond > 0.0:
@@ -1405,6 +1422,7 @@ func _draw_bar(c: Control) -> void:
 	if ch.stats.max_mana > 0.0:
 		c.draw_rect(mb, Color(0.06, 0.08, 0.2))
 		c.draw_rect(Rect2(mb.position, Vector2(mb.size.x * clampf(ch.mana / ch.stats.max_mana, 0.0, 1.0), mb.size.y)), Color(0.3, 0.55, 1.0))
+		c.draw_rect(mb.grow(1), Color("01060b"), false, 1.0)
 		c.draw_string(font, mb.position + Vector2(0, 11), "%d / %d" % [int(ch.mana), int(ch.stats.max_mana)], HORIZONTAL_ALIGNMENT_CENTER, mb.size.x, 11)
 	else:
 		c.draw_rect(mb, Color(0.12, 0.12, 0.14))
@@ -1603,6 +1621,7 @@ func _draw_slot(c: Control, slot: String) -> void:
 	if ch == null:
 		return
 	var icon: Texture2D = null
+	var icon_definition: Dictionary = ch.def.passive if slot == "p" else {}
 	var nm := ""
 	var recast_t: float = ch.recast_left.get(slot, 0.0) if slot != "p" else 0.0
 	if slot == "p":
@@ -1611,6 +1630,7 @@ func _draw_slot(c: Control, slot: String) -> void:
 	else:
 		var ab = ch.active_ability(slot)
 		if ab != null:
+			icon_definition = ab
 			icon = ab.icon
 			if ch.slot_marks.has(slot) and ab.get("icon_marked") != null:
 				icon = ab.icon_marked
@@ -1632,6 +1652,8 @@ func _draw_slot(c: Control, slot: String) -> void:
 		elif slot == "r" and ch.sion.action == SionKit.CHARGE:
 			cd = maxf(0.5 - ch.sion.elapsed, 0.0)
 			recast_t = 1.0
+	if icon == null and not icon_definition.is_empty():
+		icon = UiKit.ability_icon(icon_definition, ch.color, slot)
 	if icon != null:
 		c.draw_texture_rect(icon, r.grow(-3), false)
 	elif nm != "":
@@ -1665,7 +1687,7 @@ func _draw_slot(c: Control, slot: String) -> void:
 		c.draw_line(Vector2(8, 8), c.size - Vector2(8, 8), Color(1, 0.3, 0.3), 4.0)
 		c.draw_line(Vector2(c.size.x - 8, 8), Vector2(8, c.size.y - 8), Color(1, 0.3, 0.3), 4.0)
 	if not learned:
-		c.draw_rect(r, Color(0.02, 0.02, 0.04, 0.72))
+		c.draw_rect(r, Color(0.02, 0.02, 0.04, 0.48))
 		if ch.can_rank_up(slot):
 			c.draw_string(font, Vector2(0, 42), "+", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 26, Color(1, 0.85, 0.4))
 	elif slot != "p":
@@ -1854,7 +1876,7 @@ func _draw_minimap_units(c: Control) -> void:
 		draw_portrait(c, u.global_position * sc, 8.5, u.def, ring)
 	var vs := get_viewport().get_visible_rect().size / world.camera.zoom
 	c.draw_rect(Rect2((world.camera.get_screen_center_position() - vs * 0.5) * sc, vs * sc), Color(1, 1, 1, 0.7), false, 1.0)
-	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.3, 0.32, 0.38), false, 2.0)
+	c.draw_rect(Rect2(Vector2.ONE, c.size - Vector2(2, 2)), UiKit.GOLD.darkened(0.25), false, 2.0)
 	_draw_minimap_pings(c, sc)
 
 
@@ -2066,12 +2088,7 @@ func _draw_keystone(c: Control, at: Vector2, r: float, ch: Champion) -> void:
 	var id := ch.rune_keystone
 	var col := Runes.tree_color(id)
 	c.draw_circle(at, r + 2.0, Color(0.03, 0.03, 0.05, 0.95))
-	c.draw_circle(at, r, col.darkened(0.55))
-	var abbr := ""
-	for word in Runes.keystone_name(id).split(" ", false):
-		if word[0] == word[0].to_upper() and abbr.length() < 2:
-			abbr += word[0]
-	c.draw_string(font, at + Vector2(-r, 4.0), abbr, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 11, col.lightened(0.35))
+	c.draw_texture_rect(RunePageEditor.icon(id, col), Rect2(at - Vector2.ONE * r, Vector2.ONE * r * 2), false)
 	if ch.rune_ks_cd > 0.0:
 		var frac := clampf(ch.rune_ks_cd / maxf(ch.rune_ks_cd_total, 0.01), 0.0, 1.0)
 		var pts := PackedVector2Array([at])
@@ -2255,6 +2272,8 @@ func _update_inspection() -> void:
 
 func _update_world_status_hover() -> void:
 	status_tooltip.hide()
+	if shop_open():
+		return
 	var mouse := world.get_global_mouse_position()
 	for u in world.entities.values():
 		if not u is Unit or u.dead or not world.can_see(u, world.local_team) or not is_instance_valid(u.overlay):

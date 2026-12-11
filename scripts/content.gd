@@ -1158,10 +1158,13 @@ static func sprite_portrait(def: Dictionary) -> Texture2D:
 	if not used.has_area():
 		return null
 	pose = pose.get_region(used)
-	var scale := 88.0 / maxf(pose.get_width(), pose.get_height())
+	var scale := 176.0 / maxf(pose.get_width(), pose.get_height())
 	pose.resize(maxi(1, int(pose.get_width() * scale)), maxi(1, int(pose.get_height() * scale)), Image.INTERPOLATE_LANCZOS)
-	var portrait := Image.create(96, 96, false, Image.FORMAT_RGBA8)
-	portrait.fill(def.color.darkened(0.65))
+	var portrait := Image.create(192, 192, false, Image.FORMAT_RGBA8)
+	for y in 192:
+		for x in 192:
+			var light := maxf(0.0, 1.0 - Vector2(x - 82, y - 72).length() / 140.0)
+			portrait.set_pixel(x, y, Color("07131c").lerp(def.color.lerp(Color("325768"), 0.6), light * 0.38))
 	portrait.blend_rect(pose, Rect2i(Vector2i.ZERO, pose.get_size()), (portrait.get_size() - pose.get_size()) / 2)
 	return ImageTexture.create_from_image(portrait)
 

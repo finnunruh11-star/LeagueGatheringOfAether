@@ -7,6 +7,7 @@ var values := {}
 func open(player_name: String, initial: Dictionary, save: Callable) -> void:
 	title = "Positive bonuses - " + player_name
 	theme = UiKit.loadout_theme()
+	UiKit.skin_window(self)
 	ok_button_text = "Apply bonuses"
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

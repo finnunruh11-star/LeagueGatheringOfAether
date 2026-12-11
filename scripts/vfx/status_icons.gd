@@ -29,14 +29,32 @@ static func draw_entry(n: CanvasItem, rect: Rect2, row: Dictionary, now: float) 
 	if texture != null:
 		n.draw_texture_rect(texture, rect.grow(-1), false)
 	else:
-		n.draw_set_transform(rect.get_center(), 0.0, rect.size / Vector2(16, 16))
-		draw(n, Vector2.ZERO, kind)
-		n.draw_set_transform(Vector2.ZERO)
+		var symbols := {"stun": "star", "root": "chain", "silence": "eye", "slow": "dash",
+			"dot": "flame", "hot": "heal", "buff": "star", "debuff": "skull", "shield": "shield",
+			"spellshield": "shield", "guard": "shield", "airborne": "dash", "bond": "chain",
+			"invulnerable": "shield", "stasis": "shield", "stealth": "eye", "unstoppable": "axe"}
+		var label := str(row.get("name", "")).to_lower()
+		var symbol: String = symbols.get(kind, "orb")
+		if "bone plating" in label: symbol = "shield"
+		elif "demolish" in label: symbol = "hammer"
+		elif "press the attack" in label: symbol = "three"
+		elif "thunder" in label or "lightning" in label: symbol = "bolt"
+		var color := Color("83cae0") if kind in ["shield", "slow", "airborne", "guard"] else Color("e0ba77")
+		if kind in ["debuff", "dot", "stun", "silence"]: color = Color("e9949e")
+		n.draw_texture_rect(UiKit.symbol_icon(symbol, color), rect.grow(-1), false)
 	n.draw_rect(rect, Color("c45c72") if kind in ["debuff", "dot", "stun", "root", "silence", "airborne", "slow"] else Color("b4a37c"), false, 1.0)
 	var stacks := int(row.get("stacks", 0))
 	if stacks > 1:
-		n.draw_string_outline(ThemeDB.fallback_font, rect.end + Vector2(-10, -1), str(stacks), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color.BLACK)
-		n.draw_string(ThemeDB.fallback_font, rect.end + Vector2(-10, -1), str(stacks), HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
+		var at := Vector2(rect.end.x - 10, rect.position.y + 10)
+		n.draw_string_outline(ThemeDB.fallback_font, at, str(stacks), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color.BLACK)
+		n.draw_string(ThemeDB.fallback_font, at, str(stacks), HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
+	var end := float(row.get("expires_at", -1.0))
+	if rect.size.x >= 26.0 and end > now:
+		var remaining := ceili(end - now)
+		var text := "%dm" % ceili(float(remaining) / 60.0) if remaining >= 100 else str(remaining)
+		var at := Vector2(rect.position.x + 2, rect.end.y - 2)
+		n.draw_string_outline(ThemeDB.fallback_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color.BLACK)
+		n.draw_string(ThemeDB.fallback_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
 
 
 static func tooltip(row: Dictionary, now: float) -> String:

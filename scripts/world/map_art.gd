@@ -169,6 +169,7 @@ func _bake(fns: Array) -> void:
 			spr.position = at
 			spr.scale = Vector2(PX, PX)
 			spr.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
+			spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 			add_child(spr)
 
 
@@ -203,7 +204,8 @@ func _make_shapes() -> void:
 		fill.append_array(_offset_line(p[0], p[1] - 6.0))
 	for d in map.dummies:  # just a subtle trampled patch, so it doesn't read as an obstacle
 		worn.append_array(_offset_line(PackedVector2Array([d, d + Vector2(0.5, 0)]), 40.0))
-	bands = [[worn, "grass", Color(1.16, 1.08, 0.78)], [rim, "dirt", Color(0.78, 0.76, 0.74)], [fill, "dirt", Color.WHITE]]
+	bands = [[worn, "grass", Color(1.08, 1.04, 0.89)], [rim, "dirt", Color(0.87, 0.88, 0.84)],
+		[fill, "dirt", Color.WHITE], [fill, "paving", Color.WHITE]]
 	for r in map.walls:
 		cliffs.append(_cliff(r))
 	for p in map.polys:
@@ -547,8 +549,8 @@ func _plant_forest() -> void:
 
 
 func _tree_tint(shade: float) -> Color:
-	var k := shade * rng.randf_range(0.9, 1.06)
-	return Color(k, k, k * 1.05)
+	var k := maxf(0.72, shade) * rng.randf_range(0.96, 1.08)
+	return Color(k * 0.97, k * 1.08, k * 0.98)
 
 
 func _free(p: Vector2, m: float, walls := true) -> bool:
@@ -836,6 +838,7 @@ func _make_textures() -> Dictionary:
 	var d := {
 		"grass": _grass_tex(r, map.ground),
 		"dirt": _dirt_tex(r, map.lane_color),
+		"paving": _paving_tex(r, map.lane_color.lerp(Color("69776c"), 0.48)),
 		"rock": _rock_tex(r, map.wall_color.lightened(0.14)),
 		"face": _face_tex(r, map.wall_color),
 		"stone": _stone_tex(r, Color(0.5, 0.49, 0.47)),
@@ -850,20 +853,18 @@ func _water_tex(r: RandomNumberGenerator, c: Color) -> ImageTexture:
 	var s := 128
 	var a := _noise(r, s, s, 4, 4)
 	var b := _noise(r, s, s, 12, 6)
-	var idx := PackedByteArray()
-	idx.resize(s * s)
+	var image := Image.create_empty(s, s, false, Image.FORMAT_RGBA8)
 	for y in s:
 		for x in s:
 			var i := y * s + x
-			var v: float = (a[i] * 0.55 + b[i] * 0.45) / 255.0 + _dither(x, y) * 0.1
-			idx[i] = 0 if v < 0.36 else (1 if v < 0.56 else 2)
-	for k in 70:
+			var v: float = (a[i] * 0.85 + b[i] * 0.15) / 255.0
+			image.set_pixel(x, y, c.darkened(0.055).lerp(c.lightened(0.02), v))
+	for k in 12:
 		var x := r.randi() % s
 		var y := r.randi() % s
 		for j in r.randi_range(2, 5):
-			idx[_at(s, x + j, y)] = 3
-		idx[_at(s, x + 1, y + 1)] = 1
-	return _image(idx, s, s, [_tone(c, -0.25), c, _tone(c, 0.1), _tone(c, 0.45)])
+			image.set_pixel(posmod(x + j, s), y, c.lightened(0.08))
+	return ImageTexture.create_from_image(image)
 
 
 ## Seamless value noise: random cells blown up by a cubic resize of a 3x3
@@ -904,17 +905,17 @@ func _grass_tex(r: RandomNumberGenerator, g: Color) -> ImageTexture:
 	for y in s:
 		for x in s:
 			var i := y * s + x
-			var v: float = (a[i] * 0.6 + b[i] * 0.4) / 255.0 + _dither(x, y) * 0.13
+			var v: float = (a[i] * 0.8 + b[i] * 0.2) / 255.0 + _dither(x, y) * 0.035
 			idx[i] = 1 if v < 0.4 else (2 if v < 0.6 else 3)
-	for k in 320:  # blades: bright tip, lit stem, dark root
+	for k in 150:  # blades: bright tip, lit stem, dark root
 		var x := r.randi() % s
 		var y := r.randi() % s
 		idx[_at(s, x, y)] = 4 if r.randf() < 0.45 else 3
 		idx[_at(s, x, y + 1)] = 3
 		idx[_at(s, x, y + 2)] = 1
-	for k in 180:
+	for k in 60:
 		idx[_at(s, r.randi() % s, r.randi() % s)] = 0
-	return _image(idx, s, s, [_tone(g, -0.24), _tone(g, -0.1), g, _tone(g, 0.08), _tone(g, 0.18)])
+	return _image(idx, s, s, [_tone(g, -0.16), _tone(g, -0.055), g, _tone(g, 0.045), _tone(g, 0.1)])
 
 
 func _dirt_tex(r: RandomNumberGenerator, c: Color) -> ImageTexture:
@@ -926,17 +927,17 @@ func _dirt_tex(r: RandomNumberGenerator, c: Color) -> ImageTexture:
 	for y in s:
 		for x in s:
 			var i := y * s + x
-			var v: float = (a[i] * 0.5 + b[i] * 0.5) / 255.0 + _dither(x, y) * 0.16
+			var v: float = (a[i] * 0.8 + b[i] * 0.2) / 255.0 + _dither(x, y) * 0.04
 			idx[i] = 1 if v < 0.38 else (2 if v < 0.62 else 3)
-	for k in 110:  # pebbles casting a small shadow
+	for k in 45:  # pebbles casting a small shadow
 		var x := r.randi() % s
 		var y := r.randi() % s
 		for j in r.randi_range(1, 2):
 			idx[_at(s, x + j, y)] = 4
 			idx[_at(s, x + j, y + 1)] = 0
-	for k in 240:
+	for k in 70:
 		idx[_at(s, r.randi() % s, r.randi() % s)] = 1 if r.randf() < 0.6 else 0
-	return _image(idx, s, s, [_tone(c, -0.38), _tone(c, -0.15), c, _tone(c, 0.1), _tone(c, 0.24)])
+	return _image(idx, s, s, [_tone(c, -0.2), _tone(c, -0.08), c, _tone(c, 0.065), _tone(c, 0.13)])
 
 
 ## Embossed noise (lit from the top-left) plus short cracks.
@@ -1002,7 +1003,7 @@ func _face_tex(r: RandomNumberGenerator, c: Color) -> ImageTexture:
 ## Flagstones in running bond with bevelled edges.
 func _stone_tex(r: RandomNumberGenerator, c: Color) -> ImageTexture:
 	var s := 96
-	var rh := 12
+	var rh := 24
 	var n := _noise(r, s, s, 24, 24)
 	var idx := PackedByteArray()
 	idx.resize(s * s)
@@ -1016,8 +1017,8 @@ func _stone_tex(r: RandomNumberGenerator, c: Color) -> ImageTexture:
 		var start := r.randi() % s
 		var x := 0
 		while x < s:
-			var w := r.randi_range(12, 24)
-			if s - x - w < 10:
+			var w := r.randi_range(24, 44)
+			if s - x - w < 18:
 				w = s - x
 			var t: int = [1, 2, 2, 3][r.randi() % 4]
 			for j in w:
@@ -1037,12 +1038,23 @@ func _stone_tex(r: RandomNumberGenerator, c: Color) -> ImageTexture:
 					v = mini(t + 1, 4)
 				elif ly == rh - 1 or lx[xx] == wd[xx] - 1:
 					v = maxi(t - 1, 1)
-				elif n[i] > 190:
+				elif n[i] > 220:
 					v = mini(t + 1, 4)
-				elif n[i] < 60:
+				elif n[i] < 35:
 					v = maxi(t - 1, 1)
 				idx[i] = v
-	return _image(idx, s, s, [_tone(c, -0.5), _tone(c, -0.2), c, _tone(c, 0.12), _tone(c, 0.26)])
+	return _image(idx, s, s, [_tone(c, -0.22), _tone(c, -0.075), c, _tone(c, 0.045), _tone(c, 0.1)])
+
+
+func _paving_tex(r: RandomNumberGenerator, color: Color) -> ImageTexture:
+	var image := _stone_tex(r, color).get_image()
+	var noise := _noise(r, image.get_width(), image.get_height(), 4, 4)
+	for y in image.get_height():
+		for x in image.get_width():
+			var pixel := image.get_pixel(x, y)
+			pixel.a = smoothstep(85.0, 155.0, float(noise[y * image.get_width() + x])) * 0.8
+			image.set_pixel(x, y, pixel)
+	return ImageTexture.create_from_image(image)
 
 
 ## Large soft light/dark patches stretched over the whole map (breaks up tiling).
@@ -1069,7 +1081,7 @@ func _atlas(r: RandomNumberGenerator) -> Dictionary:
 	var spr := {}
 	var cur := [1, 1, 0]
 	var g := map.ground
-	var leaf := [_tone(g, -0.68), _tone(g, -0.34), _tone(g, -0.1), _tone(g, 0.1), _tone(g, 0.26)]
+	var leaf := [_tone(g, -0.44), _tone(g, -0.16), _tone(g, 0.025), _tone(g, 0.17), _tone(g, 0.3)]
 	var bush := [_tone(g, -0.62), _tone(g, -0.22), _tone(g, 0.04), _tone(g, 0.2), _tone(g, 0.36)]
 	var wc := map.wall_color.lightened(0.06)
 	var stone := [_tone(wc, -0.62), _tone(wc, -0.28), wc, _tone(wc, 0.14), _tone(wc, 0.28)]

@@ -3080,12 +3080,12 @@ func _draw_ground() -> void:
 		draw_circle(Vector2.ZERO, radius * 1.05 * (1.0 - high), Color(0, 0, 0, alpha))
 	if world != null and not dead:
 		if not is_structure:
-			draw_arc(Vector2.ZERO, radius * 1.22, 0, TAU, 40, Color(ring_color(), 0.85 if is_champion else 0.5), 5.0 if is_champion else 3.0, true)
+			draw_arc(Vector2.ZERO, radius * 1.22, 0, TAU, 40, Color(ring_color(), 0.7 if is_champion else 0.4), 2.5 if is_champion else 2.0, true)
 		if world.hover_unit == self:
 			var pulse := 0.5 + 0.5 * sin(life * 10.0)
-			draw_arc(Vector2.ZERO, radius * 1.5, 0, TAU, 40, Color(1, 0.3, 0.25, 0.55 + 0.45 * pulse), 7.0, true)
+			draw_arc(Vector2.ZERO, radius * 1.4, 0, TAU, 40, Color(ring_color(), 0.6 + 0.3 * pulse), 3.0, true)
 		if world.hud != null and world.hud.inspected_unit == self:
-			draw_arc(Vector2.ZERO, radius * 1.25, 0, TAU, 40, Color(1.0, 0.9, 0.5), 4.0, true)
+			draw_arc(Vector2.ZERO, radius * 1.27, 0, TAU, 40, Color(1.0, 0.9, 0.5, 0.9), 2.0, true)
 	draw_set_transform(Vector2.ZERO)
 
 

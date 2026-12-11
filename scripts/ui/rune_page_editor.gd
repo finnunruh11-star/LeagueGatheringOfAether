@@ -13,6 +13,7 @@ static var _icons := {}
 func open(player_name: String, initial: Dictionary, save: Callable, cid := "") -> void:
 	title = "RUNES - " + player_name
 	theme = UiKit.loadout_theme()
+	UiKit.skin_window(self)
 	ok_button_text = "APPLY RUNE PAGE"
 	champion_id = cid
 	page = initial.duplicate(true) if Runes.valid(initial) else Runes.preset("bruiser")
@@ -86,12 +87,13 @@ func _tree(parent: Control, key: String) -> void:
 	var row := UiKit.row(parent)
 	row.add_theme_constant_override("separation", 4)
 	for tree in Runes.TREES:
-		var b := UiKit.button(row, tree.substr(0, 3).to_upper(), _change_tree.bind(key, tree))
+		var b := UiKit.button(row, "", _change_tree.bind(key, tree))
 		b.icon = icon(hash(tree), Runes.TREE_COLORS[tree])
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 		b.add_theme_font_size_override("font_size", 11)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 44
 		b.tooltip_text = tree
 		b.modulate = Color.WHITE if page[key] == tree else Color(0.65, 0.65, 0.65)
 		if page[key] == tree:
@@ -130,21 +132,27 @@ func _choices(parent: Control, choices: Array, key: String, slot: int, count: in
 		var selected: bool = choice[0] in page[key] if key == "minor" else choice[0] == page[key][slot]
 		var color: Color = Runes.TREE_COLORS[page.primary if key == "major" else page.secondary] if key != "shards" else Color("c8ac70")
 		var b := UiKit.button(grid, choice[1], _select.bind(key, slot, int(choice[0])))
+		b.set_meta("rune_key", key)
+		b.set_meta("rune_row", slot)
 		b.icon = icon(choice[0], color)
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.custom_minimum_size = Vector2(88 if key != "major" else 104, 36 if key == "shards" else (56 if key == "major" and slot == 0 else 44))
+		b.custom_minimum_size = Vector2(88 if key != "major" else 104, 34 if key == "shards" else (76 if key == "major" and slot == 0 else 44))
 		if key != "major" or slot != 0:
 			b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 			b.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.add_theme_font_size_override("font_size", 11)
+		var normal := UiKit.panel_style(Color("1d3540") if selected else Color("0a1822"), color if selected else Color("35434a"))
+		normal.content_margin_left = 5
+		normal.content_margin_right = 5
+		normal.content_margin_top = 3
+		normal.content_margin_bottom = 3
+		b.add_theme_stylebox_override("normal", normal)
 		b.tooltip_text = str(choice[1]) + "\n" + Runes.tooltip(choice)
 		b.mouse_entered.connect(func(): description.text = str(choice[1]) + "\n" + Runes.tooltip(choice))
 		b.modulate = Color.WHITE if selected else Color(0.67, 0.7, 0.74)
-		if selected:
-			b.add_theme_stylebox_override("normal", UiKit.panel_style(Color("253c45"), color))
 
 
 func _select(key: String, slot: int, id: int) -> void:
@@ -221,15 +229,38 @@ static func icon(id: int, color: Color) -> Texture2D:
 	var key := str(id) + color.to_html()
 	if _icons.has(key):
 		return _icons[key]
-	var shapes := ["M16 5 22 16 16 27 10 16Z", "M18 5 9 18 16 18 14 27 24 13 17 13Z",
-		"M7 9 16 5 25 9 23 22 16 27 9 22Z", "M16 5V27M5 16H27M8 8 24 24M24 8 8 24",
-		"M8 24Q5 8 25 7Q26 25 8 24M9 23 22 11", "M6 16Q16 3 26 16Q16 29 6 16ZM16 10V22"]
-	var image := Image.new()
-	var result := image.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15" fill="#091522" stroke="#%s"/><path d="%s" fill="none" stroke="#%s" stroke-width="2" stroke-linejoin="round"/></svg>' % [color.to_html(false), shapes[posmod(id, shapes.size())], color.to_html(false)])
-	if result != OK:
-		push_error("Rune icon generation failed: " + str(result))
-		return null
-	image.resize(20, 20, Image.INTERPOLATE_LANCZOS)
-	var texture := ImageTexture.create_from_image(image)
+	var symbols := {8005: "three", 8008: "bow", 8021: "leaf", 8010: "axe",
+		8112: "bolt", 8124: "heart", 8128: "skull", 9923: "three",
+		8214: "star", 8229: "orb", 8230: "dash", 8437: "grasp", 8439: "shield",
+		8465: "shield", 8351: "orb", 8360: "book", 8369: "eye", 6362: "bolt",
+		8446: "hammer", 8473: "shield", 8451: "tree", 8009: "orb", 9104: "bow",
+		9105: "bolt", 9103: "heart", 9111: "heal", 8014: "blade", 8299: "blade",
+		5008: "blade", 5005: "bow", 5007: "bolt", 5001: "heart", 5011: "heart", 5010: "dash", 5013: "shield",
+		8126: "blade", 8139: "heal", 8143: "dash", 8137: "eye", 8140: "skull", 8141: "eye",
+		8135: "star", 8105: "dash", 8106: "bolt", 8136: "skull", 8120: "eye", 8138: "eye", 8134: "hammer", 8132: "heal",
+		9102: "shield", 9107: "shield", 8224: "orb", 8226: "orb", 8275: "dash", 8210: "bolt",
+		8234: "dash", 8233: "eye", 8237: "flame", 8232: "dash", 8236: "bolt", 8225: "shield", 8243: "orb",
+		8429: "shield", 8453: "heal", 8242: "shield", 8430: "shield", 8435: "shield", 8472: "leaf",
+		8306: "bolt", 8304: "dash", 8321: "star", 8313: "three", 8352: "heal", 8345: "heart",
+		8347: "orb", 8410: "dash", 8316: "book", 8323: "star", 8324: "orb", 8317: "skull", 8339: "heart"}
+	for tree in {"Precision": "three", "Domination": "bolt", "Sorcery": "orb", "Resolve": "tree", "Inspiration": "star"}:
+		symbols[hash(tree)] = {"Precision": "three", "Domination": "bolt", "Sorcery": "orb", "Resolve": "tree", "Inspiration": "star"}[tree]
+	var symbol: String = symbols.get(id, "")
+	if symbol.is_empty():
+		var name := Runes.keystone_name(id).to_lower()
+		for tree in Runes.TREES:
+			for row in Runes.TREES[tree]:
+				for choice in row:
+					if choice[0] == id: name = str(choice[1]).to_lower()
+		if "shield" in name or "plate" in name or "resist" in name: symbol = "shield"
+		elif "heal" in name or "life" in name or "wind" in name: symbol = "heal"
+		elif "mana" in name or "mind" in name: symbol = "orb"
+		elif "speed" in name or "foot" in name: symbol = "dash"
+		elif "damage" in name or "force" in name or "strike" in name: symbol = "blade"
+		else: symbol = "star"
+	var texture := UiKit.symbol_icon(symbol, color, true)
+	var image := texture.get_image()
+	image.resize(28, 28, Image.INTERPOLATE_LANCZOS)
+	texture = ImageTexture.create_from_image(image)
 	_icons[key] = texture
 	return texture

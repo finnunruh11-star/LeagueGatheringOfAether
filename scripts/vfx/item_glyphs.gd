@@ -213,12 +213,19 @@ class Pen:
 
 	func poly(pts: Array, col: Color, outline := true) -> void:
 		var v := PackedVector2Array()
+		var colors := PackedColorArray()
 		for q in pts:
 			v.append(p(q))
-		ci.draw_colored_polygon(v, col)
+			var shade := clampf(0.13 - q.x * 0.1 - q.y * 0.15, -0.3, 0.3)
+			colors.append(col.lightened(shade) if shade >= 0.0 else col.darkened(-shade))
+		if outline:
+			ci.draw_colored_polygon(Transform2D(0.0, Vector2(1.2, 1.8)) * v, Color(0, 0, 0, 0.45))
+		ci.draw_polygon(v, colors)
 		if outline:
 			v.append(v[0])
-			ci.draw_polyline(v, ItemGlyphs.OUT, 1.5)
+			ci.draw_polyline(v, ItemGlyphs.OUT, 1.1, true)
+			if v.size() > 2:
+				ci.draw_line(v[0], v[1], Color(col.lightened(0.55), 0.65), 0.8, true)
 
 	func rect(x: float, y: float, w: float, h: float, col: Color, outline := true) -> void:
 		poly([Vector2(x, y), Vector2(x + w, y), Vector2(x + w, y + h), Vector2(x, y + h)], col, outline)
@@ -234,6 +241,7 @@ class Pen:
 
 	func circle(v: Vector2, rad: float, col: Color, outline := true) -> void:
 		ci.draw_circle(p(v), rad * s, col)
+		ci.draw_circle(p(v) + Vector2(-rad * s * 0.2, -rad * s * 0.25), rad * s * 0.7, Color(col.lightened(0.45), 0.38))
 		if outline:
 			ci.draw_arc(p(v), rad * s, 0, TAU, 20, ItemGlyphs.OUT, 1.5, true)
 

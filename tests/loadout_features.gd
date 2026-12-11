@@ -55,6 +55,7 @@ func _ready() -> void:
 	Game._apply_change(1, "lock", true)
 	check(not lobby.start_btn.disabled, "lock-in enables start")
 	await screenshot("champion-select")
+	check(lobby.preview_abilities.get_child_count() == 5, "champion preview shows all five authored or generated ability icons")
 	var editor := RunePageEditor.new()
 	add_child(editor)
 	get_tree().root.gui_embed_subwindows = true
@@ -63,6 +64,10 @@ func _ready() -> void:
 		await get_tree().process_frame
 	check(not editor.get_ok_button().disabled, "preset opens as a valid rune page")
 	await screenshot("rune-picker")
+	for control in editor.find_children("*", "Button", true, false):
+		if control.has_meta("rune_row") and int(control.get_meta("rune_row")) == 2 and control.get_meta("rune_key") == "shards":
+			check(control.get_global_rect().end.y < editor.description.get_global_rect().position.y,
+				"defense shards are visible without scrolling")
 	editor._change_tree("primary", "Domination")
 	await get_tree().process_frame
 	editor._select("major", 0, 6362)
@@ -78,6 +83,15 @@ func _ready() -> void:
 	for i in 5:
 		await get_tree().process_frame
 	await screenshot("positive-bonuses")
+	if not shots.is_empty():
+		lobby.queue_free()
+		await get_tree().process_frame
+		var menu: Control = load("res://scripts/ui/menu.gd").new()
+		add_child(menu)
+		await screenshot("main-menu")
+		var settings := SettingsMenu.new()
+		add_child(settings)
+		await screenshot("settings")
 	print("[loadout_features] ", "FAIL" if failed else "PASS", " (", Game.characters.size(), " champions)")
 	get_tree().quit(1 if failed else 0)
 
@@ -235,6 +249,43 @@ func capture_world() -> void:
 			await get_tree().process_frame
 		Input.warp_mouse(c.overlay.get_global_transform_with_canvas() * c.status_rect(0).get_center())
 	await screenshot("classic-turrets-and-status")
+	check(world.hud.bar.get_global_rect().end.x + 8 <= world.hud.minimap.get_global_rect().position.x,
+		"HUD does not overlap minimap at native resolution")
+	if shots.is_empty():
+		return
+	world.hud.toggle_shop()
+	world.hud.shop._select("infinity_edge")
+	await get_tree().process_frame
+	var shop_rect := world.hud.shop.get_global_rect()
+	var screen := get_viewport().get_visible_rect().size
+	check(shop_rect.position.x >= 0 and shop_rect.position.y >= 0 and shop_rect.end.x <= screen.x
+		and shop_rect.end.y <= screen.y, "shop is fully on-screen")
+	await screenshot("item-shop")
+	world.hud.toggle_shop()
+	world.hud.inspected_unit = null
+	var center: Vector2 = world.map.size * 0.5
+	var index := 0
+	for cid in Game.characters:
+		var at := center + Vector2((index % 5 - 2) * 180, (index / 5) * 220 - 110)
+		if cid == "sion":
+			c.teleport(at)
+		else:
+			var champion: Champion = world.spawn("champion", {"peer": 9910 + index, "team": c.team, "character": cid,
+				"pos": world.map.nearest_open(at)})
+			world.champions[9910 + index] = champion
+		index += 1
+	world.camera.position = center
+	Input.warp_mouse(Vector2(22, 70))
+	for i in 20: await get_tree().physics_frame
+	await screenshot("champion-lineup")
+	var units: Array = world.champions.values().filter(func(unit): return unit != c and unit.team == c.team and not unit.dead)
+	if not units.is_empty():
+		var target: Champion = units[0]
+		world.fx("rune", {"id": 8005, "s": c.net_id, "t": target.net_id, "k": "exposed", "dur": 6})
+		world.fx("rune", {"id": 8473, "s": c.net_id, "t": c.net_id, "k": "plates", "stacks": 3, "dur": 3})
+		world.fx("hit", {"v": target.net_id, "s": c.net_id, "a": 184.0, "t": "magic", "x": "ability",
+			"c": Color("86bbef"), "r": -0.5})
+		await screenshot("combat-feedback")
 
 
 func screenshot(name: String) -> void:
