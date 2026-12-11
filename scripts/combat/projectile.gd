@@ -93,6 +93,8 @@ func init_attack(src, tgt, dmg: float, spd: float, is_crit := false) -> void:
 	damage = dmg
 	speed = spd
 	crit = is_crit
+	if tgt is Minion and src is Champion:
+		tgt.note_attack(self, src)
 
 
 func init_ability(e: Dictionary, c: Dictionary, d: Vector2, homing_target) -> void:
@@ -230,6 +232,8 @@ func reflect(by: Unit, new_dir: Vector2) -> void:
 	team = by.team
 	reflected = true
 	if mode == "attack":
+		if target is Minion:
+			target.pending_attacks.erase(net_id)
 		source = by
 		target = back if back != null and not back.dead else null
 		if target == null:

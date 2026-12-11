@@ -50,6 +50,71 @@ var chase_start := Vector2.ZERO
 var chasing_champion := false
 var returning_to_lane := false
 var body_texture: Texture2D
+var assist_damage := {}
+var pending_attacks := {}
+var pending_leaps := {}
+var attack_previews := {}
+
+
+func note_damage(c: Champion) -> void:
+	if c.team != team:
+		assist_damage[c.net_id] = {"time": world.time, "sequence": world.economy.next_sequence()}
+
+
+func note_attack(p: Projectile, c: Champion) -> void:
+	if c.team != team:
+		pending_attacks[p.net_id] = {"source": c.net_id, "sequence": world.economy.next_sequence()}
+
+
+func note_leap(c: Champion) -> void:
+	if c.team != team:
+		pending_leaps[c.net_id] = world.economy.next_sequence()
+
+
+func assist_candidate() -> Champion:
+	var candidate: Champion
+	var latest := -1
+	for id in assist_damage:
+		var entry: Dictionary = assist_damage[id]
+		var c = world.entities.get(id)
+		if c is Champion and c.team != team and world.time - float(entry.time) <= 0.5 + World.CLOCK_EPSILON \
+				and int(entry.sequence) > latest:
+			candidate = c
+			latest = int(entry.sequence)
+	for id in pending_attacks:
+		var entry: Dictionary = pending_attacks[id]
+		var p = world.entities.get(id)
+		var c = world.entities.get(entry.source)
+		if p is Projectile and not p.done and not p.reflected and p.target == self and p.source == c \
+				and c is Champion and c.team != team and int(entry.sequence) > latest:
+			candidate = c
+			latest = int(entry.sequence)
+	for id in pending_leaps:
+		var c = world.entities.get(id)
+		if c is Champion and c.team != team and c.forced != null and c.forced.get("leap_attack") is Array \
+				and c.forced.leap_attack[0] == self and int(pending_leaps[id]) > latest:
+			candidate = c
+			latest = int(pending_leaps[id])
+	return candidate
+
+
+func last_hit_damage(c: Champion) -> float:
+	return float(attack_previews.get(c.peer, 0.0)) if puppet else c.minion_attack_damage(self)
+
+
+func net_state() -> PackedFloat32Array:
+	var s := super.net_state()
+	for c: Champion in world.champions.values():
+		if c.team != team:
+			s.append_array([c.peer, c.minion_attack_damage(self)])
+	return s
+
+
+func apply_net_state(s: PackedFloat32Array) -> void:
+	super.apply_net_state(s)
+	attack_previews.clear()
+	for i in range(NET_BASE, s.size() - 1, 2):
+		attack_previews[int(s[i])] = s[i + 1]
 
 
 ## Health, attack damage, armor and gold of a minion type after `upgrades` upgrades (one every

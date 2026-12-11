@@ -274,7 +274,8 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   (blue's top side), Raptors, Red Brambleback and Krugs (bot side), mirrored for red.
   Monsters fight whoever hits them (the whole camp),
   return home and heal if pulled beyond their leash, grow with the average champion level and give
-  gold and experience to the killer's team. Buffs respawn after 5:00, other camps after 2:15.
+  gold and experience to the killer. Epic monsters have separate local/global rewards.
+  Buffs respawn after 5:00, other camps after 2:15.
 - **Buffs:** Blue Sentinel grants Crest of Insight (2 min: ability haste, mana regen), Red Brambleback
   Crest of Cinders (2 min: attacks burn and slow, health regen). Killing a holder takes the buff over.
 - **Rift Scuttler** (river, from 3:15): both sides spawn the first time. After both are killed,
@@ -293,7 +294,9 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
 
 - **Levels & abilities:** XP comes from nearby kills, not elapsed time. The level cap is 21.
   In solo lane, a regular wave plus one melee minion grants level 2. Like League, a lone champion
-  gets 95% of a lane minion's XP and nearby allies split 124%.
+  gets 93% of a lane minion's XP and nearby allies split 116% (patch 11.24).
+  Minion XP reaches 1,400 units; champion-death XP reaches 1,600.
+  Actual last hitters and champion kill/assist contributors retain their XP regardless of distance.
   You start with one skill point and earn one per level up to 18; levels 19-21 only give stats. Q/W/E go to rank 5, R to rank 3
   (at levels 6/11/16).
 - **Minions** get upgrades every 90 seconds. Melee, caster and cannon minions have 15% more max HP
@@ -313,14 +316,44 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
 - **Abilities and terrain/structures:** skillshots and dashes go over walls (a dash ending inside
   one lands next to it); knockbacks and charges like Sion's R still stop at walls. Abilities don't
   damage turrets, inhibitors or the Nexus unless they say so - basic attacks and their on-hit effects
-  do. Basic attacks hit structures for AD + 60% AP (magic damage when 60% AP beats your bonus AD), so
-  AP champions can siege, and never crit them.
-- **Gold & items:** you start with 500 gold and earn 16 passive gold per 10 seconds from 1:50 (a bit
-  less than League's 20.4). Melee/caster/cannon last hits grant 21/14/60-90 gold, champion kills
-  grant 300 (assists share 150), and turret kills grant 50 to each enemy player. The shop has ~180 League of
+  do. On Rift, basic attacks hit structures for base AD + max(bonus AD, 60% AP)
+  (magic damage when 60% AP beats your bonus AD), and never crit them.
+- **Gold & items:** you start with 500 gold and earn 20.4 passive gold per 10 seconds from 1:50.
+  Melee/caster/cannon last hits grant 21/14/60-90 gold. Champion and turret rewards follow the
+  historical economy described below. The shop has ~180 League of
   Legends items from patches 10.23-13.24 (mythics, legendaries, components, boots, potions, elixirs,
   jungle items) with their stats and effects; recipes subtract owned components, only one Mythic and
   one pair of boots. Sell for 70%.
+- **Minion last-hit assist (custom):** the amber portion of an enemy minion's HP bar shows the
+  health removed by your guaranteed basic attack; pale yellow means lethal. Crit is assumed only
+  at 100%, never at 99%. Armor, penetration, typed shields and authored base attack damage are
+  included. Arbitrary item/rune on-hit procs and consuming attack overrides are not predicted:
+  inspecting a minion never consumes a loaded card or activates a proc.
+  If no champion actually last-hits, the most recent champion who damaged it within 0.5 seconds
+  or has an already-released attack still travelling to it gets 90% gold. Otherwise 50% gold is
+  split among living nearby opponents. Each champion's center-to-center radius is
+  max(700, current attack range + 100). Assist/nearby gold grants no CS or last-hit effects.
+- **Historical economy (11.24):** champion kills use first blood, kill/death streaks, farming
+  bounties, losing-team reductions, a 1,000g per-kill cap and excess-shutdown carry.
+  Damage/CC and indirect heal/shield/buff assists use 15-second credit. Executions do not
+  award a team kill, first blood or a shutdown. Negative streaks recover through kills,
+  assists and each 1,000 farm gold, so farming between Sion deaths still matters.
+  The existing 12.8-style Sion kit is retained, without the later zombie-turret penalty.
+  Rift outer towers have five 160g plates until 14:00, per-plate resistance, 20-second
+  Bulwark, ranged/minion reductions, early Top/Mid fortification and historical backdoor protection.
+  Tower local gold reaches 1,200 units; a recent contributor within 2,500 or the actual killer
+  also qualifies. Local rewards and the 150g first-tower bonus are shared; each teammate gets
+  50g globally. Outer/inner/base tower local pools are 250/300/50g; side inner towers add 250g.
+- **Objective bounties:** after 14:00, a disadvantaged Rift team receives 15-second activation
+  warnings and 15-second linger. Outer towers award 250-400g, other towers 400-640g and
+  supported epic monsters 500-800g, split across all teammates including dead/distant players.
+  Eligible towers/monsters are highlighted on the minimap; tower bars and Tab show the state.
+  **Activation is approximate, not Riot's private formula:** deficit = earned-gold difference +
+  0.25 x XP difference + 400 x turret difference + 250 x drake difference.
+  Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
+  as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
+  this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
+  All multiplayer peers need this update (protocol 15).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
@@ -459,7 +492,8 @@ describe the blue half (copied left-right); `"mirror": "rotate"` copies it rotat
 around the centre (diagonal maps - mirrored turrets join the lane they land on). Optional `"tower_stats"`, `"nexus_stats"` and
 `"inhibitor_stats"` and `"minion_stats": {"melee": {...}, "ranged": {...}}` override the default stats (same names as
 character stats). Also `"fog": false` (no fog of war), `"start_gold"`, `"start_level"`,
-`"gold_per_second"` (default 1.6), `"gold_start"` (seconds, default 110), `"shop_anywhere"` and `"cheats"` (F1-F4 online). See `two_lanes.json`, `bridge.json` and `arena.json`.
+`"gold_per_second"` (default 2.04), `"gold_start"` (seconds, default 110), `"shop_anywhere"` and `"cheats"` (F1-F4 online). See `two_lanes.json`, `bridge.json` and `arena.json`.
+`"historical_economy": true` enables the Rift plate/defense and objective-bounty rules.
 
 Terrain and jungle (see `rift.json`):
 - `"walls"`: rectangles `[x, y, w, h]` or polygons `{"poly": [[x, y], ...]}`. Any wall, brush,
@@ -506,7 +540,14 @@ and a 5,500 HP Nexus. Two Lanes uses the classic 1:05 first wave, a 30-second wa
 cannons that become more frequent later in the match. The [League of Legends Wiki](https://wiki.leagueoflegends.com/en-us/Minion)
 is a reference for scale, not a patch lock: custom spells, map layouts, minion growth, and the
 existing item catalog are not replicas. Camp monsters are tuned so a level 1 champion can clear
-them without a jungle item; turret plates and the Rift Herald are not included.
+them without a jungle item; the Rift Herald is not included.
+Rift's plates and economy target 11.24 rather than the item catalog's mixed eras.
+
+Focused economy regression (gold precedence/ranges, deterministic previews, XP, plates,
+shutdowns and objective activation):
+```
+godot_console --headless --fixed-fps 60 --path . res://tests/match_economy.tscn --quit-after 1200
+```
 
 Run the lane and base siege integration test, and the Aether Rift test (layout, brush, jungle):
 
@@ -599,7 +640,9 @@ Settings and key bindings are saved in Godot's user folder (`settings.cfg`; on W
 
 ## Known limitations
 - Only Aether Rift has a jungle and brush; on the other maps jungle items' monster effects also work on
-  minions and Smite hits minions/pets. Rift Herald and turret plates are not included.
+  minions and Smite hits minions/pets. Rift Herald is not included.
+- Objective-bounty activation is explicitly approximate; deterministic minion damage previews
+  exclude arbitrary item/rune procs and consuming attack overrides.
 - Item effects are faithful where the effect system allows; a few League mechanics are approximated
   (see the item descriptions in the shop).
 - Fog of war is visual + targeting rules; the host still sends every unit's position to clients

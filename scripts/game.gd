@@ -16,7 +16,7 @@ signal suggestion_status_changed(text: String)
 const CharacterSuggestions = preload("res://scripts/character_suggestions.gd")
 const Mayhem = preload("res://scripts/mayhem.gd")
 const ARURF_MAP_ID := "arurf"
-const PROTOCOL := 14
+const PROTOCOL := 15
 const DEFAULT_PORT := 7777
 const MAX_APPROVED_SUGGESTIONS := 8
 const SUGGESTION_INTERVAL_MS := 3000

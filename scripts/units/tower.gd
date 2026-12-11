@@ -21,6 +21,13 @@ var ramp := 0
 var last_target_id := 0
 var target_id := 0
 var glow: Sprite2D
+var plates_remaining := 0
+var _plate_base_armor := 40.0
+var _plate_base_mr := 40.0
+var _plate_bonus := 0.0
+var _bulwark_stacks := 0
+var _bulwark_until := 0.0
+var _last_minion := -100.0
 
 
 func setup(d: Dictionary) -> void:
@@ -66,6 +73,14 @@ func setup(d: Dictionary) -> void:
 	if ov is Dictionary:
 		for k in ov:
 			base_stats[k] = float(ov[k])
+	if bool(world.map.data.get("historical_economy", false)) and not is_nexus and not is_inhibitor \
+			and not is_nexus_turret and order == 0 and world.time < MatchEconomy.PLATE_END:
+		plates_remaining = 5
+		_plate_base_armor = base_stats.armor
+		_plate_base_mr = base_stats.magic_resist
+		_plate_bonus = -25.0
+		base_stats.armor += _plate_bonus
+		base_stats.magic_resist += _plate_bonus
 	color = Game.TEAM_COLORS[team]
 	attack_def = {"ranged": true, "speed": 1300.0, "color": color.lightened(0.5), "size": 10.0, "sprite": "", "char": "", "on_hit": []}
 	global_position = d.pos
@@ -80,6 +95,9 @@ func muzzle() -> Vector2:
 
 
 func _think(delta: float) -> void:
+	if bool(world.map.data.get("historical_economy", false)) and not is_nexus and not is_inhibitor:
+		_refresh_minion_presence()
+	update_plates()
 	if is_nexus or is_inhibitor:
 		attack_target = null
 		return
@@ -93,6 +111,56 @@ func _think(delta: float) -> void:
 	if attack_target == null:
 		last_target_id = 0
 		ramp = 0
+
+
+func update_plates(killer = null) -> void:
+	if puppet or not bool(world.map.data.get("historical_economy", false)) or is_nexus or is_inhibitor or is_nexus_turret or order != 0:
+		return
+	var bonus := 0.0
+	if world.time < MatchEconomy.PLATE_END:
+		var remaining := clampi(ceili(maxf(hp, 0.0) / (stats.max_hp / 5.0)), 0, 5)
+		if remaining < plates_remaining:
+			var broken := plates_remaining - remaining
+			plates_remaining = remaining
+			_bulwark_stacks = mini(_bulwark_stacks + broken, 4)
+			_bulwark_until = world.time + 20.0
+			world.economy.local_gold(self, MatchEconomy.PLATE_GOLD * broken, killer)
+		if world.time >= _bulwark_until:
+			_bulwark_stacks = 0
+		var enemies := 0
+		for c: Champion in world.champions.values():
+			if c.team != team and not c.dead and c.global_position.distance_to(global_position) <= 850.0 + c.radius:
+				enemies += 1
+		bonus = -25.0 + 35.0 * (5 - plates_remaining) + 45.0 * maxi(enemies - 1, 0) * _bulwark_stacks
+	else:
+		plates_remaining = 0
+		_bulwark_stacks = 0
+	if not is_equal_approx(bonus, _plate_bonus):
+		_plate_bonus = bonus
+		base_stats.armor = _plate_base_armor + bonus
+		base_stats.magic_resist = _plate_base_mr + bonus
+		recompute_stats()
+
+
+func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -> float:
+	if bool(world.map.data.get("historical_economy", false)) and not is_inhibitor and not is_nexus:
+		update_plates()
+		_refresh_minion_presence()
+		if world.time - _last_minion > 3.0:
+			amount = 0.0 if dtype == "true" else amount / 3.0
+		if plates_remaining > 0:
+			if source is Minion or (source is Champion and bool(source.attack_def.get("ranged", false))):
+				amount *= 0.83
+			if world.time < 300.0 and world.map.lane_name(lane).to_lower() in ["top", "mid"]:
+				amount *= 0.5
+	return super.take_damage(amount, source, dtype, hit)
+
+
+func _refresh_minion_presence() -> void:
+	for u: Unit in world.units:
+		if u is Minion and not u.dead and u.team != team and u.global_position.distance_to(global_position) <= 900.0:
+			_last_minion = world.time
+			return
 
 
 func _pick() -> Unit:
@@ -130,6 +198,7 @@ func attack_damage_against(t) -> float:
 func net_state() -> PackedFloat32Array:
 	var s := super.net_state()
 	s.append(target_id)
+	s.append_array([plates_remaining, _bulwark_until])
 	return s
 
 
@@ -139,6 +208,25 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 	if dead != was_dead:
 		collision_layer = 0 if dead else 1
 	target_id = int(s[NET_BASE])
+	plates_remaining = int(s[NET_BASE + 1])
+	_bulwark_until = s[NET_BASE + 2]
+
+
+func _draw_overlay(n: Node2D) -> void:
+	super._draw_overlay(n)
+	if dead:
+		return
+	var w := bar_width()
+	if plates_remaining > 0:
+		for i in range(1, 5):
+			var x := -w * 0.5 + w * i / 5.0
+			n.draw_line(Vector2(x, bar_top()), Vector2(x, bar_top() + bar_height()), Color("14141a"), 3.0)
+			n.draw_line(Vector2(x, bar_top()), Vector2(x, bar_top() + bar_height()), Color("e9d2a4"), 1.0)
+	if world.economy.objective_team == 1 - team and world.economy.objective_value(self) > 0.0:
+		var gold := roundi(world.economy.objective_value(self) * world.economy.objective_multiplier)
+		n.draw_rect(Rect2(-w * 0.5, bar_top(), w, bar_height()).grow(3), Color("f0c45d"), false, 2.0)
+		n.draw_string(ThemeDB.fallback_font, Vector2(-w * 0.5, bar_top() - 5), "+%dg objective" % gold,
+			HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color("f0c45d"))
 
 
 func _on_death() -> void:

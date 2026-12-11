@@ -1780,6 +1780,9 @@ func _draw_minimap_units(c: Control) -> void:
 			c.draw_rect(Rect2(p - Vector2(2.5, 2.5), Vector2(5, 5)), col.lightened(0.3))
 		else:
 			c.draw_circle(p, 2.0, col)
+		if not u.dead and world.economy.objective_team >= 0 and world.economy.objective_value(u) > 0.0 \
+				and (not u.is_structure or u.team != world.economy.objective_team):
+			c.draw_arc(p, 6.5, 0, TAU, 20, Color("f0c45d"), 2.0, true)
 	# Your champion on top of everyone else.
 	champs.sort_custom(func(a, b): return a != me and b == me)
 	for u in champs:
@@ -2072,6 +2075,13 @@ func _draw_scores(c: Scoreboard) -> void:
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.05, 0.06, 0.08, 0.92))
 	_score_boxes = []
 	var y := 44.0
+	if world.economy.objective_team >= 0:
+		c.draw_string(font, Vector2(24, 20), "%s objective bounties active (+%d%%)" % [
+			Game.TEAM_NAMES[world.economy.objective_team], roundi((world.economy.objective_multiplier - 1.0) * 100.0)],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f0c45d"))
+	elif world.economy.pending_team >= 0:
+		c.draw_string(font, Vector2(24, 20), "%s objective bounties activating" % Game.TEAM_NAMES[world.economy.pending_team],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f0c45d"))
 	for t in 2:
 		c.draw_string(font, Vector2(24, y), "%s team  -  %d kills" % [Game.TEAM_NAMES[t], world.kills[t]], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Game.TEAM_COLORS[t])
 		y += 34.0
@@ -2089,6 +2099,10 @@ func _draw_scores(c: Scoreboard) -> void:
 				c.draw_string(font, Vector2(40, y + 20), ch.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ch.color.lightened(0.3))
 				long_name = 18.0
 			c.draw_string(font, Vector2(40, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
+			if ch.shutdown_gold > 0.0:
+				c.draw_string(font, Vector2(40, y + long_name + 16), "+%dg shutdown" % roundi(ch.shutdown_gold),
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f0c45d"))
+				long_name += 14.0
 			for i in 6:
 				var it = ch.item_def(i)
 				var r := Rect2(470 + i * 36, y - 22, 32, 32)

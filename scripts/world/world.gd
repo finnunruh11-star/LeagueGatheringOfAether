@@ -8,12 +8,13 @@ const SNAP_DT := SNAP_EVERY / 60.0
 const SNAP_CHUNK := 300  # floats per snapshot packet (~1.2 KB, under the usual 1392-byte MTU)
 const CLOCK_EPSILON := 0.00000001
 const XP_RANGE := 1400.0
-const MINION_XP_MULTIPLIER := 0.95          # League: a lane minion gives 95% of its XP to a lone champion
-const SHARED_MINION_XP_MULTIPLIER := 1.24   # ...and 124% split between several nearby champions
+const CHAMPION_XP_RANGE := 1600.0
+const MINION_XP_MULTIPLIER := 0.93          # Patch 11.24 solo / shared minion experience
+const SHARED_MINION_XP_MULTIPLIER := 1.16
 const KILL_GOLD := 300.0
 const ASSIST_GOLD := 150.0
 const TOWER_GOLD := 50.0
-const PASSIVE_GOLD := 1.6         # gold per second for every champion (16 per 10 s, ~20% below League's 20.4)
+const PASSIVE_GOLD := 2.04        # League's 20.4 gold per 10 seconds
 const PASSIVE_GOLD_START := 110.0 # passive gold starts at 1:50 (maps: "gold_per_second", "gold_start")
 const COMBAT_REVEAL := 2.0
 const RELIC_FIRST := 75.0
@@ -34,6 +35,7 @@ var relic_ready := PackedFloat32Array()
 var relic_art: DrawNode
 var map: GameMap
 var jungle: Jungle = null
+var economy: MatchEconomy
 var entities := {}
 var units: Array = []
 var structures: Array = []
@@ -151,6 +153,7 @@ func start(cfg: Dictionary) -> void:
 	map.z_index = -10
 	add_child(map)
 	map.build(cfg.map_data)
+	economy = MatchEconomy.new(self)
 	if Perf.on:
 		pt = Perf.step("match: map built", pt)
 	if not map.camps.is_empty():
@@ -418,6 +421,8 @@ func _remove(id: int) -> void:
 	var e = entities.get(id)
 	if e == null:
 		return
+	if e is Projectile and e.target is Minion:
+		e.target.pending_attacks.erase(id)
 	entities.erase(id)
 	if e is Unit:
 		units.erase(e)
@@ -448,7 +453,7 @@ func _run_scheduled() -> void:
 # ----------------------------------------------------------- networking ---
 
 func _build_snapshot() -> PackedFloat32Array:
-	var buf := PackedFloat32Array([time, kills[0], kills[1]])
+	var buf := _snapshot_header()
 	for id in entities:
 		var st: PackedFloat32Array = entities[id].net_state()
 		buf.append(id)
@@ -457,14 +462,19 @@ func _build_snapshot() -> PackedFloat32Array:
 	return buf
 
 
+func _snapshot_header() -> PackedFloat32Array:
+	return PackedFloat32Array([time, kills[0], kills[1], economy.objective_team,
+		economy.objective_multiplier, economy.pending_team])
+
+
 func _send_snapshot() -> void:
 	# Split into packets below the network MTU: each one is applied on its own, so a lost
 	# packet only delays those entities until the next snapshot.
-	var head := PackedFloat32Array([time, kills[0], kills[1]])
+	var head := _snapshot_header()
 	var buf := head.duplicate()
 	for id in entities:
 		var st: PackedFloat32Array = entities[id].net_state()
-		if buf.size() > 3 and buf.size() + st.size() + 2 > SNAP_CHUNK:
+		if buf.size() > head.size() and buf.size() + st.size() + 2 > SNAP_CHUNK:
 			_rpc_snapshot.rpc(buf)
 			buf = head.duplicate()
 		buf.append(id)
@@ -488,11 +498,14 @@ func _rpc_hotbar_buffs(buffs: Array) -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _rpc_snapshot(buf: PackedFloat32Array) -> void:
-	if buf.size() < 3 or closing:
+	if buf.size() < 6 or closing:
 		return
 	time = buf[0]
 	kills = [int(buf[1]), int(buf[2])]
-	var i := 3
+	economy.objective_team = int(buf[3])
+	economy.objective_multiplier = buf[4]
+	economy.pending_team = int(buf[5])
+	var i := 6
 	while i + 1 < buf.size():
 		var id := int(buf[i])
 		var n := int(buf[i + 1])
@@ -1007,6 +1020,7 @@ func _simulate(delta: float) -> void:
 	_waves()
 	_fountain(delta)
 	_trickle(delta)
+	economy.tick()
 	if aram:
 		_tick_aram()
 	if jungle != null:
@@ -1098,6 +1112,7 @@ func _trickle(delta: float) -> void:
 		_trickle_t -= 1.0
 		var g := float(map.data.get("gold_per_second", PASSIVE_GOLD)) if time >= float(map.data.get("gold_start", PASSIVE_GOLD_START)) else 0.0
 		for c in champions.values():
+			economy.gold_earned(c, g * (1.0 + c.gold_gain), "passive")
 			c.gold += g * (1.0 + c.gold_gain)
 			if aram:
 				c.gain_xp(24.0)
@@ -1306,6 +1321,12 @@ func is_protected(t: Tower) -> bool:
 
 
 func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> void:
+	if victim is Minion and is_instance_valid(src) and amount > 0.0:
+		var credit := Unit._credit_of(src)
+		if credit is Champion:
+			victim.note_damage(credit)
+	if victim is Tower and amount > 0.0:
+		victim.update_plates(Unit._credit_of(src) if is_instance_valid(src) else null)
 	if Game.debug_log:
 		var fl := PackedStringArray()
 		for k in ["attack", "crit", "onhit", "dot", "aoe", "proc", "raw"]:
@@ -1378,28 +1399,34 @@ func on_unit_died(u: Unit, killer) -> void:
 		credit = credit.owner_unit
 	if u is Champion:
 		var ck = credit if is_instance_valid(credit) and credit is Champion and credit.team != u.team else null
-		if ck == null and is_instance_valid(u.last_champion_hit) and time - u.last_champion_hit_time < 10.0 and u.last_champion_hit.team != u.team:
+		if ck == null and is_instance_valid(u.last_champion_hit) and time - u.last_champion_hit_time <= MatchEconomy.CREDIT_TIME and u.last_champion_hit.team != u.team:
 			ck = u.last_champion_hit
-		if u.team <= 1:
+		if ck != null and u.team <= 1:
 			kills[1 - u.team] += 1
 		var helpers := []
 		for id in u.damagers:
 			var h = entities.get(id)
-			if h is Champion and h != ck and h.team != u.team and time - float(u.damagers[id]) < 10.0:
+			if ck != null and h is Champion and h != ck and h.team != u.team and time - float(u.damagers[id]) <= MatchEconomy.CREDIT_TIME:
 				helpers.append(h)
+		if ck != null:
+			for contributor: Champion in [ck] + helpers.duplicate():
+				for id in contributor.supporters:
+					var h = entities.get(id)
+					if h is Champion and h != ck and h.team == ck.team and not helpers.has(h) \
+							and time - float(contributor.supporters[id]) <= MatchEconomy.CREDIT_TIME:
+						helpers.append(h)
 		# Killed by a teammate's friendly fire (Ava): an execution. Nobody but a recent enemy gets credit.
 		var ally_exec = credit if is_instance_valid(credit) and credit is Champion and credit.team == u.team and credit != u else null
 		if ally_exec != null and ally_exec.hooks.has("ally_kill"):
 			ally_exec.hooks.ally_kill.call(ally_exec, u)
 		if ck != null:
 			ck.kills += 1
-			ck.add_gold(KILL_GOLD, u.global_position)
+			economy.champion_killed(u, ck, helpers)
 			ck.on_kill(u)
 			ck.on_takedown(u, false)
 			if jungle != null:
 				jungle.transfer_buffs(u, ck)
 		for h in helpers:
-			h.add_gold(ASSIST_GOLD / helpers.size(), u.global_position)
 			h.on_takedown(u, true)
 		var killer_kind := ""
 		if ck == null and is_instance_valid(killer):
@@ -1407,27 +1434,34 @@ func on_unit_died(u: Unit, killer) -> void:
 		fx("kill", {"k": ck.net_id if ck != null else 0, "v": u.net_id, "a": helpers.map(func(h): return h.net_id),
 			"kk": "champion" if ck != null else killer_kind, "kt": ck.team if ck != null else (killer.team if is_instance_valid(killer) else 2),
 			"x": ally_exec.net_id if ally_exec != null else 0})
-		_give_xp(u.global_position, u.team, 90.0 + 30.0 * u.level, ck)
+		if ck != null or (is_instance_valid(killer) and (killer is Minion or killer is Tower) and killer.team != u.team):
+			_give_champion_xp(u, ck, helpers)
 	else:
+		if u is Minion:
+			_minion_gold(u, credit)
 		if is_instance_valid(credit) and credit is Champion and credit.team != u.team:
-			if u.gold_value > 0.0:
-				credit.add_gold(u.gold_value, u.global_position)
+			if u.gold_value > 0.0 and not (u is Minion):
+				credit.add_gold(u.gold_value, u.global_position, "farm" if u is Monster else "other")
 			credit.on_kill(u)
 		if u is Monster:
-			# Monster experience goes to the killer's team nearby.
 			if is_instance_valid(credit) and credit is Champion and u.xp_value > 0.0:
-				_give_xp(u.global_position, 1 - credit.team, u.xp_value, credit)
+				if not u.epic:
+					credit.gain_xp(u.xp_value)
+				elif bool(map.data.get("historical_economy", false)):
+					economy.epic_experience(u, credit.team)
+				else:
+					_give_xp(u.global_position, 1 - credit.team, u.xp_value, credit)
+				economy.claim_objective(u, credit.team)
 			if jungle != null:
 				jungle.on_monster_died(u, credit)
 		elif u.xp_value > 0.0:
-			_give_xp(u.global_position, u.team, u.xp_value, null, u is Minion)
+			_give_xp(u.global_position, u.team, u.xp_value,
+				credit if credit is Champion and credit.team != u.team else null, u is Minion)
 	if u is Tower:
 		fx("announce", {"text": "%s %s destroyed!" % [Game.TEAM_NAMES[u.team], u.display_name], "color": Game.TEAM_COLORS[1 - u.team]})
 		if u.is_inhibitor:
 			return
-		for c in champions.values():
-			if c.team != u.team:
-				c.add_gold(TOWER_GOLD, u.global_position if c.global_position.distance_to(u.global_position) < 1200.0 else null)
+		economy.tower_destroyed(u, credit)
 		if not u.is_nexus:
 			fx("kill", {"k": 0, "v": u.net_id, "tower": true, "t": u.team})
 		if u.is_nexus:
@@ -1449,6 +1483,40 @@ func _give_xp(pos: Vector2, victim_team: int, amount: float, killer, lane_minion
 	var share := amount * total_multiplier / near.size()
 	for c in near:
 		c.gain_xp(share)
+
+
+func _minion_gold(u: Minion, killer) -> void:
+	if killer is Champion and killer.team != u.team:
+		killer.add_gold(u.gold_value, u.global_position, "farm")
+		return
+	var assistant := u.assist_candidate()
+	if assistant != null:
+		assistant.add_gold(u.gold_value * 0.9, u.global_position, "farm")
+		return
+	var recipients: Array[Champion] = []
+	for c: Champion in champions.values():
+		var radius := maxf(700.0, float(c.stats.attack_range) + 100.0)
+		if c.team == 1 - u.team and not c.dead and c.global_position.distance_to(u.global_position) <= radius:
+			recipients.append(c)
+	for c in recipients:
+		c.add_gold(u.gold_value * 0.5 / recipients.size(), u.global_position, "farm")
+
+
+func _give_champion_xp(victim: Champion, killer, helpers: Array) -> void:
+	var recipients: Array[Champion] = []
+	for c: Champion in champions.values():
+		if c.team != 1 - victim.team:
+			continue
+		if c == killer or helpers.has(c) or ((not c.dead or time - c.death_time <= 10.0) \
+				and c.global_position.distance_to(victim.global_position) <= CHAMPION_XP_RANGE):
+			recipients.append(c)
+	var amount: float = MatchEconomy.KILL_XP[clampi(victim.level - 1, 0, 17)]
+	var shared := 1.0 if recipients.size() == 1 or victim.level >= 9 else (0.82 if victim.level >= 7 else 0.666)
+	var victim_level := victim.level + victim.xp / victim.xp_to_next()
+	for c in recipients:
+		var difference := victim_level - c.level - c.xp / c.xp_to_next()
+		var multiplier := maxf(0.4, 1.0 + difference * 0.16) if absf(difference) >= 1.0 else 1.0
+		c.gain_xp(amount * shared * multiplier / recipients.size())
 
 
 func end_match(win_team: int) -> void:

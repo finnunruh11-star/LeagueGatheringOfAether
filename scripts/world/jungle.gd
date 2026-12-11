@@ -229,7 +229,8 @@ func _epic(m: Monster, team: int) -> void:
 			for ch in world.champions.values():
 				if ch.team == team:
 					sync_team_buffs(ch)
-					ch.add_gold(DRAKE_GOLD, ch.global_position if not ch.dead else null)
+					if not bool(world.map.data.get("historical_economy", false)):
+						ch.add_gold(DRAKE_GOLD, ch.global_position if not ch.dead else null)
 			world.fx("announce", {"text": "%s team slew the %s!" % [tname, m.display_name], "color": col})
 			if soul[team] == elem and drakes[team].size() == SOUL_AT:
 				world.fx("announce", {"text": "%s team claimed the %s Dragon Soul!" % [tname, elem.capitalize()], "color": col})
@@ -237,15 +238,18 @@ func _epic(m: Monster, team: int) -> void:
 			next_drake = others[randi() % others.size()]
 		"elder_dragon":
 			for ch in world.champions.values():
-				if ch.team == team and not ch.dead:
-					give_buff(ch, "elder")
-					ch.add_gold(ELDER_GOLD, ch.global_position)
+				if ch.team == team:
+					if not ch.dead:
+						give_buff(ch, "elder")
+					ch.add_gold(250.0 if bool(world.map.data.get("historical_economy", false)) else ELDER_GOLD,
+						ch.global_position if not ch.dead else null, "farm")
 			world.fx("announce", {"text": "%s team slew the Elder Dragon!" % tname, "color": col})
 		"baron":
 			for ch in world.champions.values():
-				if ch.team == team and not ch.dead:
-					give_buff(ch, "baron")
-					ch.add_gold(BARON_GOLD, ch.global_position)
+				if ch.team == team:
+					if not ch.dead:
+						give_buff(ch, "baron")
+					ch.add_gold(BARON_GOLD, ch.global_position if not ch.dead else null, "farm")
 			world.fx("announce", {"text": "%s team slew Baron Nashor!" % tname, "color": col})
 	world.sync_jungle()
 

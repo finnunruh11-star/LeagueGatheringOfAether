@@ -83,6 +83,17 @@ func setup(d: Dictionary) -> void:
 	base_radius = float(info.radius)
 	gold_value = float(info.gold)
 	xp_value = float(info.xp) * 1.25 * (1.0 + 0.08 * (lvl - 1.0))
+	if bool(world.map.data.get("historical_economy", false)):
+		match kind_id:
+			"dragon":
+				gold_value = 25.0
+				xp_value = 150.0 + 20.0 * clampf(lvl - 6.0, 0.0, 9.0)
+			"baron":
+				gold_value = 25.0
+				xp_value = 800.0
+			"elder_dragon":
+				gold_value = 100.0
+				xp_value = 830.0
 	color = Color(ELEMENT_COLORS.get(element, info.color))
 	attack_def = {"ranged": bool(info.get("ranged", false)), "speed": 1100.0, "color": color.lightened(0.35), "size": 9.0 if epic else 6.0,
 		"sprite": "", "char": "", "on_hit": [], "damage_type": str(info.get("dtype", "physical"))}

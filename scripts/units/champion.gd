@@ -64,6 +64,7 @@ var kills := 0
 var deaths := 0
 var assists := 0
 var gold := 0.0
+var shutdown_gold := 0.0
 var energy := 0.0
 var items: Array = [null, null, null, null, null, null]  # {id, n, cd, cd_total}
 var shop_undo: Array = []     # host: snapshots {items, gold} before each buy/sell while shopping (the shop's Undo)
@@ -2562,11 +2563,12 @@ static func recommended_build(d: Dictionary, shuffle := false, pick := 0) -> Arr
 
 # ------------------------------------------------------------------- gold ---
 
-func add_gold(amount: float, at = null) -> void:
+func add_gold(amount: float, at = null, source := "other") -> void:
 	if amount == 0.0 or puppet:
 		return
 	if amount > 0.0:
 		amount *= 1.0 + gold_gain
+		world.economy.gold_earned(self, amount, source)
 	gold = gold + amount if gold < 0.0 and amount >= 0.0 else maxf(gold + amount, 0.0)
 	if amount >= 1.0 and at is Vector2:
 		world.fx("gold", {"peer": peer, "p": at, "a": amount})
@@ -2835,13 +2837,66 @@ func attack_reach(t) -> float:
 	return super.attack_reach(t)
 
 
-## League's turret rule: unmodified basic attacks hit structures for AD + 60% AP (no crits, see
-## perform_attack), as magic damage when 60% AP beats bonus AD - so AP champions can siege too.
+## Rift uses the pre-13.10 rule: base AD + max(bonus AD, 60% AP), without crits.
 func attack_damage_against(t) -> float:
 	var dmg := super.attack_damage_against(t)
 	if t is Unit and t.is_structure:
-		dmg += 0.6 * float(stats.ability_power)
+		if world.map.data.get("historical_economy", false):
+			dmg = float(base_stats.attack_damage) + maxf(dmg - float(base_stats.attack_damage), 0.6 * float(stats.ability_power))
+		else:
+			dmg += 0.6 * float(stats.ability_power)
 	return dmg
+
+
+## Conservative, side-effect-free preview: no random crits or item/rune trigger execution.
+func minion_attack_damage(t: Minion) -> float:
+	if t.dead or t.flags & (F_INVULN | F_STASIS) or t.has_status("invulnerable") or t.has_status("stasis"):
+		return 0.0
+	var a: Dictionary = attack_def
+	var ctx := attack_ctx(t, a)
+	var amount := attack_damage_against(t)
+	if a.has("damage"):
+		amount = maxf(Effects.num(a.damage, ctx, amount), 0.0)
+	amount *= float(a.get("damage_mult", 1.0))
+	if bool(a.get("aoe", false)):
+		amount *= t.area_damage_taken
+	if stats.crit_chance >= 1.0:
+		amount *= stats.crit_damage
+	var dtype := attack_damage_type(t, a)
+	amount = _preview_minion_damage(t, amount, dtype)
+	var bonus := 0.0
+	if sion != null and sion.form == SionKit.ZOMBIE:
+		bonus = _preview_minion_damage(t, minf(t.stats.max_hp * 0.1, 75.0), "physical")
+	for status in t.statuses:
+		if status.type != "shield":
+			continue
+		var protection := float(status.amount)
+		var shield_type := str(status.get("dtype", "all"))
+		if shield_type in ["all", dtype]:
+			var absorbed := minf(protection, amount)
+			amount -= absorbed
+			protection -= absorbed
+		if shield_type in ["all", "physical"]:
+			bonus = maxf(bonus - protection, 0.0)
+	return amount + bonus
+
+
+func _preview_minion_damage(t: Minion, amount: float, dtype: String) -> float:
+	var guard := t.find_status("guard")
+	if dtype != "true" and not guard.is_empty():
+		amount = maxf(amount - float(guard.get("flat", 0.0)), 0.0)
+	amount *= float(stats.get("damage_mult", 1.0)) * float(t.stats.get("damage_taken_mult", 1.0))
+	if not t.find_status("press_the_attack").is_empty():
+		amount *= 1.12
+	var mitigation := 1.0
+	if dtype == "physical":
+		mitigation = t._mitigation(t.stats.armor, self, true)
+	elif dtype == "magic":
+		mitigation = t._mitigation(t.stats.magic_resist, self, false)
+	amount *= mitigation
+	if dtype != "true" and not guard.is_empty():
+		amount *= float(guard.get("cut", 1.0))
+	return maxf(amount, 0.0)
 
 
 func attack_damage_type(t, ad: Dictionary) -> String:
@@ -3168,6 +3223,7 @@ func net_state() -> PackedFloat32Array:
 	for k in SLOTS:
 		s.append(1.0 if empowered[k] else 0.0)
 	s.append(passive_display)
+	s.append(shutdown_gold)
 	s.append_array(_ext_state())
 	return s
 
@@ -3383,7 +3439,9 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 		for i in 4:
 			empowered[SLOTS[i]] = s[o + 1 + i] > 0.5
 		passive_display = s[o + 5]
-	_apply_ext_state(s, o + 6)
+	if o + 6 < s.size():
+		shutdown_gold = s[o + 6]
+	_apply_ext_state(s, o + 7)
 	if changed:
 		_rebuild_triggers()
 

@@ -113,6 +113,8 @@ var shield_guard := 0.0   # shields that show the "guard" clip and the shield ci
 var bond := 0.0             # Bond of Life: healing pays this off first instead of restoring HP
 var flags := 0
 var dead := false
+var death_time := -100.0
+var supporters := {}
 var statuses: Array = []
 var stats_dirty := true
 var base_radius := 20.0
@@ -837,6 +839,8 @@ func perform_attack(t: Unit, _elapsed_windup: float) -> void:
 		# "leap" (an attack key): a melee attack from further away jumps to the target and lands on arrival.
 		var to: Vector2 = t.global_position - global_position
 		var length: float = maxf(to.length() - radius - t.radius, 0.0)
+		if self is Champion and t is Minion:
+			t.note_leap(self)
 		start_dash(to.normalized(), length, Effects.num(a.get("leap_speed"), attack_ctx(t, a), 1800.0),
 			{"phase_terrain": true, "leap_attack": [t, dmg, crit, a, pierce]}, attack_ctx(t, a))
 	else:
@@ -1168,6 +1172,8 @@ func heal(amount: float, _source = null, show := true, convert := true) -> float
 		set_bond(bond - paid)
 	var before := hp
 	hp = minf(hp + amount, stats.max_hp)
+	if is_champion and hp > before:
+		note_support(_source)
 	if self is Champion and self.rune_state != null:
 		self.rune_state.sustain(hp - before)
 	if _source is Champion and _source.rune_state != null and hp > before:
@@ -1241,6 +1247,7 @@ func die(killer = null) -> void:
 	if dead:
 		return
 	dead = true
+	death_time = world.time
 	cancel_attack_windup(true)
 	recovery_lock = 0.0
 	clear_windup()
@@ -1286,6 +1293,17 @@ func add_status(s: Dictionary, source = null, key := "") -> void:
 		return
 	s["source"] = source if is_instance_valid(source) else null
 	s["key"] = key
+	if is_champion and is_instance_valid(source):
+		var credit := _credit_of(source)
+		if credit is Champion and credit.team != team and s.type in CC_TYPES:
+			last_champion_hit = credit
+			last_champion_hit_time = world.time
+			damagers[credit.net_id] = world.time
+			credit.last_champion_damage_at = world.time
+			credit.enter_combat()
+			enter_combat()
+		elif s.type in ["buff", "shield", "hot"]:
+			note_support(source)
 	if source is Champion and source.rune_state != null and s.type in ["slow", "root", "stun"]:
 		source.rune_state.crowd_control(self, s.type in ["root", "stun"], float(s.time))
 	if self is Champion and self.rune_state != null and s.type == "shield":
@@ -1315,6 +1333,14 @@ func add_status(s: Dictionary, source = null, key := "") -> void:
 	statuses.append(s)
 	if s.type == "stun" or s.type == "stasis":
 		_interrupted()
+
+
+func note_support(source) -> void:
+	if not is_instance_valid(source) or not (source is Unit):
+		return
+	var credit := _credit_of(source)
+	if credit is Champion and credit != self and credit.team == team:
+		supporters[credit.net_id] = world.time
 
 
 func _apply_stacks(s: Dictionary) -> void:
@@ -3202,6 +3228,16 @@ func _draw_overlay(n: Node2D) -> void:
 	# The local champion's kit can mark an HP value on other units' bars ("bar_mark" hook: Sniff's
 	# Assassinate kill line). Only that player sees it.
 	var lc = world.local_champion if world != null else null
+	if self is Minion and is_instance_valid(lc) and lc.team != team:
+		var damage := (self as Minion).last_hit_damage(lc)
+		if damage > 0.0:
+			var after := clampf((hp - damage) / total, 0.0, 1.0)
+			var mark := x + w * after
+			var lethal := damage >= hp
+			var preview_color := Color("fff2a0") if lethal else Color("f0b866")
+			n.draw_rect(Rect2(mark, top, maxf(hw - w * after, 0.0), h), Color(preview_color, 0.78))
+			n.draw_line(Vector2(mark, top - 2), Vector2(mark, top + h + 2), Color("101016"), 3.0)
+			n.draw_line(Vector2(mark, top - 2), Vector2(mark, top + h + 2), preview_color, 1.0)
 	if is_instance_valid(lc) and lc != self and lc.hooks.has("bar_mark"):
 		var mv := float(lc.hooks.bar_mark.call(lc, self))
 		if mv > 0.0:
