@@ -124,7 +124,6 @@ var bot_plan: Array = []
 var rec_mode := "dynamic"       # autobuy without your own build: "dynamic" (ItemAdvisor) or "preset"
 var _dyn_goal := ""             # the item dynamic autobuy is working toward
 var bot_position := "auto"     # lobby position: top / jungle / mid / adc / support (auto = filled by the map)
-var bot_personality := "standard"   # see BotBrain.PERSONALITIES
 var bot_difficulty := "normal"  # brick / normal / scripting (see BotBrain)
 var brain: BotBrain = null     # host: the bot AI while is_bot
 var disabled_slots: Dictionary = {}   # ability slot -> true: can't be cast (set by a character kit, e.g. Ava's team vote)
@@ -176,7 +175,6 @@ func setup(d: Dictionary) -> void:
 	bot_difficulty = BotBrain.level_name(d.get("difficulty", "normal"))
 	bot_lane = int(d.get("lane", 0))
 	bot_position = BotBrain.position_name(d.get("position", "auto"))
-	bot_personality = BotBrain.persona_name(d.get("personality", "standard"))
 	def = Game.characters.get(char_id, {})
 	if def.is_empty():
 		def = {"id": char_id, "name": "???", "color": Color.MAGENTA, "stats": Content.DEFAULT_STATS.duplicate(),
@@ -457,6 +455,8 @@ func command(cmd: String, args: Array) -> void:
 		pending_cast = null
 	match cmd:
 		"move":
+			if sion != null:
+				sion.move_during_q()
 			if args.size() > 0 and args[0] is Vector2:
 				cancel_attack_windup()
 				move_goal = world.map.clamp_inside(args[0])
@@ -474,6 +474,8 @@ func command(cmd: String, args: Array) -> void:
 				elif t is Unit and t.is_structure and valid_target(t):
 					world.fx("notice", {"peer": peer, "text": "That structure can't be damaged yet"})
 		"amove":
+			if sion != null and sion.action in [SionKit.SMASH, SionKit.STARTUP]:
+				sion.release_smash()
 			if args.size() > 0 and args[0] is Vector2:
 				cancel_attack_windup()
 				var p: Vector2 = world.map.clamp_inside(args[0])
@@ -527,14 +529,14 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vecto
 			return false
 		if sion.form == SionKit.ZOMBIE:
 			return can_cast(true) and sion.death_surge()
-		if sion.action == SionKit.CHARGE and slot == "r":
-			if sion.elapsed < 0.5:
-				return false
-			sion.end_rush()
-			return true
-		if sion.action != SionKit.IDLE and slot != "w":
+		if sion.action == SionKit.CHARGE:
+			if slot == "r":
+				return sion.recast_r()
+			if slot in ["q", "e"]:
+				return sion.r_key(slot)
+		if sion.q_lock > 0.0 or (slot == "r" and sion.e_lock > 0.0):
 			return false
-		if slot == "r" and has_status("root"):
+		if sion.action != SionKit.IDLE and slot != "w":
 			return false
 		if slot == "w" and recasts.has(slot):
 			var furnace := sion.shield()
@@ -731,6 +733,7 @@ func _execute(ab: Dictionary, ctx: Dictionary) -> void:
 			"w":
 				if is_same(ab, def.abilities.w):
 					Effects.run(ab.effects, ctx)
+					sion.fx("w_on", {"amount": float(sion.shield().get("amount", 0.0)), "dur": 6.0, "ready_in": 3.0})
 				else:
 					sion.detonate(ab, ctx)
 	else:
@@ -1852,7 +1855,7 @@ func _items_changed() -> void:
 
 
 func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
-	if sion != null and sion.action != SionKit.IDLE:
+	if sion != null and (sion.action != SionKit.IDLE or sion.q_lock > 0.0):
 		return false
 	if attack_action_locked():
 		return false
@@ -1958,6 +1961,8 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 		if sion.form == SionKit.ZOMBIE:
 			st.lifesteal += 1.0
 			st.hp_regen = 0.0
+		if sion.form == SionKit.ZOMBIE or sion.action in [SionKit.CHARGE, SionKit.LEAP]:
+			st.ghost = 1.0
 
 
 # -------------------------------------------------------------- summoners ---
@@ -2012,7 +2017,8 @@ func can_use_summoner(ab: Dictionary) -> bool:
 
 
 func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
-	if sion != null and (sion.form != SionKit.ALIVE or not sion.action in [SionKit.IDLE, SionKit.SMASH]):
+	if sion != null and (sion.form != SionKit.ALIVE or not sion.action in [SionKit.IDLE, SionKit.SMASH, SionKit.STARTUP]
+			or sion.q_lock > 0.0):
 		return false
 	var sp = summoner_def(i)
 	if sp == null:
@@ -2022,8 +2028,9 @@ func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
 		casting = null
 		return false
 	var ab = summoner_ability(i)
-	if sion != null and sion.action == SionKit.SMASH and Effects.num(ab.cast_time, {"caster": self}, 0.0) > 0.0:
-		return false  # only instant spells (Flash) while Decimating Smash charges
+	if sion != null and (sion.action in [SionKit.SMASH, SionKit.STARTUP] or sion.e_lock > 0.0) \
+			and (Effects.num(ab.cast_time, {"caster": self}, 0.0) > 0.0 or Content._moves_caster(ab.get("effects", []))):
+		return false
 	var hex: bool = sp.id == "flash" and sum_cd[i] > 0.0 and rune_hexflash
 	if hex and (rune_state == null or not rune_state.ready(8306) or world.time - combat_t < 10):
 		return false
@@ -2186,7 +2193,7 @@ func _tick_trinket(delta: float) -> void:
 func use_trinket(aim: Vector2, approach := false) -> bool:
 	if dead or trinket_charges <= 0 or not aim.is_finite() or has_status("stasis") or forced != null or attack_action_locked():
 		return false
-	if sion != null and sion.action != SionKit.IDLE:
+	if sion != null and (sion.action != SionKit.IDLE or sion.q_lock > 0.0):
 		return false
 	if trinket_kind == "oracle":
 		trinket_charges -= 1
@@ -2604,7 +2611,7 @@ func _think(delta: float) -> void:
 			return
 		var surge := find_status(SionKit.SURGE)
 		if not surge.is_empty():
-			surge.add.move_speed_bonus = 0.5 * float(surge.time) / 2.5
+			surge.add.move_speed_bonus = SionKit.surge_bonus(float(surge.time))
 			stats_dirty = true
 	else:
 		_tick_homeguard()
@@ -2697,7 +2704,7 @@ func _think(delta: float) -> void:
 			attack_target = t
 			if global_position.distance_to(t.global_position) > attack_reach(t):
 				sion.death_surge()
-	elif is_bot and (sion == null or sion.action == SionKit.IDLE):
+	elif is_bot and (sion == null or (sion.action == SionKit.IDLE and sion.q_lock <= 0.0)):
 		_bot().tick(delta)
 	if pending_cast != null:
 		_tick_pending_cast(delta)
@@ -2738,10 +2745,12 @@ func _act(delta: float) -> void:
 	# (Darkrai's W: a glide with momentum toward the cursor). Move orders are then ignored.
 	if hooks.has("move") and bool(hooks.move.call(self, delta)):
 		return
-	if sion != null and sion.action != SionKit.IDLE:
+	if sion != null and (sion.action != SionKit.IDLE or sion.q_lock > 0.0 or sion.e_lock > 0.0):
 		velocity = Vector2.ZERO
 		if sion.action == SionKit.CHARGE:
 			sion.rush(delta)
+		elif sion.action == SionKit.LEAP:
+			sion.leap_tick(delta)
 		return
 	if (casting != null and not _zeri_nova_casting()) or recall_timer > 0.0 or has_status("stasis"):
 		velocity = Vector2.ZERO
@@ -2789,18 +2798,35 @@ func _zeri_nova_casting() -> bool:
 
 
 func can_attack() -> bool:
-	return (sion == null or sion.action == SionKit.IDLE) and not _zeri_nova_casting() and charging == null and super.can_attack()
+	return (sion == null or (sion.action == SionKit.IDLE and sion.q_lock <= 0.0 and sion.e_lock <= 0.0
+		and not sion.combat_attack_lock())) \
+		and not _zeri_nova_casting() and charging == null and super.can_attack()
 
 
 func crowd_control_immune() -> bool:
-	return sion != null and sion.action == SionKit.CHARGE
+	return sion != null and sion.action in [SionKit.CHARGE, SionKit.LEAP]
 
 
 func land_attack(t, dmg: float, crit := false, a = null, pierce := false, shot_dir := Vector2.ZERO) -> void:
-	if sion != null and sion.form == SionKit.ZOMBIE and is_instance_valid(t) and not t.is_ward and not t.is_structure:
-		var bonus: float = t.stats.max_hp * 0.10
-		dmg += bonus if t.is_champion else minf(bonus, 75.0)
+	var bonus := 0.0
+	if sion != null and sion.form == SionKit.ZOMBIE and is_instance_valid(t) and not t.is_ward \
+			and not (t is Tower and not t.is_inhibitor and not t.is_nexus):
+		bonus = t.stats.max_hp * 0.10
+		bonus = bonus if t.is_champion else minf(bonus, 75.0)
+	if sion != null:
+		sion.lifesteal_heal = true
 	super.land_attack(t, dmg, crit, a, pierce, shot_dir)
+	if sion != null:
+		sion.lifesteal_heal = false
+	if bonus > 0.0 and is_instance_valid(t) and not t.dead:
+		t.take_damage(bonus, self, "physical", {"proc": true, "vfx": "none", "col": SionKit.IMPACT_COLOR})
+
+
+func heal(amount: float, _source = null, show := true, convert := true) -> float:
+	if sion != null and sion.form == SionKit.ZOMBIE and not sion.lifesteal_heal:
+		var boost := float(stats.get("heal_received", 0.0))
+		amount *= maxf(boost, 0.0) / maxf(1.0 + boost, 0.01)
+	return super.heal(amount, _source, show, convert)
 
 
 func attack_reach(t) -> float:
@@ -2973,8 +2999,17 @@ func die(killer = null) -> void:
 		damagers.clear()
 		last_champion_hit = null
 		sion.form = SionKit.ALIVE
-		world.fx("death", {"p": global_position, "r": radius, "c": color, "k": kind, "v": net_id})
+		sion.crumbled = true
+		sion.fx("z_crumble")
+		death_fx(killer)
 		return
+	if sion != null and not dead:
+		var furnace := sion.shield() if recasts.has("w") else {}
+		if not furnace.is_empty() and furnace.amount > 0.0:
+			var wab: Dictionary = def.abilities.w.recast
+			sion.detonate(wab, _make_ctx(wab, global_position, 0))
+		if sion.action in [SionKit.CHARGE, SionKit.LEAP]:
+			sion.end_rush("death")
 	super.die(killer)
 
 
@@ -2992,6 +3027,7 @@ func _update_statuses(delta: float) -> void:
 		_close_recast("w")
 	elif not furnace.is_empty() and furnace.amount <= 0.0 and recasts.has("w"):
 		_close_recast("w")
+		sion.fx("w_break")
 
 
 func _tick_homeguard() -> void:
@@ -3079,7 +3115,7 @@ func net_state() -> PackedFloat32Array:
 	var f := flags
 	if recall_timer > 0.0:
 		f |= F_RECALL
-	if casting != null or (sion != null and sion.action == SionKit.SMASH):
+	if casting != null or (sion != null and sion.action in [SionKit.SMASH, SionKit.STARTUP]):
 		f |= F_CAST
 	if energy >= 100.0 and trig_by_event.has("energized"):
 		f |= F_ENERGIZED
@@ -3111,7 +3147,8 @@ func net_state() -> PackedFloat32Array:
 	if char_id == "zeri":
 		s.append(zeri_charge)
 	if sion != null:
-		s.append_array([sion.form, sion.action, float(sion.surge_used), sion.bonus_health, sion.rise_left, sion.elapsed])
+		s.append_array([sion.form, sion.action, float(sion.surge_used), sion.bonus_health, sion.rise_left, sion.elapsed,
+			float(sion.crumbled)])
 	var spell_codes := Game.summoners.keys()
 	spell_codes.sort()
 	for i in 2:
@@ -3306,14 +3343,15 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 	if char_id == "zeri" and o + JUNGLE_BUFFS.size() < s.size():
 		zeri_charge = s[o + JUNGLE_BUFFS.size()]
 	o += JUNGLE_BUFFS.size() + (1 if char_id == "zeri" else 0)
-	if sion != null and o + 6 <= s.size():
+	if sion != null and o + 7 <= s.size():
 		sion.form = int(s[o])
 		sion.action = int(s[o + 1])
 		sion.surge_used = s[o + 2] > 0.5
 		sion.bonus_health = s[o + 3]
 		sion.rise_left = s[o + 4]
 		sion.elapsed = s[o + 5]
-		o += 6
+		sion.crumbled = s[o + 6] > 0.5
+		o += 7
 	if o + 6 <= s.size():
 		var spell_codes := Game.summoners.keys()
 		spell_codes.sort()

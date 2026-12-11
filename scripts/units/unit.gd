@@ -1006,6 +1006,8 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			self.rune_state.defend(src, info, hit, dtype)
 		elif self is Champion and self.rune_state != null:
 			self.rune_state.check_orb(float(info.amount), dtype)
+		if self is Champion and src is Unit:
+			RuneState.bond_of_stone(self, src, info, hit)
 		var vars := _hit_vars(hit, amount, dtype, before_mit)
 		vars["dmg_info"] = info
 		vars["_victim"] = self
@@ -1072,6 +1074,8 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 	var raw_dealt := before_mit
 	if src is Champion and src.rune_state != null:
 		src.rune_state.dealt(self, dealt, hit)
+	if is_champion and src is Champion and src.team != team and hit.get("attack", false) and not statuses.is_empty():
+		RuneState.stoneborn_heal(src, self)
 	if self is Champion and self.rune_state != null and src is Unit and src.team != team:
 		self.rune_state.grasp_combat()
 	if self is Champion and self.rune_state != null and src is Champion and src.team != team and hp > 0.0:
@@ -1139,6 +1143,8 @@ func heal(amount: float, _source = null, show := true, convert := true) -> float
 	if dead or puppet or amount <= 0.0:
 		return 0.0
 	amount *= 1.0 + stats.get("heal_received", 0.0)
+	if _source is Champion and _source.rune_state != null and _source.rune_state.has(6363):
+		amount *= 1.1
 	if self is Champion and self.rune_state != null and self.rune_state.has(8453):
 		amount *= 1.05
 	if hp < stats.max_hp * 0.4 and ((self is Champion and self.rune_state != null and self.rune_state.has(8453)) or (_source is Champion and _source.rune_state != null and _source.rune_state.has(8453))):
@@ -1164,6 +1170,8 @@ func heal(amount: float, _source = null, show := true, convert := true) -> float
 	hp = minf(hp + amount, stats.max_hp)
 	if self is Champion and self.rune_state != null:
 		self.rune_state.sustain(hp - before)
+	if _source is Champion and _source.rune_state != null and hp > before:
+		_source.rune_state.windspeaker(self)
 	if self is Champion and self.rune_state != null and self.rune_state.has(9102) and is_instance_valid(_source):
 		var excess := maxf(before + amount - float(stats.max_hp), 0.0) * lerpf(0.40, 1.0, self.rune_state.progress())
 		if excess > 0.0:

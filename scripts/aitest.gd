@@ -63,8 +63,8 @@ func _report() -> void:
 	for c in world.champions.values():
 		var b: BotBrain = c.brain
 		var per: Dictionary = _casts.get(c.net_id, {})
-		print("[aitest]   %-8s %-10s %-9s %-8s %-10s lane=%2d lvl=%2d k/d/a=%d/%d/%d cs=%3d gold=%5d hp=%4d/%4d mode=%s casts=q%d w%d e%d r%d items=%s" % [c.player_name, c.char_id,
-			c.bot_difficulty if c.is_bot else "player", c.bot_position, c.bot_personality, c.bot_lane, c.level, c.kills, c.deaths, c.assists, c.cs, c.gold, c.hp, c.stats.max_hp,
+		print("[aitest]   %-8s %-10s %-9s %-8s lane=%2d lvl=%2d k/d/a=%d/%d/%d cs=%3d gold=%5d hp=%4d/%4d mode=%s casts=q%d w%d e%d r%d items=%s" % [c.player_name, c.char_id,
+			c.bot_difficulty if c.is_bot else "player", c.bot_position, c.bot_lane, c.level, c.kills, c.deaths, c.assists, c.cs, c.gold, c.hp, c.stats.max_hp,
 			b.mode if b != null else "-", per.get("q", 0), per.get("w", 0), per.get("e", 0), per.get("r", 0),
 			str(c.items.filter(func(x): return x != null).map(func(x): return x.id))])
 

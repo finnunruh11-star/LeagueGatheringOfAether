@@ -30,14 +30,24 @@ const TREES := {
 }
 
 const LEGACY := {
-	"Precision": {1: [[9102, "Overheal", "Excess healing becomes a shield."]], 2: [[9107, "Legend: Tenacity", "Farming and takedowns build tenacity."]]},
+	"Precision": {
+		0: [[6162, "Fervor of Battle", "Hitting champions builds Fervor. Your basic attacks deal bonus physical damage to champions per stack."],
+			[6161, "Warlord's Bloodlust", "Your basic attacks against champions gain life steal, more the lower your health."]],
+		1: [[9102, "Overheal", "Excess healing becomes a shield."]], 2: [[9107, "Legend: Tenacity", "Farming and takedowns build tenacity."]]},
 	"Domination": {
-		0: [[8124, "Predator", "Activate your boots to accelerate while chasing a champion and empower your first hit."]],
+		0: [[6362, "Thunderlord's Decree", "Your third attack or ability on a champion within five seconds calls down lightning on them and nearby enemies."],
+			[8124, "Predator", "Activate your boots to accelerate while chasing a champion and empower your first hit."]],
 		2: [[8136, "Zombie Ward", "Killing enemy wards raises friendly wards and builds adaptive force."], [8120, "Ghost Poro", "Expired wards leave a scout that grants vision and builds adaptive force."], [8138, "Eyeball Collection", "Champion and ward takedowns build adaptive force."]],
 		3: [[8134, "Ingenious Hunter", "Unique takedowns increase item haste."], [8132, "Ravenous Hunter", "Gain omnivamp for each unique champion takedown."]]},
 	"Sorcery": {0: [[8231, "Phase Rush", "Land three distinct attacks or abilities in four seconds to gain speed and slow resistance."]],
 		1: [[8225, "Nullifying Orb", "Magic damage that would put you below 30% health grants a magic shield."], [8243, "The Ultimate Hat", "Reduce your ultimate cooldown; casting it stacks further reduction."]]},
-	"Resolve": {2: [[8430, "Iron Skin", "Gain armor. Healing and shielding can briefly increase it further."], [8435, "Mirror Shell", "Gain magic resistance. Healing and shielding can briefly increase it further."], [8472, "Chrysalis", "Start with extra health. After four takedowns, trade it for adaptive force."]]},
+	"Resolve": {
+		0: [[6264, "Courage of the Colossus", "Stunning, rooting or knocking up a champion shields you, more for each nearby enemy champion."],
+			[6265, "Stoneborn Pact", "Gain health. Champions you impair are branded: allied champions heal when they attack them."],
+			[6262, "Strength of the Ages", "Nearby siege minion and large monster deaths grant permanent health; once full, they heal you."],
+			[6263, "Bond of Stone", "Take less damage, and take part of the champion damage dealt to nearby allied champions."],
+			[6363, "Windspeaker's Blessing", "Your heals and shields are stronger, and they give allies armor and magic resistance."]],
+		2: [[8430, "Iron Skin", "Gain armor. Healing and shielding can briefly increase it further."], [8435, "Mirror Shell", "Gain magic resistance. Healing and shielding can briefly increase it further."], [8472, "Chrysalis", "Start with extra health. After four takedowns, trade it for adaptive force."]]},
 	"Inspiration": {
 		0: [[8359, "Kleptomancy", "Your next champion attack after casting grants gold and can also grant a consumable."], [8358, "Prototype: Omnistone", "Randomly borrow other keystones and roll again after using one."]],
 		1: [[8323, "Future's Market", "Buy on credit after two minutes, paying a fee when you enter debt."], [8324, "Perfect Timing", "Unlock a one-use Stopwatch after six minutes and shorten defensive item cooldowns."]],
@@ -58,7 +68,9 @@ const PATCHES := {
 	8435: "8.5", 8472: "8.9", 8429: "12.9", 8444: "12.13", 8473: "8.5", 8451: "9.7", 8453: "7.24", 8242: "12.13",
 	8351: "13.14", 8359: "7.23", 8360: "25.13", 8358: "10.3", 8369: "14.11", 8306: "7.22", 8304: "8.2",
 	8324: "8.3", 8321: "26.2", 8323: "13.16", 8317: "9.5", 8313: "26.2", 8352: "8.21", 8345: "11.10",
-	8347: "11.1", 8410: "10.12", 8339: "8.3", 8316: "26.14"
+	8347: "11.1", 8410: "10.12", 8339: "8.3", 8316: "26.14",
+	# Season 2016-2017 keystone masteries (before Runes Reforged), each at its strongest patch.
+	6162: "6.1", 6161: "6.4", 6362: "6.1", 6264: "6.22", 6265: "7.5", 6262: "6.3", 6263: "6.1", 6363: "5.24"
 }
 
 const HISTORICAL_TOOLTIPS := {
@@ -77,7 +89,15 @@ const HISTORICAL_TOOLTIPS := {
 	8304: "Get boots at ten minutes, 30 seconds earlier per takedown, with bonus speed and a cheaper upgrade.",
 	8313: "Receive usable elixirs at levels 3, 6, and 9.",
 	8352: "Potions, biscuits and elixirs last longer and give movement speed during their effects.",
-	8345: "Receive three biscuits that restore missing health and mana, and permanently increase mana when used or sold."
+	8345: "Receive three biscuits that restore missing health and mana, and permanently increase mana when used or sold.",
+	6162: "Hitting enemy champions builds Fervor for 6 seconds, up to 8 stacks: 2 per melee attack or ability hit (abilities at most every 2 seconds), 1 per ranged attack. Your basic attacks against champions deal 0.9-14 (by level) bonus physical damage per stack.",
+	6161: "Your basic attacks against champions gain up to 20% life steal, based on your missing health (full at 80% missing). Half as much against minions.",
+	6362: "Hit an enemy champion 3 times with attacks or abilities within 5 seconds: lightning strikes them and enemies near them for 10-180 (by level) (+30% bonus AD) (+10% AP) magic damage. 20 second cooldown.",
+	6264: "Stunning, rooting or knocking up an enemy champion shields you for 20-190 (by level) plus 7% of your maximum health for each nearby enemy champion, for 4 seconds. 30 second cooldown.",
+	6265: "Gain 5% maximum health. Enemy champions you impair are branded for 4 seconds. Allied champions who attack them heal 2 + 1% of your maximum health on hit and 3 + 1.5% over 2 seconds (half if you are ranged).",
+	6262: "Siege minions and large monsters your team kills near you grant 20 and 10 permanent health, up to 300. After that, they restore 6% of your maximum health.",
+	6263: "Take 4% less damage. 6% of the damage enemy champions deal to nearby allied champions is redirected to you, unless that would take you below 5% health.",
+	6363: "Your heals and shields are 10% stronger. Your heals and shields on allies also give them 5-22 armor and 2.5-11 magic resistance (by the higher level of you two) for 3 seconds."
 }
 const SHARDS := [
 	[[5008, "Adaptive Force", "+9 adaptive force."], [5005, "Attack Speed", "+10% attack speed."], [5007, "Ability Haste", "+8 ability haste."]],

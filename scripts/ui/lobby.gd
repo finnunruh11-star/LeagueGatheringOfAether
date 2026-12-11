@@ -284,8 +284,7 @@ func _refresh() -> void:
 		row.add_child(name_btn)
 		if bool(p.get("bot", false)):
 			_difficulty_picker(row, pid, p)
-			_bot_picker(row, pid, p, "position")
-			_bot_picker(row, pid, p, "personality")
+			_bot_picker(row, pid, p)
 		if can_edit:
 			UiKit.button(row, "Team", func(): Game.request_change("team", 1 - int(p.team), pid if pid != me else 0))
 		if Game.is_host() and p.bot:
@@ -377,28 +376,21 @@ func _difficulty_picker(row: Control, pid: int, p: Dictionary) -> void:
 	row.add_child(o)
 
 
-## A bot's position or personality (host can change it).
-func _bot_picker(row: Control, pid: int, p: Dictionary, key: String) -> void:
-	var pos := key == "position"
-	var values: Array = BotBrain.POSITIONS if pos else BotBrain.PERSONALITIES
-	var labels: Dictionary = BotBrain.POSITION_LABELS if pos else BotBrain.PERSONA_LABELS
-	var cur: String = BotBrain.position_name(p.get(key, "")) if pos else BotBrain.persona_name(p.get(key, ""))
+## A bot's position (host can change it).
+func _bot_picker(row: Control, pid: int, p: Dictionary) -> void:
+	var values: Array = BotBrain.POSITIONS
+	var labels: Dictionary = BotBrain.POSITION_LABELS
+	var cur: String = BotBrain.position_name(p.get("position", ""))
 	if not Game.is_host():
 		UiKit.label(row, labels[cur])
 		return
 	var o := OptionButton.new()
-	o.tooltip_text = "Bot position (on maps with those lanes)" if pos else "Bot personality"
+	o.tooltip_text = "Bot position (on maps with those lanes)"
 	for i in values.size():
 		o.add_item(labels[values[i]])
-		if not pos:
-			o.set_item_tooltip(i, BotBrain.PERSONA_TIPS[values[i]])
 		if values[i] == cur:
 			o.select(i)
-	o.item_selected.connect(func(i: int):
-		if not pos:
-			Game.prefs.bot_personality = values[i]
-			Game.save_settings()
-		Game.request_change(key, values[i], pid))
+	o.item_selected.connect(func(i: int): Game.request_change("position", values[i], pid))
 	row.add_child(o)
 
 

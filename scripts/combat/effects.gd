@@ -772,6 +772,8 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				var amt: float = num(e.get("amount"), ctx, 100.0) * rmult * (1.0 + u.stats.get("heal_received", 0.0))
 				if c:
 					amt *= 1.0 + c.stats.get("heal_power", 0.0)
+					if c is Champion and c.rune_state != null and c.rune_state.has(6363):
+						amt *= 1.1
 					if c is Champion and c.rune_state != null and c.rune_state.has(8224) and ctx.get("src_slot") == "r":
 						amt *= 1.14
 				if u is Champion and u != c and u.rune_state != null and u.rune_state.has(8453):

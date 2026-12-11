@@ -3,7 +3,11 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Root = (Resolve-Path -LiteralPath $Root).Path
 $revision = 'a0bee213c7849bd70a58d99dd651de8d767773ec'
-$packs = 'g', 'wynn', 'hackan', 'margulon', 'lilly', 'link', 'sion'
+$packs = 'g', 'wynn', 'hackan', 'margulon', 'lilly', 'link'
+# Sion is bundled with local timing changes; never replace it with the archived snapshot.
+if (-not (Test-Path -LiteralPath (Join-Path $Root 'characters\sion\character.json'))) {
+    throw 'Bundled Sion is missing. Restore characters\sion from this game version before launching.'
+}
 $cache = Join-Path $Root '.godot'
 $stamp = Join-Path $cache 'character_packs.txt'
 $missing = @($packs | Where-Object {

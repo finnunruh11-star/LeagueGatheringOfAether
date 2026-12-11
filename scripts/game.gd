@@ -16,7 +16,7 @@ signal suggestion_status_changed(text: String)
 const CharacterSuggestions = preload("res://scripts/character_suggestions.gd")
 const Mayhem = preload("res://scripts/mayhem.gd")
 const ARURF_MAP_ID := "arurf"
-const PROTOCOL := 13
+const PROTOCOL := 14
 const DEFAULT_PORT := 7777
 const MAX_APPROVED_SUGGESTIONS := 8
 const SUGGESTION_INTERVAL_MS := 3000
@@ -842,9 +842,6 @@ func _apply_change(pid: int, key: String, value) -> void:
 		"position":
 			if bool(players[pid].get("bot", false)):
 				players[pid].position = BotBrain.position_name(value)
-		"personality":
-			if bool(players[pid].get("bot", false)):
-				players[pid].personality = BotBrain.persona_name(value)
 	_broadcast_lobby()
 
 
@@ -870,7 +867,7 @@ func add_bot(team: int, difficulty := "") -> void:
 	var cid: String = ids[randi() % ids.size()]
 	players[_next_bot] = {"name": "Bot %d" % -_next_bot, "team": team, "character": cid, "bot": true,
 		"summoners": default_summoners(cid), "difficulty": BotBrain.level_name(difficulty if difficulty != "" else prefs.bot_difficulty),
-		"position": "auto", "personality": BotBrain.persona_name(prefs.get("bot_personality", "standard"))}
+		"position": "auto"}
 	if uses_random_draft(settings.map):
 		_deal_champion_cards(_next_bot)
 	_next_bot -= 1

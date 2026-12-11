@@ -102,6 +102,8 @@ var _steer_sent := Vector2.ZERO    # last WASD direction sent to the host
 var _press_slot := ""   # a "press_cast" ability whose key is held (its release sends "slot_release")
 var _sion_q_held := false
 var _sion_steer_timer := 0.0
+var _cam_follow_t := 0.0
+var _cam_follow_lead := 0.0
 var soft_target: Unit = null       # Action controls: the enemy an attack goes for right now (white marker)
 var aiming := false                # Action controls: right mouse held - attacks and skills go where you point
 var _attack_held := false          # Action controls: left mouse held for attacks
@@ -258,7 +260,7 @@ func begin() -> void:
 		var c: Champion = spawn("champion", {"peer": pid, "team": t, "character": p.character, "name": p.name, "gold": start_gold,
 			"bot": bool(p.get("bot", false)) or gone, "difficulty": str(p.get("difficulty", "normal")),
 			"pos": map.spawn_point(t) + off, "lane": role, "summoners": sums, "runes": p.get("runes", {}),
-			"position": roles[pid].position, "personality": str(p.get("personality", "standard"))})
+			"position": roles[pid].position})
 		for k in int(map.data.get("start_level", 1)) - 1:
 			c.cheat("level")
 		if mayhem:
@@ -561,6 +563,11 @@ func _play_fx(kind: String, data: Dictionary) -> void:
 					"color": Color(1.0, 0.85, 0.25), "size": 18, "dur": 0.9})
 				fx_layer.add_child(g)
 				_sfx("coin", data.p, -16.0)
+			return
+		"cam_follow":
+			if local_champion != null and int(data.get("v", 0)) == local_champion.net_id:
+				_cam_follow_t = float(data.get("dur", 1.0)) if bool(data.get("on", false)) else 0.0
+				_cam_follow_lead = float(data.get("lead", 0.0))
 			return
 		"camera":
 			if local_champion != null and int(data.get("v", 0)) == local_champion.net_id:
@@ -1361,6 +1368,11 @@ func on_unit_died(u: Unit, killer) -> void:
 		for ch in champions.values():
 			if ch.team != u.team and not ch.dead and ch.rune_state != null and ch.rune_state.has(8451) and ch.global_position.distance_to(u.global_position) <= 1400:
 				ch.rune_state.count("growth")
+		var killer_team: int = killer.team if is_instance_valid(killer) and killer is Unit else -1
+		for ch in champions.values():
+			if ch.team == killer_team and ch.team != u.team and not ch.dead and ch.rune_state != null \
+					and ch.rune_state.has(6262) and ch.global_position.distance_to(u.global_position) <= 1400:
+				ch.rune_state.strength_of_ages(u)
 	var credit = killer
 	if is_instance_valid(credit) and credit is Summon and is_instance_valid(credit.owner_unit):
 		credit = credit.owner_unit
@@ -2114,7 +2126,7 @@ func _cast(slot: String, at := Vector2.INF, tid_override := -1) -> void:
 		return
 	var m := at if at.is_finite() else (cursor_world() if action_mode() else get_global_mouse_position())
 	if c.sion != null and slot in Champion.SLOTS:
-		if c.sion.form == SionKit.ZOMBIE or (slot == "r" and c.sion.action == SionKit.CHARGE):
+		if c.sion.form == SionKit.ZOMBIE or c.sion.action == SionKit.CHARGE:
 			send_command("cast", [slot, m, 0])
 			return
 	var tid := 0
@@ -2274,6 +2286,11 @@ func _process(delta: float) -> void:
 		# an ability (e.g. Clorinde's R) points the caster's camera at its target for a moment
 		_cam_focus_t -= delta
 		camera.global_position = camera.global_position.lerp(focus.global_position, minf(16.0 * delta, 1.0))
+		_cam_return = 0.3
+	elif _cam_follow_t > 0.0 and local_champion != null and not local_champion.dead:
+		_cam_follow_t -= delta
+		var lead := Vector2.from_angle(local_champion.face_angle) * _cam_follow_lead
+		camera.global_position = camera.global_position.lerp(local_champion.global_position + lead, minf(16.0 * delta, 1.0))
 		_cam_return = 0.3
 	elif (cam_locked or _cam_hold) and local_champion != null:
 		_cam_return = maxf(_cam_return - delta, 0.0)

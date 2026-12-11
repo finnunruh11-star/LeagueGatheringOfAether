@@ -9,16 +9,36 @@ matching gameplay kits included in this game version. Updating only their charac
 folders in an older game is not enough: pull this game too, then run **Play.bat**.
 Keep each pack directly under `characters/` (for example `characters/margulon/character.json`).
 **Play.bat installs the matching G., Wynn, Hackan, Margulon, Lilly, Link and Sion
-packs automatically.** Both players only need to pull this game and run it.
+packs automatically, except Sion, whose updated pack is bundled with this branch.**
+Both players only need to pull this same game version and run it.
 The first launch after a pack update needs internet; subsequent launches work offline.
 Archive extraction supports older Windows .NET Framework installations, without
 requiring a PowerShell upgrade.
-Clorinde and Sir Bonk stay at the versions bundled with the game. Existing versions of
+Clorinde, Sir Bonk and the locally updated Sion stay at the versions bundled with the game. Existing versions of
 replaced packs are preserved under `.godot/character-backups/`; other packs are untouched.
 With those five packs installed, the focused integration check is
 `godot --headless --path . res://tests/custom_character_support.tscn`.
 
 Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
+
+### Local fixes in progress
+- Rune feedback includes the historical keystones, PTA stack/exposure markers,
+  Bone Plating's three consumable plates, and Demolish's tower charge, ready marker
+  and correctly targeted empowered-hit burst. Damage procs, shields and movement
+  keystones have dedicated procedural effects; passive/stat and utility choices use
+  their HUD, status, ward or selection feedback rather than invented explosions.
+  Visuals are original, League-inspired rendering, not identical official assets.
+- Sion retains the artwork and sheet dimensions from CusOba-Characters. His native
+  kit uses the reviewed Scion patch-12.8 timing, Q cone, W radius, E hitbox, R
+  steering/leap, zombie decay and action locks. Contact-frame metadata is adapted
+  to his existing sheets; the shared installer must not replace this bundled pack.
+- Bot configuration is lane/position plus Brick, Normal or Scripting intelligence;
+  personality presets and their command-line overrides are removed.
+
+Focused checks:
+`godot_console --headless --path . res://tests/rune_feedback.tscn -- --compact=0`,
+`godot_console --headless --path . res://tests/bot_configuration.tscn -- --compact=0`,
+and `godot_console --headless --path . -- --auto=practice --map=arena --char=sion --selftest=sion --compact=0`.
 
 ## Beginner guides
 
@@ -119,8 +139,9 @@ Each bot in the lobby has a difficulty (the host picks it next to the bot; new b
 Bots understand abilities by reading their effects (`scripts/ai/bot_kit.gd`), so custom characters
 work too; the bundled ones also have curated builds and skill orders.
 
-### Bot positions and personalities
-Next to its difficulty, every bot has a **position** and a **personality** (host picks them in the lobby).
+### Bot lanes and intelligence
+Each bot has only a **position** and **difficulty/intelligence** (host picks them in the lobby).
+Difficulty remains Brick, Normal or Scripting. There are no personality presets.
 
 | Position | |
 |---|---|
@@ -128,16 +149,6 @@ Next to its difficulty, every bot has a **position** and a **personality** (host
 | Toplane / Midlane / ADC | goes to that lane (on maps that have it) |
 | Jungle | jungles (maps with a jungle) |
 | Support | sticks to its ADC, leaves the farm, helps allies fighting nearby |
-
-| Personality | |
-|---|---|
-| Standard | baseline |
-| Teamplayer | supportive: joins allies' fights, peels for them, bolder with them around |
-| E-Kitten | takes no resources (no farm, no kills), follows the richest ally and pushes them up; enchanter items |
-| Draven | only cares about itself: steals kills, holds its damage until it can kill alone, ignores allies and their calls, and ? pings them while dead |
-| Loner | keeps a bit of distance from teammates and stays in its own lane |
-| Mastermind | macro first: towers, objectives, invades the enemy jungle when it's safe; avoids even skirmishes; pings On My Way, Assist Me and jungle timers |
-| Goofball | plays for clips: off-meta builds (AP on AD champions...), level 1 invades, flashy Flash plays, wanders lanes - but reacts and dodges a bit better to make up for it |
 
 Normal and Scripting bots also play by their champion's **class** (`BotKit.CLASSES`, or
 `"rules": {"class": ...}` in character.json): assassins pick off low-health squishies and wait until
