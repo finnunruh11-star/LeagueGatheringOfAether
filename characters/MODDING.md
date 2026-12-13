@@ -862,7 +862,9 @@ Without a sprite you get a colored circle. Options:
 Only `idle` is required. See `honk_lord/` for a working example.
 
 Sheets (PNG or WebP) are not loaded until a match needs the character, and then in the background, so a big set
-of sheets doesn't slow the game's start. The game also keeps a compressed copy of each sheet for the graphics
+of sheets doesn't slow startup. Selected sheets are prepared on the post-select loading screen, before
+anyone can play. Small explicit portraits are preferable for the lobby; otherwise a symbol/cached preview
+is used without decoding the idle sheet. The game can keep compressed copies for the graphics
 card (README, "Loading"): nothing to do for you, but leave a pixel or two of empty space between frames so
 neighbours don't bleed into each other.
 

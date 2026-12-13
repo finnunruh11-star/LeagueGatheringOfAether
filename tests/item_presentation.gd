@@ -21,8 +21,8 @@ func _ready() -> void:
 	Content.wait_for_sprites = true
 	Game.cmdline.merge({"auto": "practice", "map": "rift", "char": "sion", "compact": "1" if shots.is_empty() else "0"}, true)
 	add_child(load("res://scenes/main.tscn").instantiate())
-	await frames(36)
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null: return
 	champion = world.local_champion
 	world.started = false
 	check(Game.content_errors.is_empty(), "roster loads without errors")

@@ -24,9 +24,8 @@ func _ready() -> void:
 	Game.cmdline.merge({"auto": "practice", "map": "rift", "char": "sion", "compact": "0"}, true)
 	var main_scene: Node = load("res://scenes/main.tscn").instantiate()
 	add_child(main_scene)
-	for i in 36:
-		await get_tree().physics_frame
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null: return
 	world.started = false
 	test_presets()
 	test_handicaps()

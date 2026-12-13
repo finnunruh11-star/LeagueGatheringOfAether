@@ -77,8 +77,8 @@ func finish_strike() -> void:
 func _ready() -> void:
 	Game.cmdline = {"auto": "practice", "map": "arena", "char": "shadowsniper"}
 	add_child(load("res://scenes/main.tscn").instantiate())
-	await frames(36)
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null: return
 	ch = world.local_champion
 	ch.rune_state = null
 	ch.max_ranks()

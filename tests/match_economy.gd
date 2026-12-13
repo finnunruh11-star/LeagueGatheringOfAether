@@ -58,9 +58,8 @@ func _ready() -> void:
 	Content.wait_for_sprites = true
 	Game.cmdline.merge({"auto": "practice", "map": "rift", "char": "wynn", "compact": "0"}, true)
 	add_child(load("res://scenes/main.tscn").instantiate())
-	for i in 36:
-		await get_tree().physics_frame
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null: return
 	a = world.local_champion
 	b = world.spawn("champion", {"peer": 9401, "team": 0, "character": "g", "name": "Ally",
 		"pos": Vector2(3000, 10000)})

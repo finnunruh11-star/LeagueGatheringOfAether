@@ -99,19 +99,28 @@ changed since the last one (`tools/import_stamp.ps1` takes the fingerprint); oth
 straight away. Whatever is written after it goes to the game: `Play.bat --perf`, `Play.bat --models`.
 
 ### Loading
-- **Characters** are read at launch, but their sprite sheets are only loaded when a match needs them, in the
-  background: a champion whose art is still on the way is drawn as its plain circle, and the HUD says
-  *Loading characters... N%*. Only the characters of the current match stay in video memory.
+- **Startup** reads character metadata, small icons and previews, not full gameplay sheets, sounds or models.
+  A missing portrait uses a champion symbol until its small portrait has been cached after match loading.
+  Joining still reads the raw shared files for content verification/transfer; it does not decode their sheets.
+- **After champion select**, a dedicated loading screen prepares the chosen map and selected champions,
+  including summons, models, effects and item artwork. Each player has a percentage and current stage.
+  The host waits for **every connected human, including itself**; bots use the host's loading progress.
+  There is no timeout that silently starts an unfinished match. Errors stay visible; the host can return
+  everyone to the lobby, or a guest can leave. Disconnected players become bots without blocking the others.
+  Cancelling stops pending preparation, and old-match progress cannot release a new match.
+  All peers need **protocol 21**.
 - **Compact character textures** (Settings > Display, on by default): the game keeps a copy of every sheet in
   the graphics card's own compressed format (BPTC). Such a copy takes a quarter of the video memory, loads
-  several times faster than the image file and looks a touch softer up close. The copies are made in the
-  background while you are in the menu or the lobby - the menu shows the progress, all bundled characters
-  take a few minutes, once - and a sheet that has none yet is loaded the old way. They live in Godot's user
+  several times faster than the image file and looks a touch softer up close. Existing copies are used
+  when a selected sheet is needed; missing copies no longer trigger all-champion compression in the lobby.
+  A sheet that has none yet is decoded for the loading screen. Copies live in Godot's user
   folder under `cache/sheets` (delete the folder at any time; it is made again). `Play.bat --compact_now`
   makes all of them in one go, `--compact=0` runs without them.
 - **Maps**: how a map's cliffs, trees and ground clutter are laid out is worked out the first time the map is
   played and kept under `cache/map_art` in the user folder; it is made again when the map or the scripts that
-  lay it out change.
+  lay it out change. Layout generation runs on a worker; rendering/baking stays on the main thread, behind
+  the loading screen. Twisted Treeline uses a colder, darker haunted palette, bare trees, low mist and spirit
+  motes without adding downloaded gameplay art.
 
 **Practice** starts an offline lobby: add bots to either team, pick a map, start.
 The *Training Arena* map has dummies that show your DPS.
@@ -394,7 +403,7 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
   as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
   this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
-  All multiplayer peers need this update (protocol 20).
+  All multiplayer peers need the current update (protocol 21).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
@@ -608,7 +617,7 @@ Sources: [Treeline](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline),
 and [official 9.22 item facts](https://ddragon.leagueoflegends.com/cdn/9.22.1/data/en_US/item.json).
 Regenerate the fact-only catalog with
 `node tools/build_treeline_items.js <downloaded-9.22-item-json>`.
-All multiplayer peers need this update (**protocol 20**).
+All multiplayer peers need the current update (**protocol 21**).
 Focused verification: `godot_console --headless --path . --fixed-fps 60 res://tests/twisted_treeline.tscn --quit-after 600`.
 
 `maps/*.json`: size, walls, spawn, nexus, lanes (lists of points from blue to red),

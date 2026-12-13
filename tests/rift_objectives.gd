@@ -17,9 +17,8 @@ func _ready() -> void:
 	Content.wait_for_sprites = true
 	Game.cmdline.merge({"auto": "practice", "map": "rift", "char": "wynn", "compact": "0"}, true)
 	add_child(load("res://scenes/main.tscn").instantiate())
-	for i in 36:
-		await get_tree().physics_frame
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null: return
 	world.started = false
 	player = world.local_champion
 	player.rune_state = null

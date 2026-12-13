@@ -29,8 +29,8 @@ func _ready() -> void:
 	Content.wait_for_sprites = true
 	Game.cmdline = {"auto": "practice", "map": "arena", "char": "margulon", "compact": "0"}
 	add_child(load("res://scenes/main.tscn").instantiate())
-	await frames(36)
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null: return
 	caster = world.local_champion
 	check(Game.content_errors.is_empty(), "published packs load without unknown effects")
 	if caster == null or caster.char_id != "margulon":

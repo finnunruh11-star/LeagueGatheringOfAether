@@ -141,6 +141,10 @@ static func usable(sprite_info) -> bool:
 	return enabled() and sprite_info is Dictionary and sprite_info.get("model") is Dictionary
 
 
+static func prepare(sprite_info) -> bool:
+	return not usable(sprite_info) or _template(sprite_info.model) != null
+
+
 ## Frees the models read so far (they are kept outside the scene tree).
 static func clear() -> void:
 	for key in _templates:

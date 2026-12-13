@@ -58,7 +58,7 @@ var _room_job := {}              # the worker thread measuring it: {task, key, r
 static var _room_cache := {}     # hash of a terrain grid -> its _room, kept from match to match
 
 
-func build(d: Dictionary) -> void:
+func build(d: Dictionary, visuals := true) -> void:
 	data = d
 	size = _v(d.get("size"), size)
 	var m = d.get("mirror", true)
@@ -166,9 +166,10 @@ func build(d: Dictionary) -> void:
 	_build_sight()
 	if Perf.on:
 		pt = Perf.step("match:   map sight grid", pt, "%d x %d cells" % [sight_cols, sight_rows])
-	var art := MapArt.new()
-	add_child(art)
-	art.build(self)
+	if visuals:
+		var art := MapArt.new()
+		add_child(art)
+		art.build(self)
 	if Perf.on:
 		Perf.step("match:   map art", pt)
 

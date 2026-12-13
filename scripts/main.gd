@@ -49,10 +49,18 @@ func _on_match_started(cfg: Dictionary) -> void:
 	var w := World.new()
 	w.name = "World%d" % int(cfg.id)
 	_set_screen(w)
-	w.start(cfg)
+	Game.world = w
+	var loading := preload("res://scripts/ui/match_loading.gd").new()
+	loading.world = w
+	ui_layer.add_child(loading)
+	w.start.call_deferred(cfg)
 	# The test harnesses are only loaded when asked for: together they are a tenth of all the scripts.
 	for test in Game.TEST_HARNESSES:
 		if Game.cmdline.has(test):
+			while not w.started and not w.closing:
+				await get_tree().process_frame
+			if w.closing:
+				return
 			add_child(load("res://scripts/%s.gd" % test).new())
 
 
@@ -230,6 +238,7 @@ func _report() -> void:
 		print("[auto] no match running. players=", Game.players.size(), " chars=", Game.characters.size())
 		return
 	print("[auto] time=%.1f fps=%d entities=%d units=%d kills=%s ended=%s server=%s" % [w.time, Engine.get_frames_per_second(), w.entities.size(), w.units.size(), str(w.kills), str(w.ended), str(w.is_server)])
+	print("[auto]   match=%d loaded=%s started=%s loading=%s" % [int(w.config.id), str(w.loaded), str(w.started), str(Game.loading_players)])
 	var standing := [0, 0]
 	for s in w.structures:
 		if not s.dead and s.team <= 1:

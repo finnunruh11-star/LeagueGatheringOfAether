@@ -17,9 +17,8 @@ func _ready() -> void:
 			shots = arg.trim_prefix("--treeline_shots=")
 	Game.cmdline.merge({"auto": "practice", "map": "twisted_treeline", "char": "sion", "compact": "1" if shots == "" else "0"}, true)
 	add_child(load("res://scenes/main.tscn").instantiate())
-	for i in 36:
-		await get_tree().physics_frame
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null: return
 	world.started = false
 	check(Game.maps.has("twisted_treeline") and world.config.map == "twisted_treeline", "map is discovered and starts from the normal launcher")
 	check(not world.hud.top_label.text.contains("Drakes") and world.relic_positions.is_empty(),

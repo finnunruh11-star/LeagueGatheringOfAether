@@ -31,9 +31,7 @@ func _ready() -> void:
 			and not definition.has("personality"), "bots retain selected lane/intelligence without a personality field")
 	add_child(load("res://scenes/main.tscn").instantiate())
 	Game.start_match()
-	for i in 90:
-		await get_tree().physics_frame
-	var world: World = Game.world
+	var world: World = await TestMatch.ready(self)
 	check(world != null, "the configured bot match starts")
 	if world != null:
 		for i in peers.size():

@@ -37,8 +37,8 @@ func _ready() -> void:
 	Content.wait_for_sprites = true
 	Game.cmdline.merge({"auto": "practice", "map": "arena", "char": "wynn", "compact": "0"}, true)
 	add_child(load("res://scenes/main.tscn").instantiate())
-	await frames(36)
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null: return
 	caster = world.local_champion
 	check(Game.content_errors.is_empty(), "the complete personal roster loads without content errors")
 	check(Game.characters.has("wynn") and Game.characters.has("g") and Game.characters.has("hackan"),

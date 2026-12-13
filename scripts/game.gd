@@ -9,6 +9,7 @@ signal lobby_joined
 signal content_changed
 signal net_status(text: String)
 signal match_started(config: Dictionary)
+signal loading_changed
 signal back_to_lobby
 signal left_game(reason: String)
 signal suggestions_changed
@@ -17,7 +18,7 @@ signal suggestion_status_changed(text: String)
 const CharacterSuggestions = preload("res://scripts/character_suggestions.gd")
 const Mayhem = preload("res://scripts/mayhem.gd")
 const ARURF_MAP_ID := "arurf"
-const PROTOCOL := 20
+const PROTOCOL := 21
 const DEFAULT_PORT := 7777
 const MAX_APPROVED_SUGGESTIONS := 8
 const SUGGESTION_INTERVAL_MS := 3000
@@ -80,6 +81,8 @@ var prefs := {
 	"bot_difficulty": "normal", # difficulty of new bots in the lobby: brick / normal / scripting
 }
 var _ready_peers := {}
+var loading_config := {}
+var loading_players := {}
 var _next_bot := -1
 var _join_t := 0      # --perf: when join() was called and when the host's content began to arrive
 var _content_t := 0
@@ -117,7 +120,6 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
-	content_changed.connect(Content.compress_sheets)
 	reload_content()
 
 
@@ -187,7 +189,7 @@ func reload_content() -> void:
 	var began := pt
 	Content.cancel_sprite_requests()
 	content_errors = PackedStringArray()
-	character_packs = Content.read_character_packs(content_errors)
+	character_packs = Content.read_character_packs(content_errors, true)
 	if Perf.on:
 		pt = Perf.step("content: read %d character folders" % character_packs.size(), pt, _packs_size(character_packs))
 	characters.clear()
@@ -249,7 +251,9 @@ var _content_ready := false   # guest: has the host's content (lobby messages be
 ## The host's list for a joining guest: character id -> {file: [size, hash]}.
 func _content_list() -> Dictionary:
 	var began := Time.get_ticks_usec()
-	Content.hash_packs(character_packs)
+	if not Content.hash_packs(character_packs):
+		net_status.emit("Could not read shared characters. Reload content before accepting guests.")
+		return {}
 	var list := {}
 	for cid in character_packs:
 		var hashes := Content.file_hashes(character_packs[cid])
@@ -301,7 +305,10 @@ func _rpc_content_begin(list: Dictionary) -> void:
 	using_host_content = true
 	_content_t = began
 	_download = {"list": list, "have": {}, "want": {}, "got": 0, "total": 0}
-	Content.hash_packs(local_packs)
+	if not Content.hash_packs(local_packs):
+		leave()
+		left_game.emit("Local character files changed or could not be read. Content has been reloaded; retry joining.")
+		return
 	var ask := []
 	for cid in list:
 		if not (cid is String) or not (list[cid] is Dictionary):
@@ -564,6 +571,8 @@ func leave(reload := true) -> void:
 	in_match = false
 	players.clear()
 	_ready_peers.clear()
+	loading_config.clear()
+	loading_players.clear()
 	_joining.clear()
 	_download = {}
 	_content_ready = false
@@ -615,6 +624,9 @@ func _on_peer_disconnected(id: int) -> void:
 	var pname: String = players.get(id, {}).get("name", "Someone")
 	players.erase(id)
 	_ready_peers.erase(id)
+	if loading_players.has(id):
+		loading_players[id].disconnected = true
+		_publish_loading()
 	_joining.erase(id)
 	_last_suggestion_at.erase(id)
 	if pending_suggestions.erase(id):
@@ -654,9 +666,14 @@ func _rpc_register(pname: String, protocol: int) -> void:
 		return
 	# The guest enters the lobby once it has the content (see _rpc_content_ready).
 	_joining[id] = {"name": pname.substr(0, 20)}
+	var list := _content_list()
+	if list.is_empty():
+		_joining.erase(id)
+		_rpc_kicked.rpc_id(id, "The host could not read shared characters. Ask them to reload content and retry.")
+		return
 	_rpc_item_pack.rpc_id(id, item_pack)
 	_rpc_summoner_pack.rpc_id(id, summoner_pack)
-	_rpc_content_begin.rpc_id(id, _content_list())
+	_rpc_content_begin.rpc_id(id, list)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1024,7 +1041,7 @@ func start_match(require_lock := false) -> void:
 		"fog": bool(settings.get("fog", true)),
 	}
 	in_match = true
-	_ready_peers.clear()
+	begin_loading(config)
 	for id in _joining:
 		_rpc_kicked.rpc_id(id, "The match started while you were joining. Try again when it ends.")
 	_joining.clear()
@@ -1039,23 +1056,85 @@ func start_match(require_lock := false) -> void:
 func _rpc_start(config: Dictionary) -> void:
 	_build_items(str(config.map))
 	in_match = true
+	begin_loading(config)
 	match_started.emit(config)
 
 
-func notify_world_ready() -> void:
-	_rpc_world_ready.rpc_id(1)
+func begin_loading(config: Dictionary) -> void:
+	loading_config = config.duplicate(true)
+	loading_players.clear()
+	_ready_peers.clear()
+	for pid in config.players:
+		if not bool(config.players[pid].get("bot", false)):
+			loading_players[pid] = {"progress": 0.0, "stage": "Preparing", "error": "", "disconnected": false}
+	loading_changed.emit()
+
+
+func report_loading(match_id: int, progress: float, stage: String, error := "") -> void:
+	if not in_match or int(loading_config.get("id", -1)) != match_id:
+		return
+	if is_host():
+		_accept_loading(1, match_id, progress, stage, error)
+	else:
+		_rpc_loading_progress.rpc_id(1, match_id, progress, stage, error)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_world_ready() -> void:
-	_ready_peers[multiplayer.get_remote_sender_id()] = true
+func _rpc_loading_progress(match_id: int, progress: float, stage: String, error: String) -> void:
+	if is_host():
+		_accept_loading(multiplayer.get_remote_sender_id(), match_id, progress, stage, error)
+
+
+func _accept_loading(peer: int, match_id: int, progress: float, stage: String, error: String) -> void:
+	if not in_match or int(loading_config.get("id", -1)) != match_id or not loading_players.has(peer):
+		return
+	if not is_finite(progress):
+		push_warning("[loading] Invalid progress from peer %d" % peer)
+		return
+	var row: Dictionary = loading_players[peer]
+	if bool(row.disconnected):
+		return
+	row.progress = maxf(float(row.progress), clampf(progress, 0.0, 1.0))
+	row.stage = stage.left(96)
+	if error != "":
+		row.error = error.left(256)
+	if row.error != "":
+		_ready_peers.erase(peer)
+	elif row.progress == 1.0:
+		_ready_peers[peer] = true
+	_publish_loading()
 	if world != null:
 		world.check_ready()
 
 
+func _publish_loading() -> void:
+	loading_changed.emit()
+	if online and is_host() and not loading_config.is_empty():
+		_rpc_loading_state.rpc(int(loading_config.id), loading_players)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_loading_state(match_id: int, rows: Dictionary) -> void:
+	if in_match and int(loading_config.get("id", -1)) == match_id:
+		loading_players = rows.duplicate(true)
+		loading_changed.emit()
+
+
+func notify_world_ready() -> void:
+	report_loading(int(loading_config.get("id", -1)), 1.0, "Ready")
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_world_ready(match_id: int) -> void:
+	if is_host():
+		_accept_loading(multiplayer.get_remote_sender_id(), match_id, 1.0, "Ready", "")
+
+
 func all_peers_ready() -> bool:
-	for pid in players:
-		if pid > 1 and not players[pid].bot and not _ready_peers.has(pid):
+	if not _ready_peers.has(1):
+		return false
+	for pid in loading_players:
+		if bool(loading_config.get("online", false)) and pid > 1 and not bool(loading_players[pid].disconnected) and not _ready_peers.has(pid):
 			return false
 	return true
 
@@ -1075,6 +1154,9 @@ func return_to_lobby() -> void:
 func _rpc_return_to_lobby() -> void:
 	in_match = false
 	world = null
+	loading_config.clear()
+	loading_players.clear()
+	_ready_peers.clear()
 	_build_items()
 	back_to_lobby.emit()
 	lobby_changed.emit()

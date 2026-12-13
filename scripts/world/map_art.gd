@@ -33,16 +33,60 @@ var flat: Array = []  # [dest, src, modulate] ground clutter
 var tall: Array = []  # bushes, boulders and trees, drawn above the cliffs
 var leaves: Array = []  # brush foliage, drawn over the ground (units stand "in" it)
 var _path_boxes: Array = []  # for each of `paths`, the box it lies in (with its width)
+var _layout_task := -1
+var _cancelled := false
+var _cancel_mutex := Mutex.new()
 
 
 func build(m: GameMap) -> void:
+	_setup(m)
+	_prepare_layout()
+	_finish_build()
+
+
+func build_async(m: GameMap) -> void:
+	_setup(m)
+	_layout_task = WorkerThreadPool.add_task(_prepare_layout, true, "Map decoration layout")
+	while not WorkerThreadPool.is_task_completed(_layout_task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(_layout_task)
+	_layout_task = -1
+	if is_inside_tree() and not _is_cancelled():
+		_finish_build()
+
+
+func cancel() -> void:
+	_cancel_mutex.lock()
+	_cancelled = true
+	_cancel_mutex.unlock()
+
+
+func _is_cancelled() -> bool:
+	_cancel_mutex.lock()
+	var result := _cancelled
+	_cancel_mutex.unlock()
+	return result
+
+
+func _exit_tree() -> void:
+	cancel()
+	if _layout_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_layout_task)
+		_layout_task = -1
+
+
+func _setup(m: GameMap) -> void:
 	map = m
 	rng.seed = hash(str(m.data.get("name", "")) + str(m.size))
-	var key := m.ground.to_html() + m.lane_color.to_html() + m.wall_color.to_html() + str(m.data.get("river_color", ""))
+	var key := m.ground.to_html() + m.lane_color.to_html() + m.wall_color.to_html() + str(m.data.get("river_color", "")) \
+		+ str(m.data.get("visual_theme", "")) + str(m.data.get("foliage_color", "")) + str(m.data.get("brush_color", ""))
 	if not _cache.has(key):
 		_cache[key] = _make_textures()
 	tex = _cache[key]
 	macro = _macro_tex()
+
+
+func _prepare_layout() -> void:
 	var pt := Time.get_ticks_usec()
 	# Laying out the cliffs and the decoration takes seconds on a big map, so the result is kept on disk and
 	# only made again when the map, or the code that lays it out, has changed.
@@ -51,23 +95,32 @@ func build(m: GameMap) -> void:
 	if not read:
 		_make_shapes()
 		_scatter()
+		if _is_cancelled():
+			return
 		tall.sort_custom(func(a, b): return a[0].end.y < b[0].end.y)
 		leaves.sort_custom(func(a, b): return a[0].end.y < b[0].end.y)
 		_write_layout(stamp)
 	if Perf.on:
 		Perf.step("match:     art layout " + ("read from disk" if read else "made"), pt,
 			"%d cliffs, %d ground sprites, %d tall, %d leaves" % [cliffs.size(), flat.size(), tall.size(), leaves.size()])
+
+
+func _finish_build() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	_layer(self, _draw_far)
 	_bake([_draw_ground, _draw_soft, _draw_paths, _draw_sprites.bind(flat), _draw_brush, _draw_cliffs, _draw_cliff_shade, _draw_sprites.bind(tall)])
+	if map.data.get("visual_theme") == "haunted":
+		var air := HauntedAir.new()
+		air.map_size = map.size
+		add_child(air)
 	for t in 2:
 		var spin := FountainSpin.new()
 		var sparks := FountainSparks.new()
 		spin.color = Game.TEAM_COLORS[t]
 		sparks.color = spin.color
-		spin.radius = m.fountain_radius
-		spin.position = m.spawns[t]
-		sparks.position = m.spawns[t]
+		spin.radius = map.fountain_radius
+		spin.position = map.spawns[t]
+		sparks.position = map.spawns[t]
 		add_child(spin)
 		add_child(sparks)
 
@@ -410,6 +463,8 @@ func _scatter() -> void:
 	var s := map.size
 	var step := 54.0
 	for gx in int(s.x / step):
+		if _is_cancelled():
+			return
 		for gy in int(s.y / step):
 			var p := Vector2(gx + rng.randf(), gy + rng.randf()) * step
 			var roll := rng.randf()
@@ -550,6 +605,8 @@ func _plant_forest() -> void:
 
 func _tree_tint(shade: float) -> Color:
 	var k := maxf(0.72, shade) * rng.randf_range(0.96, 1.08)
+	if map.data.get("visual_theme") == "haunted":
+		return Color(k * 0.9, k * 0.95, k * 1.1)
 	return Color(k * 0.97, k * 1.08, k * 0.98)
 
 
@@ -839,9 +896,9 @@ func _make_textures() -> Dictionary:
 		"grass": _grass_tex(r, map.ground),
 		"dirt": _dirt_tex(r, map.lane_color),
 		"paving": _paving_tex(r, map.lane_color.lerp(Color("69776c"), 0.48)),
-		"rock": _rock_tex(r, map.wall_color.lightened(0.14)),
+		"rock": _rock_tex(r, map.wall_color.lightened(0.045 if map.data.get("visual_theme") == "haunted" else 0.14)),
 		"face": _face_tex(r, map.wall_color),
-		"stone": _stone_tex(r, Color(0.5, 0.49, 0.47)),
+		"stone": _stone_tex(r, map.wall_color.lerp(map.lane_color, 0.55) if map.data.get("visual_theme") == "haunted" else Color(0.5, 0.49, 0.47)),
 		"water": _water_tex(r, Content.parse_color(map.data.get("river_color"), Color("2c6680"))),
 	}
 	d.merge(_atlas(r))
@@ -1077,10 +1134,11 @@ func _macro_tex() -> ImageTexture:
 # ---------------------------------------------------------- sprite atlas ---
 
 func _atlas(r: RandomNumberGenerator) -> Dictionary:
-	var img := Image.create_empty(128, 128, false, Image.FORMAT_RGBA8)
+	var haunted: bool = map.data.get("visual_theme") == "haunted"
+	var img := Image.create_empty(128, 256 if haunted else 128, false, Image.FORMAT_RGBA8)
 	var spr := {}
 	var cur := [1, 1, 0]
-	var g := map.ground
+	var g := Content.parse_color(map.data.get("foliage_color"), map.ground)
 	var leaf := [_tone(g, -0.44), _tone(g, -0.16), _tone(g, 0.025), _tone(g, 0.17), _tone(g, 0.3)]
 	var bush := [_tone(g, -0.62), _tone(g, -0.22), _tone(g, 0.04), _tone(g, 0.2), _tone(g, 0.36)]
 	var wc := map.wall_color.lightened(0.06)
@@ -1089,9 +1147,12 @@ func _atlas(r: RandomNumberGenerator) -> Dictionary:
 	var pebble := [_tone(pc, -0.45), _tone(pc, -0.15), pc, _tone(pc, 0.15)]
 	for sz in [36, 36, 30]:
 		_canopy(img, _slot(spr, "tree", cur, sz, sz), sz, sz, leaf, r, r.randi_range(6, 8), 0.5, 0.42)
+	if haunted:
+		for sz in [32, 36, 30]:
+			_dead_tree(img, _slot(spr, "tree", cur, sz, sz), sz, r)
 	for i in 2:
 		_canopy(img, _slot(spr, "bush", cur, 14, 13), 14, 13, bush, r, 3, 0.4, 0.62)
-	var lush := g.lerp(Color(0.16, 0.4, 0.18), 0.45)
+	var lush := Content.parse_color(map.data.get("brush_color"), g.lerp(Color(0.16, 0.4, 0.18), 0.45))
 	var leafy := [_tone(lush, -0.66), _tone(lush, -0.3), _tone(lush, -0.04), _tone(lush, 0.16), _tone(lush, 0.32)]
 	for i in 3:
 		_canopy(img, _slot(spr, "leafy", cur, 18, 16), 18, 16, leafy, r, 4, 0.45, 0.6)
@@ -1100,11 +1161,54 @@ func _atlas(r: RandomNumberGenerator) -> Dictionary:
 	for i in 3:
 		_tuft(img, _slot(spr, "tuft", cur, 7, 5), 7, 5, [_tone(g, -0.25), _tone(g, 0.14), _tone(g, 0.32)], r)
 	var petals := [Color(0.86, 0.85, 0.8), Color(0.95, 0.78, 0.3), Color(0.9, 0.52, 0.64), Color(0.58, 0.62, 0.95)]
+	if haunted:
+		petals = [Color("748296"), Color("62999e"), Color("9780ad"), Color("708797")]
 	for i in petals.size():
 		_flowers(img, _slot(spr, "flower%d" % i, cur, 8, 8), petals[i], _tone(g, 0.12), r)
 	for i in 2:
 		_pebble(img, _slot(spr, "pebble", cur, 5 + i, 4), 5 + i, 4, pebble)
 	return {"atlas": ImageTexture.create_from_image(img), "spr": spr}
+
+
+func _dead_tree(img: Image, at: Vector2i, size: int, random: RandomNumberGenerator) -> void:
+	var root := Vector2(size * 0.5, size - 3)
+	for branch in 7:
+		var bend := Vector2(size * (0.42 + random.randf() * 0.16), size * (0.2 + branch * 0.065))
+		var tip := Vector2(size * (0.08 if branch % 2 == 0 else 0.92), size * (0.07 + branch * 0.095))
+		for segment in [[root, bend], [bend, tip]]:
+			var a: Vector2 = segment[0]
+			var b: Vector2 = segment[1]
+			for step in int(a.distance_to(b)) + 1:
+				var p := Vector2i(a.lerp(b, step / maxf(a.distance_to(b), 1.0)))
+				for dx in range(-1, 2):
+					var pixel := at + p + Vector2i(dx, 0)
+					if Rect2i(at, Vector2i(size, size)).has_point(pixel):
+						img.set_pixelv(pixel, Color("4d485d") if dx == -1 else Color("1b1c2a"))
+
+
+class HauntedAir extends Node2D:
+	var map_size := Vector2.ZERO
+	var clock := 0.0
+	var redraw_time := 0.0
+
+	func _process(delta: float) -> void:
+		clock += delta
+		redraw_time += delta
+		if redraw_time >= 0.1:
+			redraw_time = 0.0
+			queue_redraw()
+
+	func _draw() -> void:
+		for band in 6:
+			var points := PackedVector2Array()
+			for point in 20:
+				var x := map_size.x * point / 19.0
+				points.append(Vector2(x, map_size.y * (band + 0.5) / 6.0 + 100.0 * sin(x / 850.0 + clock * 0.12 + band)))
+			draw_polyline(points, Color(0.35, 0.4, 0.57, 0.025), 95.0, true)
+		for i in 32:
+			var p := Vector2(fmod(i * 937.0 + sin(clock * 0.2 + i) * 25.0 + map_size.x, map_size.x),
+				fmod(i * 631.0 + cos(clock * 0.15 + i) * 20.0 + map_size.y, map_size.y))
+			draw_circle(p, 3.0, Color(0.48, 0.7, 0.78, 0.12 + 0.08 * sin(clock + i)))
 
 
 func _slot(spr: Dictionary, kind: String, cur: Array, w: int, h: int) -> Vector2i:

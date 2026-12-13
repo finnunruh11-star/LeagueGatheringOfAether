@@ -73,7 +73,7 @@ var _scheduled: Array = []
 var _pending_fx: Array = []
 var _sent_hotbar_buffs := {}
 var _frame := 0
-var _wait_t := 0.0
+var loaded := false
 var _sounds := {}
 ## Host: what bots can "see" being cast - recent ability/item casts and telegraphed areas/beams
 ## (read by BotBrain to dodge). Short-lived; old entries are dropped as new ones arrive.
@@ -142,18 +142,21 @@ var select_wheel := {}             # the open variant wheel of a "select" abilit
 
 
 func start(cfg: Dictionary) -> void:
+	if closing or not is_inside_tree():
+		return
 	config = cfg
 	aram = Game.Mayhem.is_aram(cfg.map)
 	mayhem = cfg.get("map") == Game.Mayhem.MAP_ID
 	urf = cfg.map == Game.ARURF_MAP_ID
 	Game.world = self
 	online = bool(cfg.get("online", false))
+	if not online and (Game.loading_config.is_empty() or int(Game.loading_config.get("id", -1)) != int(cfg.id)):
+		Game.in_match = true
+		Game.begin_loading(cfg)
 	is_server = multiplayer.is_server()
 	local_peer = multiplayer.get_unique_id()
 	var me = cfg.players.get(local_peer)
 	local_team = int(me.team) if me != null else 0
-	# Only this match's characters keep their sprite sheets on the graphics card; theirs start loading now,
-	# your own first.
 	var cast := []
 	if me != null:
 		cast.append(str(me.character))
@@ -161,14 +164,22 @@ func start(cfg: Dictionary) -> void:
 		if not cast.has(str(p.character)):
 			cast.append(str(p.character))
 	Content.release_sprites(cast)
-	Content.refresh_sheets(cast)
-	for cid in cast:
-		Content.request_character(Game.characters.get(cid))
+	Game.report_loading(int(cfg.id), 0.05, "Building terrain and pathfinding")
+	await get_tree().process_frame
+	if not _loading_alive(): return
 	var pt := Time.get_ticks_usec()
 	map = GameMap.new()
 	map.z_index = -10
 	add_child(map)
-	map.build(cfg.map_data)
+	map.build(cfg.map_data, false)
+	Game.report_loading(int(cfg.id), 0.2, "Growing the forest and building map artwork")
+	await get_tree().process_frame
+	if not _loading_alive(): return
+	var art := MapArt.new()
+	map.add_child(art)
+	await art.build_async(map)
+	if not _loading_alive(): return
+	Game.report_loading(int(cfg.id), 0.45, "Preparing battlefield and interface")
 	economy = MatchEconomy.new(self)
 	if cfg.map == Treeline.MAP_ID:
 		treeline = Treeline.new(self)
@@ -216,10 +227,91 @@ func start(cfg: Dictionary) -> void:
 	if Perf.on:
 		Perf.step("match: fog, layers and HUD", pt)
 		Perf.note_after_frame("match: first frame drawn")
-	if is_server:
-		check_ready()
-	else:
-		Game.notify_world_ready()
+	if not await _load_match_assets(cast):
+		return
+	if not _loading_alive(): return
+	Game.report_loading(int(cfg.id), 0.98, "Rendering battlefield")
+	await get_tree().process_frame
+	if not _loading_alive(): return
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+	if not _loading_alive(): return
+	loaded = true
+	Game.notify_world_ready()
+
+
+func _loading_alive() -> bool:
+	return not closing and is_inside_tree() and Game.in_match and int(Game.loading_config.get("id", -1)) == int(config.id)
+
+
+func _load_match_assets(cast: Array) -> bool:
+	var count := 0
+	for cid in cast:
+		count += Game.characters[cid].pack.get("deferred", {}).size()
+	var done := 0
+	for cid in cast:
+		var def: Dictionary = Game.characters[cid]
+		for key in def.pack.get("deferred", {}).keys():
+			var bytes := Content.file_bytes(def.pack, str(key))
+			if bytes.is_empty():
+				Game.report_loading(int(config.id), 0.5, "Loading failed", "Could not read %s/%s. Reload content and retry." % [cid, key])
+				return false
+			done += 1
+			if done % 8 == 0:
+				Game.report_loading(int(config.id), 0.5 + 0.1 * done / maxf(count, 1), "Reading " + str(def.name))
+				await get_tree().process_frame
+				if not _loading_alive(): return false
+		for key in def.sheets:
+			var rec: Dictionary = def.sheets[key]
+			if int(rec.state) == Content.SHEET_IDLE:
+				rec.bytes = def.pack.files[key]
+				rec.erase("path")
+	if not cast.is_empty():
+		Content.refresh_sheets(cast)
+		for cid in cast:
+			var def: Dictionary = Game.characters[cid]
+			if not ModelView.prepare(def.get("sprite")):
+				Game.report_loading(int(config.id), 0.6, "Loading failed", "Could not load the model for " + str(def.name))
+				return false
+			Content.request_character(def)
+		while true:
+			for cid in cast:
+				for rec in Game.characters[cid].sheets.values():
+					if int(rec.state) == Content.SHEET_FAILED:
+						Game.report_loading(int(config.id), 0.65, "Loading failed", "Could not decode %s/%s." % [cid, rec.key])
+						return false
+			var progress := Content.match_loading_progress(cast)
+			Game.report_loading(int(config.id), 0.65 + 0.25 * progress, "Decoding and uploading champion artwork")
+			if progress >= 1.0: break
+			await get_tree().create_timer(0.1).timeout
+			if not _loading_alive(): return false
+		for cid in cast:
+			if Game.characters[cid].portrait == null:
+				Content.sprite_portrait(Game.characters[cid])
+		done = 0
+		for cid in cast:
+			var def: Dictionary = Game.characters[cid]
+			for key in def.pack.files:
+				if str(key).get_extension().to_lower() in ["png", "webp", "jpg", "jpeg", "bmp", "svg"] and not def.sheets.has(key):
+					if Content.texture(def, key) == null:
+						Game.report_loading(int(config.id), 0.9, "Loading failed", "Could not decode %s/%s." % [cid, key])
+						return false
+				done += 1
+				if done % 16 == 0:
+					await get_tree().process_frame
+					if not _loading_alive(): return false
+		done = 0
+		for item in Game.items.values():
+			if item.icon == null:
+				if ItemArtwork.texture(item) == null:
+					Game.report_loading(int(config.id), 0.9, "Loading failed", "Could not prepare item artwork: " + str(item.name))
+					return false
+			done += 1
+			if done % 16 == 0:
+				Game.report_loading(int(config.id), 0.9 + 0.05 * done / maxf(Game.items.size(), 1), "Preparing item artwork")
+				await get_tree().process_frame
+				if not _loading_alive(): return false
+	return true
 
 
 func _layer(z: int, ysort: bool) -> Node2D:
@@ -243,27 +335,33 @@ func shutdown() -> void:
 	Input.set_custom_mouse_cursor(null)
 	_set_muffle(0.0)
 	visible = false
-	hud.visible = false
-	camera.enabled = false
+	if map != null:
+		for child in map.get_children():
+			if child is MapArt:
+				child.cancel()
+	if not started:
+		Content.release_sprites([])
+	if hud != null:
+		hud.visible = false
+	if camera != null:
+		camera.enabled = false
 	process_mode = Node.PROCESS_MODE_DISABLED
 	if Game.world == self:
 		Game.world = null
 
 
 func check_ready() -> void:
-	if is_server and not started and Game.all_peers_ready():
+	if is_server and loaded and not closing and not started and Game.all_peers_ready():
 		begin()
 
 
 func begin() -> void:
-	if started:
+	if started or not loaded or not Game.all_peers_ready():
 		return
 	started = true
 	var pt := Time.get_ticks_usec()
 	if mayhem:
 		mayhem_tiers.shuffle()
-	if online:
-		_rpc_begin.rpc()
 	for s in map.structures:
 		spawn("tower", s)
 	var per_team := [0, 0]
@@ -295,6 +393,8 @@ func begin() -> void:
 	next_wave_at = map.first_wave
 	if jungle != null:
 		sync_jungle()
+	if online:
+		_rpc_begin.rpc()
 	if Perf.on:
 		Perf.step("match: spawned %d structures and %d champions" % [structures.size(), champions.size()], pt, Perf.take_decode())
 
@@ -835,6 +935,7 @@ func _receive_team_ping(kind: String, at: Vector2, text := "", who := "") -> voi
 
 
 func _input(event: InputEvent) -> void:
+	if not loaded or not started: return
 	if _handle_scoreboard_input(event):
 		get_viewport().set_input_as_handled()
 	elif _handle_select_input(event, get_viewport().get_mouse_position()):
@@ -1054,9 +1155,6 @@ func _physics_process(delta: float) -> void:
 
 func _simulate(delta: float) -> void:
 	if not started:
-		_wait_t += delta
-		if _wait_t > 15.0:
-			begin()
 		return
 	if ended:
 		return
@@ -1713,6 +1811,7 @@ func pick_champion(pos: Vector2, team: int, tolerance: float) -> Unit:
 # ------------------------------------------------------- input & camera ---
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not loaded or not started: return
 	if hud != null and hud.modal_open():
 		return
 	if event is InputEventMouseButton:
@@ -2397,6 +2496,8 @@ func _rpc_status_rows(rows: Array) -> void:
 
 
 func _process(delta: float) -> void:
+	if not loaded or hud == null or camera == null:
+		return
 	if online and is_server and started and not closing:
 		_status_rows_t -= delta
 		if _status_rows_t <= 0.0:
