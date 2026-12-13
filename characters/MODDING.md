@@ -77,7 +77,8 @@ Percent stats are fractions (`0.3` = 30%). Regen is per second.
 | `max_hp`, `hp_regen` | 650, 1.5 | `hp_regen_percent` adds a % of base regen (items) |
 | `max_mana`, `mana_regen` | 0, 0 | **0 mana = manaless**: abilities are free. `mana_regen_percent` like above |
 | `attack_damage`, `ability_power` | 60, 0 | |
-| `attack_speed` | 0.8 | base attacks/second. `bonus_attack_speed` (items, 0.3 = +30%) multiplies it; capped at `attack_speed_cap` 2.5 |
+| `attack_speed` | 0.8 | base attacks/second; final = base + `attack_speed_ratio` * `bonus_attack_speed`, capped at `attack_speed_cap` 2.5 |
+| `attack_speed_ratio` | base AS | attacks/second gained per +100% bonus attack speed; defaults to the character's original base AS, independently of later flat AS changes |
 | `attack_range` | 125 | melee ~70-125, ranged ~450-550 |
 | `move_speed` / `move_speed_bonus` | 330 / 0 | flat world units/s / percent. Positive raw speeds below 220 and speeds above 415 are soft-capped; zero stays zero. |
 | `armor`, `magic_resist` | 20, 30 | reduce physical / magic damage (100 = half). True damage ignores both |

@@ -1083,6 +1083,8 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 				credit.enter_combat()
 				enter_combat()
 	world.on_damage(self, dealt, src, dtype, hit)
+	if src is Champion and dealt > 0.0 and not str(hit.get("item", "")).is_empty():
+		ItemFx.emit(src, str(hit.item), "hit", self)
 	if not damage_watchers.is_empty():
 		for k in damage_watchers.keys():
 			var f = damage_watchers.get(k)
@@ -1498,6 +1500,8 @@ func recompute_stats() -> void:
 		pre_mult = {}
 	for k in mult:
 		st[k] = float(st.get(k, 0.0)) * mult[k]
+	if mult.has("attack_speed") and st.has("attack_speed_ratio"):
+		st.attack_speed_ratio *= float(mult.attack_speed)
 	for cv in stat_conversions:   # "final": true converts the stat after multipliers (Rabadon's AP counts)
 		if bool(cv.get("final", false)):
 			st[cv.to] = float(st.get(cv.to, 0.0)) + float(st.get(cv.from, 0.0)) * float(cv.ratio)
@@ -1533,9 +1537,10 @@ func recompute_stats() -> void:
 
 
 func _finish_attack_speed(st: Dictionary) -> void:
+	var ratio := float(st.get("attack_speed_ratio", st.attack_speed))
 	if self is Champion:
-		st.attack_speed_cap += st.attack_speed * float(self.handicaps.get("stats", {}).get("bonus_attack_speed", 0.0))
-	st.attack_speed = minf(st.attack_speed * maxf(1.0 + st.bonus_attack_speed, 0.1), st.attack_speed_cap)
+		st.attack_speed_cap += ratio * float(self.handicaps.get("stats", {}).get("bonus_attack_speed", 0.0))
+	st.attack_speed = minf(maxf(st.attack_speed + ratio * st.bonus_attack_speed, st.attack_speed * 0.1), st.attack_speed_cap)
 
 
 ## Buffs with an "attack" override replace the basic attack while they last (the newest wins),

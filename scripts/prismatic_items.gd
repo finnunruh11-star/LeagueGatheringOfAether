@@ -134,6 +134,7 @@ static func run(c: Champion, target: Unit, id: String, effects: Array, at := Vec
 	Effects.run(effects, {"caster": c, "team": c.team, "target": target if is_instance_valid(target) else c,
 		"pos": pos, "origin": c.global_position, "dir": c.global_position.direction_to(pos),
 		"rank": c.level, "proc": true, "src_slot": "item", "item": id, "ability": CATALOG[id][0], "color": Color("#b894f6")})
+	ItemFx.emit(c, id, "effect", target)
 
 
 static func event(c: Champion, event_name: String, target, extra: Dictionary) -> void:
@@ -157,11 +158,17 @@ static func _event(c: Champion, id: String, event_name: String, target, extra: D
 			extra.dmg_info.amount *= 1.0 - minf(0.3, c.stats.magic_resist * 0.00025)
 		elif id == "shield_of_molten_stone" and extra.get("is_attack", false) and randf() < minf(0.3, c.stats.armor * 0.00025):
 			extra.dmg_info.amount = 0.0
+			ItemFx.emit(c, id, "block", c)
+		if id == "cloak_of_starry_night":
+			ItemFx.emit(c, id, "guard", c)
 	if event_name == "deal_damage_pre" and id == "diamond_tipped_spear" and enemy and not extra.get("is_proc", false):
 		var scale: float = clampf(c.global_position.distance_to(target.global_position) / 1200.0, 0.0, 1.0)
 		extra.dmg_info.amount *= 1.0 + scale * (0.2 if extra.get("is_attack", false) else 0.3 if extra.get("is_ability", false) else 0.0)
 	if id == "puppeteer" and event_name in ["heal_ally", "shield_ally"] and not extra.get("is_proc", false):
 		support(c)
+		ItemFx.emit(c, id, "support", target)
+	if id == "eleisas_miracle" and event_name in ["heal_ally", "shield_ally"]:
+		ItemFx.emit(c, id, "support", target)
 	if event_name == "death":
 		if id == "reality_fracture": mites(c, null, 4)
 		if id == "sanguine_gift": s.bank = 0.0
@@ -181,6 +188,8 @@ static func _event(c: Champion, id: String, event_name: String, target, extra: D
 			s.previous = target.net_id
 		if id == "hexbolt_companion": bolt(c, target)
 	if event_name == "attack" and enemy and not target.dead:
+		if id in ["mirage_blade", "moonflair_spellblade"]:
+			ItemFx.emit(c, id, "attack", target)
 		match id:
 			"darksteel_talons":
 				damage(c, target, (15.0 + 15.0 * (c.level - 1) / 17.0 + 0.2 * maxf(0.0, c.stats.armor - c.base_stats.armor)) * (0.5 if c.attack_def.get("ranged", false) else 1.0), "true", id)
@@ -194,6 +203,7 @@ static func _event(c: Champion, id: String, event_name: String, target, extra: D
 			"puppeteer": puppet_hit(c, target)
 	if event_name == "cc_applied" and enemy and extra.get("cc") in ["stun", "root", "taunt", "sleep", "pin", "knock", "knockback", "pull"]:
 		if id == "cruelty" and ready(c, id, "target_%d" % target.net_id, 6.0):
+			ItemFx.emit(c, id, "comet", target, {"stage": "warn", "dur": 1.0, "radius": 200})
 			run(c, target, id, [{"type": "delay", "time": 1.0, "effects": [{"type": "area", "at": "target", "radius": 200,
 				"effects": [{"type": "damage", "amount": "50 + 100 * (level - 1) / 17 + 0.3 * ap + 0.03 * max_hp"}]}]}])
 		if id == "reverberation":
@@ -207,6 +217,7 @@ static func _event(c: Champion, id: String, event_name: String, target, extra: D
 			mark.stored += float(extra.dmg) * (0.2 if target.has_status("stun") or target.has_status("root") else 0.15)
 			if extra.get("is_ability", false): mark.end = c.world.time + 3.0
 			s[key] = mark
+			ItemFx.emit(c, id, "fuse", target, {"stage": "mark", "dur": maxf(0.01, mark.end - c.world.time)})
 			target.add_status({"type": "mark", "id": id, "name": "The Bomb", "description": "Stored damage detonates as true damage.",
 				"time": maxf(0.01, mark.end - c.world.time), "amount": mark.stored}, c, id + str(c.net_id))
 			if mark.stored >= target.hp: detonate(c, key)
@@ -227,11 +238,17 @@ static func _event(c: Champion, id: String, event_name: String, target, extra: D
 			{"type": "slow", "amount": 0.07, "duration": 2}])
 	if id == "reality_fracture" and extra.get("is_ability", false) and ready(c, id, "cd", 12.0): mites(c, target, 5)
 	if id == "kinkou_jitte": weakpoint_hit(c, target)
+	if id in ["sword_of_the_divine", "hemomancers_helm"] and extra.get("is_attack", false):
+		ItemFx.emit(c, id, "attack", target)
 	if id == "pyromancers_cloak" and (extra.get("is_attack", false) or extra.get("is_ability", false)) and ready(c, id, "cd", 5.0):
 		run(c, target, id, [{"type": "dot", "id": "pyromancer_burn", "duration": 3, "interval": 0.5,
 			"amount": 20.0 + 30.0 * (c.level - 1) / 17.0}])
 		if target.is_champion:
 			s.blaze = {"at": c.global_position, "end": c.world.time + 5.0, "next": c.world.time}
+			var burns := 0
+			for item in ["liandrys_anguish", "demonic_embrace", "sunfire_aegis"]:
+				if c.has_item(item): burns += 1
+			ItemFx.emit(c, id, "blaze", c, {"stage": "zone", "fixed": true, "dur": 5.0, "radius": 175.0 + 20.0 * burns})
 
 
 static func support(c: Champion) -> void:
@@ -243,6 +260,7 @@ static func support(c: Champion) -> void:
 static func cc_duration(caster, target: Unit, duration: float) -> float:
 	if caster is Champion and target.is_champion and caster.team != target.team \
 			and caster.prismatic_owned.has("force_of_entropy") and randf() < minf(1.0, caster.stats.crit_chance):
+		ItemFx.emit(caster, "force_of_entropy", "crit", target)
 		return duration * 1.25 + 0.2
 	return duration
 
@@ -303,6 +321,7 @@ static func puppet_hit(c: Champion, target: Unit) -> void:
 	var mark := target.find_status("puppeteer_stacks", c)
 	var stacks := int(mark.get("stacks", 0)) + 1
 	target.add_status({"type": "mark", "id": "puppeteer_stacks", "time": 15.0, "stacks": stacks, "max_stacks": 4}, c, "puppeteer" + str(c.net_id))
+	ItemFx.emit(c, "puppeteer", "stack", target, {"stage": "mark", "dur": 15.0, "stacks": stacks})
 	if stacks < 4: return
 	target.remove_status_id("puppeteer_stacks", c)
 	s.cd = c.world.time + 25.0 * 100.0 / (100.0 + c.stats.item_haste)
@@ -317,6 +336,7 @@ static func puppet_hit(c: Champion, target: Unit) -> void:
 	target.add_status({"type": "taunt", "id": "puppeteer_berserk", "name": "Puppeteer",
 		"description": "Forced to attack a teammate, or flee if alone.", "time": 2.0 * (1.0 - minf(0.9, target.stats.tenacity)),
 		"forced_target": friend, "flee": friend == null}, c, "puppeteer_berserk")
+	ItemFx.emit(c, "puppeteer", "control", target, {"stage": "puppet", "dur": 2.0, "stacks": 4})
 	if friend != null:
 		run(c, target, "puppeteer", [{"type": "buff", "id": "puppeteer_frenzy", "duration": 2,
 			"add": {"bonus_attack_speed": 0.5, "move_speed_bonus": 0.4}}])
@@ -328,6 +348,10 @@ static func tick(c: Champion) -> void:
 		if not error.is_empty(): c.world.fx("notice", {"peer": c.peer, "text": error})
 	for id in c.prismatic_owned:
 		var s := state(c, id)
+		if id == "twin_mask" and not c.dead and c.world.time >= float(s.get("visual", 0.0)):
+			s.visual = c.world.time + 2.0
+			var friend := ally(c, 1400.0)
+			if friend != null: ItemFx.emit(c, id, "mirror", friend)
 		if id == "detonation_orb":
 			for key in s.keys():
 				if not is_instance_valid(s[key].target) or s[key].target.dead: s.erase(key)
@@ -354,7 +378,7 @@ static func tick(c: Champion) -> void:
 			if c.world.nearest_enemy(c.global_position, c.team, 650.0) != null and ready(c, id, "auto", maxf(6.0, 16.0 * 100.0 / (100.0 + c.stats.ability_haste)), 6.0):
 				s.at = c.global_position
 				s.strike = c.world.time + 1.5
-				c.world.fx("ring", {"pos": c.global_position, "radius": 250.0, "color": Color("#b894f6")})
+				ItemFx.emit(c, id, "storm", c, {"stage": "warn", "dur": 1.5, "radius": 250.0, "fixed": true})
 		if id == "pyromancers_cloak" and s.has("blaze"):
 			var blaze: Dictionary = s.blaze
 			if c.world.time >= blaze.end:
@@ -378,5 +402,6 @@ static func tick(c: Champion) -> void:
 				if s.has(key) and c.world.time < s[key].start + 15.25: continue
 				var angle := (randi() % 4) * PI / 2.0
 				s[key] = {"start": c.world.time, "angle": angle}
+				ItemFx.emit(c, id, "expose", target, {"stage": "weakpoint", "dur": 15.25, "delay": 4.0, "angle": angle, "radius": target.radius + 16})
 				target.add_status({"type": "mark", "id": "kinkou_weakpoint", "name": "Weakpoint", "time": 15.25,
 					"angle": angle, "expose": c.world.time + 4.0, "description": "Hit the highlighted side after it exposes."}, c, "kinkou" + str(c.net_id))

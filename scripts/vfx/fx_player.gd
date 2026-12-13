@@ -12,6 +12,7 @@ const COL_HEAL := Color(0.45, 1.0, 0.45)
 ## Returns true if the event kind was handled here.
 static func play(w: World, kind: String, d: Dictionary) -> bool:
 	match kind:
+		"item_proc": ItemFx.play(w, d)
 		"hit": hit(w, d)
 		"heal": heal(w, d)
 		"death": death(w, d)

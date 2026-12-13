@@ -27,7 +27,7 @@ const DEFAULT_STATS := {
 	"attack_damage": 60.0,
 	"ability_power": 0.0,
 	"attack_speed": 0.8,         # base attacks per second
-	"bonus_attack_speed": 0.0,   # percent bonus; final = attack_speed * (1 + bonus)
+	"bonus_attack_speed": 0.0,   # percent bonus; champions scale it by attack_speed_ratio
 	"attack_speed_cap": 2.5,
 	"attack_range": 125.0,
 	"armor": 20.0,
@@ -388,6 +388,10 @@ static func build_character(pack: Dictionary, errors: PackedStringArray):
 				stats[k] = float(rs[k])
 			else:
 				errors.append("%s: stat '%s' must be a number" % [id, k])
+	if not stats.has("attack_speed_ratio"):
+		stats.attack_speed_ratio = stats.attack_speed
+	if stats.attack_speed_ratio <= 0.0:
+		errors.append("%s: attack_speed_ratio must be positive" % id)
 	def.stats = stats
 
 	var per_level := DEFAULT_PER_LEVEL.duplicate()

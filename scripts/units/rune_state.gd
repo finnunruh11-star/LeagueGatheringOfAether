@@ -623,9 +623,8 @@ func launch_attack(t: Unit) -> void:
 	buff(9923, 3.0, {"bonus_attack_speed": speed, "attack_speed_cap": 100.0})
 	state.blades_end = c.world.time + 3.0
 	count("blades", -1)
+	c.recompute_stats()
 	var effective_speed := float(c.stats.attack_speed)
-	if c.stats.attack_speed_cap < 100.0:
-		effective_speed *= (1.0 + c.stats.bonus_attack_speed + speed) / maxf(1.0 + c.stats.bonus_attack_speed, 0.1)
 	c.attack_cd = minf(c.attack_cd, 1.0 / maxf(effective_speed, 0.05))
 	if int(state.blades) == 0:
 		state.blades_end = INF

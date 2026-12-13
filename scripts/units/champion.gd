@@ -71,6 +71,7 @@ var shop_undo: Array = []     # host: snapshots {items, gold} before each buy/se
 var prismatic_owned: Array = []
 var prismatic_state: Dictionary = {}
 var prismatic_busy := false
+var item_fx_times: Dictionary = {}
 var anvil_offers: Array = []
 var anvil_seen: Array = []
 var anvil_rerolled: Array = []
@@ -1552,6 +1553,8 @@ func trigger(event: String, target = null, pos = null, extra := {}, only := "") 
 		_trigger_depth += 1
 		Effects.run(tr.get("effects"), ctx)
 		_trigger_depth -= 1
+		if is_item:
+			ItemFx.emit(self, r.src, event, tgt)
 		fired = true
 	if only == "" and _status_triggers(event, target, pos, extra):
 		fired = true
@@ -1941,6 +1944,7 @@ func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
 	if ab.targeting == "unit":
 		world.combat_reveal(self, ctx.target)
 	Effects.run(ab.effects, ctx)
+	ItemFx.emit(self, str(inst.id), "active", ctx.target)
 	if rune_state != null and (str(inst.id).ends_with("_potion") or str(inst.id).begins_with("elixir_")):
 		rune_state.sustain(0.0, true)
 	if ab.get("consume", false) and items[slot] == inst:

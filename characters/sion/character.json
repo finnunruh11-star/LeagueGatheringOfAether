@@ -9,7 +9,7 @@
   "sprite": "sprite.json",
   "stats": {
     "max_hp": 545, "hp_regen": 1.5, "max_mana": 330, "mana_regen": 1.6,
-    "attack_damage": 68, "attack_speed": 0.679, "attack_range": 175,
+    "attack_damage": 68, "attack_speed": 0.679, "attack_speed_ratio": 0.679, "attack_range": 175,
     "armor": 32, "magic_resist": 32, "move_speed": 345
   },
   "per_level": {

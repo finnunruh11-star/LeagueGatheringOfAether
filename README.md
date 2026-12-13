@@ -394,7 +394,7 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
   as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
   this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
-  All multiplayer peers need this update (protocol 17).
+  All multiplayer peers need this update (protocol 18).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
@@ -648,6 +648,20 @@ Flash during casts, terrain and structure rules, minion stats and targeting, pas
 item swaps, ward trinket, runes, kill feed, replication of the new HUD values and the camera.
 
 ## Visual effects
+All 215 built-in items now have distinct original illustrated fallback icons: metal/enamel
+gradients, relief trim, gems, bindings and family-specific silhouette variants. Authored custom
+icons still take precedence. Mythic and Prismatic procs use replicated, throttled cosmetic
+feedback; Lightning Rod/Cruelty have timed warning circles, Detonation Orb has a fuse,
+Puppeteer shows stacks/strings, Pyromancer shows its blaze and Kinkou shows its timed weak side.
+Markers disappear when their status ends and do not reveal hidden units.
+
+Champion bonus attack speed now scales by `stats.attack_speed_ratio` independently of base AS.
+Sion uses 0.679; existing custom champions default to their original base AS to preserve balance.
+See `characters/ATTACK_SPEED_RATIOS.txt` for the placeholder list and examples.
+Sion's zombie AS and Zeri's existing special conversion are preserved.
+Focused verification: `godot_console --headless --path . --fixed-fps 60 res://tests/item_presentation.tscn`.
+For native screenshots, append `-- --item_shots=<existing absolute output directory>`.
+
 The local presentation pass uses a shared dark-blue, restrained-gold theme across champion select,
 runes, bonuses, shop and HUD. Missing ability artwork gets an original effect-aware emblem rather
 than initials; authored artwork is preserved. Rune/status emblems, stack labels and HUD buff timers

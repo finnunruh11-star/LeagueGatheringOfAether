@@ -1,0 +1,33 @@
+ATTACK SPEED RATIOS
+==================
+attack_speed is your starting number of attacks per second.
+attack_speed_ratio is how strongly BONUS attack speed increases that number.
+Final AS = base AS + ratio * bonus AS (then the attack-speed cap applies).
+Items, runes and level growth share bonus AS; 0.30 means +30%, not +30 attacks.
+Example: base 0.80, ratio 0.60 and +50% bonus AS gives 1.10 attacks/second.
+With ratio 0.80 the same bonus instead gives 1.20 attacks/second.
+This is not the attack's windup ratio or an animation-speed multiplier.
+
+Sion: verified League ratio 0.679, equal to his base AS.
+Source: https://wiki.leagueoflegends.com/en-us/Sion
+The wiki's N/A means no separate ratio override; use his 0.679 base AS.
+His death passive still fixes AS at 1.75, independently of this stat.
+Zeri's existing special native ratio/overflow conversion remains unchanged.
+
+PLACEHOLDERS - THESE STILL NEED AN INTENTIONALLY BALANCED RATIO
+No explicit League counterparts exist for these characters in Finn's current
+CusOba-Characters roster. Do not infer one merely from a similar ability.
+Clorinde: 0.700
+G.:       0.850
+Hackan:   0.600
+Lilly:    0.625
+Link:     0.670
+Margulon: 0.500
+Sir Bonk: 0.850
+Wynn:     0.625
+
+Until chosen, the loader uses each character's original base attack_speed.
+This preserves their previous scaling; imported packs need no manual edits.
+Set stats.attack_speed_ratio to a positive number in character.json to override.
+Future League ports should use their counterpart's documented ratio; do not
+assume base AS and ratio always match. Do not change attack_speed to simulate it.

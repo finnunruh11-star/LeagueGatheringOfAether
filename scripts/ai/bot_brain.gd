@@ -736,8 +736,8 @@ func _steroid(pr: Dictionary, c: Champion, rank: int) -> Vector2:
 		var add: Dictionary = b.add
 		var mul: Dictionary = b.multiply
 		if add.has("bonus_attack_speed"):
-			var bonus := float(c.stats.bonus_attack_speed)
-			out.x *= (1.0 + bonus + Effects.num(add.bonus_attack_speed, ctx, 0.0)) / maxf(1.0 + bonus, 0.1)
+			var ratio := float(c.stats.get("attack_speed_ratio", c.base_stats.attack_speed))
+			out.x *= minf(c.stats.attack_speed_cap, c.stats.attack_speed + ratio * Effects.num(add.bonus_attack_speed, ctx, 0.0)) / maxf(c.stats.attack_speed, 0.05)
 		if mul.has("attack_damage"):
 			out.y *= Effects.num(mul.attack_damage, ctx, 1.0)
 		if add.has("attack_damage"):
