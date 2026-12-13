@@ -108,7 +108,7 @@ func _prepare_layout() -> void:
 func _finish_build() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	_layer(self, _draw_far)
-	_bake([_draw_ground, _draw_soft, _draw_paths, _draw_sprites.bind(flat), _draw_brush, _draw_cliffs, _draw_cliff_shade, _draw_sprites.bind(tall)])
+	_bake([_draw_ground, _draw_soft, _draw_paths, _draw_sprites.bind(flat), _draw_brush, _draw_cliffs, _draw_cliff_shade, _draw_sprites.bind(tall), _draw_boundary])
 	if map.data.get("visual_theme") == "haunted":
 		var air := HauntedAir.new()
 		air.map_size = map.size
@@ -229,6 +229,9 @@ func _bake(fns: Array) -> void:
 # ---------------------------------------------------------------- shapes ---
 
 func _make_shapes() -> void:
+	var bases := map._polys(map.data.get("base_floor"), map.mirror_mode != "")
+	for team in bases.size():
+		plazas.append([team, _grow(bases[team], 9.0), bases[team]])
 	var nexus := [null, null]
 	for s in map.structures:
 		if s.kind == "nexus":
@@ -681,7 +684,39 @@ func _tiled(c: CanvasItem, poly: PackedVector2Array, t: Texture2D, col := Color.
 ## Live (unbaked) dark ground beyond the baked margin, for zoomed-out views.
 func _draw_far(c: CanvasItem) -> void:
 	var s := map.size
+	if bool(map.data.get("bounded_layout", false)):
+		c.draw_rect(Rect2(-4096, -4096, s.x + 8192, s.y + 8192), map.ground.darkened(0.65))
+		return
 	_tiled(c, _rect_poly(Rect2(-4096, -4096, s.x + 8192, s.y + 8192)), tex.grass, Color(0.225, 0.252, 0.27))
+
+
+func _draw_boundary(c: CanvasItem) -> void:
+	if not bool(map.data.get("bounded_layout", false)):
+		return
+	var bounds := Rect2(Vector2.ZERO, map.size)
+	var pad := PAD + 64.0
+	var color := map.ground.darkened(0.65)
+	for rect in [Rect2(-pad, -pad, map.size.x + pad * 2, pad), Rect2(-pad, map.size.y, map.size.x + pad * 2, pad),
+			Rect2(-pad, 0, pad, map.size.y), Rect2(map.size.x, 0, pad, map.size.y)]:
+		c.draw_rect(rect, color)
+	var borders: Array[PackedVector2Array] = []
+	for spec in map.data.get("walls", []):
+		if spec is Dictionary and bool(spec.get("boundary", false)):
+			borders.append_array(map._polys(spec.get("poly"), map.mirror_mode != ""))
+	for poly in borders:
+		c.draw_colored_polygon(poly, color)
+	for poly in borders:
+		for i in poly.size():
+			var a := poly[i]
+			var b := poly[(i + 1) % poly.size()]
+			var middle := (a + b) * 0.5
+			var normal := (b - a).normalized().orthogonal() * 2.0
+			var open_a := bounds.has_point(middle + normal) and not borders.any(
+				func(p): return Geometry2D.is_point_in_polygon(middle + normal, p))
+			var open_b := bounds.has_point(middle - normal) and not borders.any(
+				func(p): return Geometry2D.is_point_in_polygon(middle - normal, p))
+			if open_a != open_b:
+				c.draw_line(a, b, map.wall_color.lerp(map.lane_color, 0.55), 40.0, true)
 
 
 func _draw_ground(c: CanvasItem) -> void:

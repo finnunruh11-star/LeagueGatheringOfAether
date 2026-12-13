@@ -108,7 +108,7 @@ straight away. Whatever is written after it goes to the game: `Play.bat --perf`,
   There is no timeout that silently starts an unfinished match. Errors stay visible; the host can return
   everyone to the lobby, or a guest can leave. Disconnected players become bots without blocking the others.
   Cancelling stops pending preparation, and old-match progress cannot release a new match.
-  All peers need **protocol 21**.
+  All peers need **protocol 22**.
 - **Compact character textures** (Settings > Display, on by default): the game keeps a copy of every sheet in
   the graphics card's own compressed format (BPTC). Such a copy takes a quarter of the video memory, loads
   several times faster than the image file and looks a touch softer up close. Existing copies are used
@@ -403,7 +403,7 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
   as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
   this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
-  All multiplayer peers need the current update (protocol 21).
+  All multiplayer peers need the current update (protocol 22).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
@@ -572,9 +572,12 @@ and [Prismatic item list](https://wiki.leagueoflegends.com/en-us/Prismatic_Item)
 Focused regression: `godot_console --headless --path . --fixed-fps 60 res://tests/prismatic_shop.tscn --quit-after 1800`.
 
 ## Maps
-**Twisted Treeline** is available in the normal map selector. Its original 12,000 x 7,200
-layout follows the supplied horizontal Treeline reference: two winding lanes, a compact
-central jungle, three turrets and an inhibitor per lane, and one Nexus turret per base.
+**Twisted Treeline** is available in the normal map selector. Its 12,000 x 5,600
+layout follows the supplied horizontal Treeline reference: rounded stone bases, a shallow
+top-lane dip, an almost straight bottom lane, curved base-side walls, a central ridge,
+five lower jungle islands and the crescent beneath the northern Vilemaw pocket.
+There are three turrets and an inhibitor per lane, and one Nexus turret per base.
+Camp, altar and Ghost Relic positions follow the revised, compact jungle.
 Each side has wolves (one giant/two lesser), wraiths (one large/two lesser) and golems
 (one big/one lesser). The map now reconstructs its final **9.22** version, before removal:
 
@@ -617,7 +620,7 @@ Sources: [Treeline](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline),
 and [official 9.22 item facts](https://ddragon.leagueoflegends.com/cdn/9.22.1/data/en_US/item.json).
 Regenerate the fact-only catalog with
 `node tools/build_treeline_items.js <downloaded-9.22-item-json>`.
-All multiplayer peers need the current update (**protocol 21**).
+All multiplayer peers need the current update (**protocol 22**).
 Focused verification: `godot_console --headless --path . --fixed-fps 60 res://tests/twisted_treeline.tscn --quit-after 600`.
 
 `maps/*.json`: size, walls, spawn, nexus, lanes (lists of points from blue to red),

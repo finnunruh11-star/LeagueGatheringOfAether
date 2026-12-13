@@ -19,7 +19,7 @@ const MINION_BONUSES := {
 
 var world: World
 var altars: Array[Dictionary] = []
-var relic_pos := Vector2(6000, 4200)
+var relic_pos := Vector2(6000, 3240)
 var relic_ready := 150.0
 var sweeps: Array[Dictionary] = []
 var coins: Array[Dictionary] = []
@@ -33,7 +33,7 @@ var art: DrawNode
 
 func _init(w: World) -> void:
 	world = w
-	for pos in [Vector2(3850, 4250), Vector2(8150, 4250)]:
+	for pos in [Vector2(4400, 3440), Vector2(7600, 3440)]:
 		altars.append({"pos": pos, "owner": -1, "sealed": 150.0, "capturing": -1, "progress": 0.0, "rate": 1, "contested": false})
 	art = DrawNode.new()
 	art.z_index = -3

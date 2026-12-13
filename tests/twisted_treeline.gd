@@ -19,6 +19,8 @@ func _ready() -> void:
 	add_child(load("res://scenes/main.tscn").instantiate())
 	world = await TestMatch.ready(self)
 	if world == null: return
+	for i in 2:
+		await get_tree().process_frame
 	world.started = false
 	check(Game.maps.has("twisted_treeline") and world.config.map == "twisted_treeline", "map is discovered and starts from the normal launcher")
 	check(not world.hud.top_label.text.contains("Drakes") and world.relic_positions.is_empty(),
@@ -39,6 +41,18 @@ func _ready() -> void:
 
 func test_terrain() -> void:
 	var map := world.map
+	for point in [Vector2(2960, 2840), Vector2(6000, 1440), Vector2(6000, 2800),
+			Vector2(6000, 3920), Vector2(4440, 4240), Vector2(3600, 4040)]:
+		check(map.blocked_at(point), "reference wall/island is solid at " + str(point))
+	for point in [Vector2(6000, 800), Vector2(6000, 2080), Vector2(6000, 3240),
+			Vector2(6000, 4600), Vector2(5360, 4120), Vector2(4840, 2440)]:
+		check(not map.blocked_at(point, Content.CHAMPION_PATH_RADIUS),
+			"reference lane/pit/jungle opening is passable at " + str(point))
+	for altar in world.treeline.altars:
+		for sample in 16:
+			check(not map.blocked_at(altar.pos + Vector2.from_angle(TAU * sample / 16.0) * Treeline.ALTAR_RADIUS),
+				"altar clearing fits the revised jungle")
+	check(not map.blocked_at(world.treeline.relic_pos, 85.0), "Ghost Relic clearing fits the revised jungle")
 	for team in 2:
 		for lane in map.lane_count():
 			var route := map.lane(team, lane)
@@ -49,6 +63,9 @@ func test_terrain() -> void:
 						"lane %d segment %d is clear of terrain" % [lane, i])
 		for camp in map.camps:
 			check(not map.blocked_at(camp.pos, 160.0), "entire camp clearing is outside terrain")
+			for sample in 16:
+				check(not map.blocked_at(camp.pos + Vector2.from_angle(TAU * sample / 16.0) * 160.0),
+					"camp clearing perimeter is outside terrain")
 			check(not map.find_path(map.spawns[team], camp.pos).is_empty(), "both bases can reach every jungle camp")
 	check(map.rivers.is_empty() and map.plants.is_empty(), "no river or special plants")
 	for brush in map.brushes:
@@ -329,21 +346,21 @@ func capture() -> void:
 	check(get_viewport().get_texture().get_image().save_png(shots.path_join("twisted-treeline-overview.png")) == OK, "save native map overview")
 	world.cam_zoom = 0.8
 	world.camera.zoom = Vector2.ONE * world.cam_zoom
-	world.camera.position = Vector2(4300, 3300)
+	world.camera.position = Vector2(4200, 2760)
 	for i in 8:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	check(get_viewport().get_texture().get_image().save_png(shots.path_join("twisted-treeline-jungle.png")) == OK, "save native jungle view")
 	world.cam_zoom = 0.6
 	world.camera.zoom = Vector2.ONE * world.cam_zoom
-	world.camera.position = Vector2(4900, 4200)
+	world.camera.position = (world.treeline.altars[0].pos + world.treeline.relic_pos) * 0.5
 	for i in 8:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	check(get_viewport().get_texture().get_image().save_png(shots.path_join("treeline-altar-relic.png")) == OK, "save altar and relic")
 	world.cam_zoom = 0.9
 	world.camera.zoom = Vector2.ONE * world.cam_zoom
-	world.camera.position = Vector2(6000, 950)
+	world.camera.position = world.jungle.camps[-1].pos
 	for i in 8:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
