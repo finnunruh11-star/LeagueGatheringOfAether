@@ -410,8 +410,14 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
 - **Minion last-hit assist (custom):** the amber portion of an enemy minion's HP bar shows the
   health removed by your guaranteed basic attack; pale yellow means lethal. Crit is assumed only
   at 100%, never at 99%. Armor, penetration, typed shields and authored base attack damage are
-  included. Arbitrary item/rune on-hit procs and consuming attack overrides are not predicted:
-  inspecting a minion never consumes a loaded card or activates a proc.
+  included along with guaranteed passive, item and status on-hits. Spellblade readiness, next-hit
+  counters, Energize, short attached echoes, Lilly's loaded cards, Night Vigil and Margulon's
+  full burst are evaluated without consuming anything. Mixed damage packets share shields and
+  use the health remaining after earlier packets (including current-health on-hits). Bots'
+  unused previews are not replicated; human players receive authoritative predictions.
+  Ongoing burns and independent follow-up projectiles/summons are not part of this next-attack
+  readout. Custom scripted attack replacements can provide a read-only `attack_preview` hook;
+  the consuming `attack_override` hook is never called by the indicator.
   If no champion actually last-hits, the most recent champion who damaged it within 0.5 seconds
   or has an already-released attack still travelling to it gets 90% gold. Otherwise 50% gold is
   split among living nearby opponents. Each champion's center-to-center radius is
@@ -874,6 +880,9 @@ Timing: `--perf` prints where the time goes - `[load]` lines for every step of l
 match (with memory and texture memory), and every 30 s (`--perf=60`: every 60) a `[tick]` table of what the
 simulation and the drawing cost per system, with the worst tick and how many ran over a frame; `[slow]` lines name
 single units or bots that took more than 5 ms in a tick (`--perf_slow=10`: 10 ms).
+The HUD retains static minimap terrain draw commands until resize; unit dots, camera/path markers,
+pings and fog still update normally. Status particles reuse their emitter and only change its
+configuration when the spell, strength, direction or unit radius changes.
 Looks: `--models` draws characters that have a 3D model from it (see MODDING.md, "Models"), `--compact=0|1`
 turns the compact character textures off or on, `--compact_now` makes all of them and quits.
 AI tests: `--aitest=dodge --difficulty=scripting --char=sir_bonk --shooter=gizmo --slot=q` (how many perfectly
@@ -884,8 +893,8 @@ Settings and key bindings are saved in Godot's user folder (`settings.cfg`; on W
 ## Known limitations
 - Only Aether Rift has a jungle and brush; on the other maps jungle items' monster effects also work on
   minions and Smite hits minions/pets. Rift Herald is not included.
-- Objective-bounty activation is explicitly approximate; deterministic minion damage previews
-  exclude arbitrary item/rune procs and consuming attack overrides.
+- Objective-bounty activation is explicitly approximate. Minion attack previews omit random
+  procs, ongoing damage over time and independently delivered follow-up effects.
 - Item effects are faithful where the effect system allows; a few League mechanics are approximated
   (see the item descriptions in the shop).
 - Fog of war is visual + targeting rules; the host still sends every unit's position to clients
