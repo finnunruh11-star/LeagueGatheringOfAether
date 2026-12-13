@@ -115,6 +115,31 @@ static func tooltip(choice: Array) -> String:
 	return "%s\nPatch %s" % [HISTORICAL_TOOLTIPS.get(id, choice[2]), PATCHES[id]] if PATCHES.has(id) else choice[2]
 
 
+static func page_entries(page: Dictionary) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	for i in 4:
+		for choice in row(page.primary, i):
+			if choice[0] == page.major[i]:
+				entries.append(_page_entry(choice, page.primary, "Keystone" if i == 0 else "Primary rune"))
+				break
+	for id in page.minor:
+		for i in range(1, 4):
+			for choice in row(page.secondary, i):
+				if choice[0] == id:
+					entries.append(_page_entry(choice, page.secondary, "Secondary rune"))
+	for i in 3:
+		for choice in SHARDS[i]:
+			if choice[0] == page.shards[i]:
+				entries.append(_page_entry(choice, "", ["Offense shard", "Flex shard", "Defense shard"][i]))
+				break
+	return entries
+
+
+static func _page_entry(choice: Array, tree: String, section: String) -> Dictionary:
+	return {"id": int(choice[0]), "color": TREE_COLORS.get(tree, Color("c8ac70")),
+		"tooltip": "%s%s\n%s\n%s" % [section, " - " + tree if tree != "" else "", choice[1], tooltip(choice)]}
+
+
 static func can_immobilize(effects: Array) -> bool:
 	for effect in effects:
 		if not effect is Dictionary:

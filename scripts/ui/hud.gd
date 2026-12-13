@@ -35,14 +35,27 @@ class DrawControl extends Control:
 
 class Scoreboard extends DrawControl:
 	var item_cells: Array[Dictionary] = []
+	var rune_cells: Array[Dictionary] = []
+	var scroll_offset := 0.0
+	var content_height := 0.0
 
 	func _get_tooltip(at: Vector2) -> String:
+		at.y += scroll_offset
+		for cell in rune_cells:
+			if cell.rect.has_point(at):
+				return cell.tooltip
 		for cell in item_cells:
 			if cell.rect.has_point(at):
 				return cell.id
 		return ""
 
 	func _make_custom_tooltip(for_text: String) -> Object:
+		if rune_cells.any(func(cell): return cell.tooltip == for_text):
+			var label := Label.new()
+			label.text = for_text
+			label.custom_minimum_size.x = 360
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			return label
 		var item = Game.items.get(for_text)
 		return ItemUI.tooltip(item) if item != null else null
 
@@ -428,6 +441,8 @@ func _ready() -> void:
 	scores.draw_func = _draw_scores
 	scores.visible = false
 	scores.mouse_filter = Control.MOUSE_FILTER_STOP
+	scores.clip_contents = true
+	scores.z_index = 100
 	scores.gui_input.connect(_on_scores_input)
 	_place(scores, 0.5, 0.5, -380, -260, 760, 520)
 	root.add_child(scores)
@@ -731,8 +746,11 @@ func flash_slot(slot: String) -> void:
 
 
 func show_scores(on: bool) -> void:
-	if on and world.jungle != null:
-		_place(scores, 0.5, 0.5, -515, -260, 1030, 520)   # room for the jungle timers
+	if on:
+		var width := 1030.0 if world.jungle != null else 760.0
+		var height := minf(740.0, get_viewport().get_visible_rect().size.y - 100.0)
+		_place(scores, 0.5, 0.5, -width * 0.5, -height * 0.5, width, height)
+		_place(rune_actions, 0.5, 0.5, -width * 0.5 + 10, height * 0.5 + 8, 180, 24)
 	scores.visible = on
 	var ch := world.local_champion
 	var picks: Array = ch.rune_page.major + ch.rune_page.minor if ch != null and not ch.rune_page.is_empty() else []
@@ -803,13 +821,18 @@ func _open_rune_actions() -> void:
 func _on_scores_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		for b in _score_boxes:
-			if b[0].has_point(event.position):
+			if b[0].has_point(event.position + Vector2(0, scores.scroll_offset)):
 				if str(b[1]) == "mute":
 					world.toggle_mute(int(b[2][0]))
 				else:
 					world.send_command(str(b[1]), b[2])
 				scores.accept_event()
 				return
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		scores.scroll_offset = clampf(scores.scroll_offset + (72.0 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -72.0),
+			0.0, maxf(scores.content_height - scores.size.y, 0.0))
+		scores.queue_redraw()
+		scores.accept_event()
 
 
 func show_end(t: int) -> void:
@@ -2202,8 +2225,10 @@ func _minimap_to_world(point: Vector2) -> Vector2:
 
 func _draw_scores(c: Scoreboard) -> void:
 	c.item_cells.clear()
-	c.tooltip_text = "Click M to mute that player's pings and emotes; X to unmute. Gameplay sounds remain audible."
-	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.05, 0.06, 0.08, 0.92))
+	c.rune_cells.clear()
+	c.tooltip_text = "Hover runes or items for details. Mouse wheel scrolls the roster. M mutes pings/emotes; X unmutes."
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.05, 0.06, 0.08, 0.98))
+	c.draw_set_transform(Vector2(0, -c.scroll_offset))
 	_score_boxes = []
 	var y := 44.0
 	if world.economy.objective_team >= 0:
@@ -2264,10 +2289,29 @@ func _draw_scores(c: Scoreboard) -> void:
 					c.draw_rect(sr, Color(0, 0, 0, 0.6))
 					c.draw_string(font, Vector2(sr.position.x, sr.position.y + 16), str(ceili(ch.sum_cd[i])), HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, 10, Color(1, 0.9, 0.6))
 				c.draw_rect(sr, Color(sp.color), false, 1.0)
-			y += 40.0 + long_name
+			if Runes.valid(ch.rune_page):
+				var entries := Runes.page_entries(ch.rune_page)
+				for i in entries.size():
+					var entry: Dictionary = entries[i]
+					var rect := Rect2(40 + i * 26, y + long_name + 8, 24, 24)
+					c.draw_rect(rect, Color("08121d"))
+					c.draw_texture_rect(RunePageEditor.icon(entry.id, entry.color), rect.grow(-2), false)
+					c.draw_rect(rect, entry.color, false, 2.0 if i == 0 else 1.0)
+					c.rune_cells.append({"rect": rect, "tooltip": entry.tooltip, "peer": ch.peer, "id": entry.id})
+			y += 66.0 + long_name
 			y = _draw_kit_rows(c, ch, y)
 		y += 20.0
 	_draw_jungle_timers(c)
+	c.content_height = maxf(y, 100.0 + (world.jungle.camps.size() * 24.0 if world.jungle != null else 0.0))
+	c.scroll_offset = minf(c.scroll_offset, maxf(c.content_height - c.size.y, 0.0))
+	c.draw_set_transform(Vector2.ZERO)
+	if c.content_height > c.size.y:
+		var track := Rect2(c.size.x - 8, 12, 4, c.size.y - 24)
+		var thumb_height := maxf(28.0, track.size.y * c.size.y / c.content_height)
+		var fraction := c.scroll_offset / (c.content_height - c.size.y)
+		c.draw_rect(track, Color("263746"))
+		c.draw_rect(Rect2(track.position + Vector2(0, fraction * (track.size.y - thumb_height)),
+			Vector2(track.size.x, thumb_height)), Color("cfb373"))
 
 
 ## Jungle timers on the scoreboard (hold Tab): every camp's respawn; click one to ping its timer to your team.
@@ -2295,8 +2339,6 @@ func _draw_jungle_timers(c: Scoreboard) -> void:
 		var ping_text := "%s is up" % name if up else ("%s has no scheduled spawn" % name if unscheduled else "%s spawns at %s" % [name, spawn_clock])
 		_score_boxes.append([r, "ping", ["timer", cp.pos, ping_text]])
 		y += 24.0
-		if y > c.size.y - 20.0:
-			break
 
 
 func camp_name(i: int) -> String:

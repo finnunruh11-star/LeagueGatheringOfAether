@@ -32,6 +32,7 @@ func _ready() -> void:
 	add_child(main_scene)
 	world = await TestMatch.ready(self)
 	if world == null: return
+	for i in 2: await get_tree().process_frame
 	world.started = false
 	test_presets()
 	test_handicaps()
@@ -39,6 +40,7 @@ func _ready() -> void:
 	test_statuses()
 	test_terrain()
 	await test_clarity()
+	await test_scoreboard_loadouts()
 	await capture_world()
 	world.shutdown()
 	main_scene.queue_free()
@@ -396,6 +398,86 @@ func capture_world() -> void:
 		world.fx("hit", {"v": target.net_id, "s": c.net_id, "a": 184.0, "t": "magic", "x": "ability",
 			"c": Color("86bbef"), "r": -0.5})
 		await screenshot("combat-feedback")
+
+
+func test_scoreboard_loadouts() -> void:
+	var temporary: Array[Champion] = []
+	for i in 10:
+		var ch: Champion = world.spawn("champion", {"peer": 9950 + i, "team": i % 2,
+			"character": "sion", "name": "Loadout player %d" % i, "pos": world.map.spawn_point(i % 2)})
+		ch.rune_page = Runes.preset("assassin")
+		ch.rune_page.major[3] = 8134
+		temporary.append(ch)
+	world.hud.show_scores(true)
+	for i in 4: await get_tree().process_frame
+	var scores := world.hud.scores
+	check(scores.content_height > scores.size.y, "expanded rune loadouts fit a tall roster through scrolling")
+	check(scores.rune_cells.filter(func(cell): return cell.peer == 9950).size() == 9,
+		"Tab shows all nine chosen runes and shards for each champion")
+	var hunter: Dictionary = scores.rune_cells.filter(func(cell): return cell.peer == 9950 and cell.id == 8134)[0]
+	check(scores._get_tooltip(hunter.rect.get_center()).contains("Ingenious Hunter")
+		and scores._get_tooltip(hunter.rect.get_center()).contains("Patch"), "Tab rune hover includes detailed historical effects")
+	var rune_tip: Label = scores._make_custom_tooltip(hunter.tooltip)
+	check(rune_tip.text == hunter.tooltip, "rune tooltip content is retained by the actual custom tooltip")
+	rune_tip.free()
+	check(not scores.item_cells.is_empty(), "the expanded Tab retains owned item icons")
+	if not scores.item_cells.is_empty():
+		var item: Dictionary = scores.item_cells[0]
+		check(scores._get_tooltip(item.rect.get_center()) == item.id, "existing item hover still resolves its item")
+		var item_tip: Control = scores._make_custom_tooltip(item.id)
+		check(item_tip != null, "existing detailed item tooltips are preserved")
+		if item_tip != null: item_tip.free()
+	await screenshot("tab-loadouts")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	for i in 30: world.hud._on_scores_input(wheel)
+	for i in 4: await get_tree().process_frame
+	check(scores.scroll_offset > 0 and scores.scroll_offset <= scores.content_height - scores.size.y,
+		"Tab wheel input reaches lower rows without overscrolling")
+	var cell: Dictionary = scores.rune_cells[-1]
+	check(scores._get_tooltip(cell.rect.get_center() - Vector2(0, scores.scroll_offset)) == cell.tooltip,
+		"rune hover remains accurate after scrolling the roster")
+	Input.warp_mouse(scores.global_position + cell.rect.get_center() - Vector2(0, scores.scroll_offset))
+	for i in 45: await get_tree().process_frame
+	await screenshot("tab-scrolled-rune-hover")
+	var mute: Array = world.hud._score_boxes.filter(func(box): return box[1] == "mute")[-1]
+	var click := InputEventMouseButton.new()
+	click.pressed = true
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = mute[0].get_center() - Vector2(0, scores.scroll_offset)
+	world.hud._on_scores_input(click)
+	check(world.muted_peers.has(mute[2][0]), "scrolled M/X controls still address the correct player")
+	world.muted_peers.erase(mute[2][0])
+	world.hud.show_scores(false)
+	scores.scroll_offset = 0.0
+	var saved_config := Game.loading_config
+	var saved_players := Game.loading_players
+	Game.loading_config = {"map_data": world.map.data, "players": {}}
+	Game.loading_players = {1: {"progress": 0.48, "stage": "Preparing selected champions", "error": ""}}
+	for i in temporary.size():
+		var ch := temporary[i]
+		Game.loading_config.players[ch.peer] = {"name": ch.player_name, "character": "sion",
+			"team": ch.team, "runes": ch.rune_page, "summoners": ["ghost", "ignite"], "bot": i > 0}
+	var loader = load("res://scripts/ui/match_loading.gd").new()
+	loader.world = world
+	add_child(loader)
+	for i in 4: await get_tree().process_frame
+	check(loader.rows[9950].name.size.y >= 18 and loader.rows[9950].name.size.x >= 150,
+		"wrapped loading names reserve visible text space instead of collapsing to zero height")
+	check(loader.rows.values().all(func(row): return row.name.get_visible_line_count() > 0),
+		"loading names have an actually visible line at compact and normal resolutions")
+	var screen := get_viewport().get_visible_rect()
+	for row in loader.rows.values():
+		check(screen.encloses(row.bar.get_global_rect()),
+			"all five-per-team loading progress bars remain on-screen at this resolution")
+	await screenshot("match-loading-loadouts")
+	loader.free()
+	Game.loading_config = saved_config
+	Game.loading_players = saved_players
+	for ch in temporary:
+		world.champions.erase(ch.peer)
+		world.despawn(ch)
 
 
 func screenshot(name: String) -> void:

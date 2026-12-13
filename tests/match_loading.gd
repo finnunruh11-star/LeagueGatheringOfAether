@@ -28,6 +28,7 @@ func _ready() -> void:
 	check(int(cancelled_swap.state) == Content.SHEET_LOADED,
 		"cancelling a compact texture exchange preserves the already loaded texture")
 	test_barrier()
+	test_loading_cards()
 	Game.leave()
 	Game.cmdline = {"auto": "practice", "map": "twisted_treeline", "char": "sion", "compact": "1"}
 	add_child(load("res://scenes/main.tscn").instantiate())
@@ -97,3 +98,31 @@ func test_barrier() -> void:
 	Game.begin_loading({"id": 911, "online": false, "players": {1: {"bot": false}}})
 	Game._accept_loading(1, 910, 1.0, "Old cancelled match", "")
 	check(not Game.all_peers_ready(), "returning to select invalidates previous ready messages")
+
+
+func test_loading_cards() -> void:
+	var page := Runes.preset("assassin")
+	page.major[3] = 8134
+	Game.loading_config = {"map_data": {"name": "Loadout test"}, "players": {
+		1: {"name": "A full player name that exceeds a narrow card", "team": 0, "character": "sion",
+			"summoners": ["ghost", "ignite"], "runes": page},
+		-1: {"name": "Bot", "team": 1, "character": "g", "bot": true, "runes": Game.default_runes("g")}}}
+	Game.loading_players = {1: {"progress": 0.5, "stage": "Preparing selected sheets", "error": ""}}
+	var loader = load("res://scripts/ui/match_loading.gd").new()
+	var preview_world := World.new()
+	loader.world = preview_world
+	add_child(loader)
+	check(loader.rows[1].name.tooltip_text == Game.loading_config.players[1].name,
+		"loading preserves full player names even when the card label clips")
+	check(loader.rows[1].runes.get_child_count() == 9 and loader.rows[-1].runes.get_child_count() == 9,
+		"human and bot loading cards show every selected rune and shard")
+	check(loader.rows[1].runes.get_child(3).tooltip_text.contains("Ingenious Hunter")
+		and loader.rows[1].runes.get_child(3).tooltip_text.contains("Patch"),
+		"loading rune hover resolves historical choices and their detailed patch text")
+	check(loader.rows[1].spells.get_child_count() == 2 and loader.rows[1].spells.get_child(0).tooltip_text.begins_with("Ghost"),
+		"loading exposes the selected summoner spells and descriptions")
+	check(loader.rows[-1].bar.value == 50.0, "expanded bot cards still follow host preparation progress")
+	check(Content._sheet_queue.is_empty() and Content._compact_jobs.is_empty(),
+		"loading-card rune icons and spell previews do not decode gameplay sheets")
+	loader.free()
+	preview_world.free()
