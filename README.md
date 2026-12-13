@@ -141,7 +141,7 @@ straight away. Whatever is written after it goes to the game: `Play.bat --perf`,
   There is no timeout that silently starts an unfinished match. Errors stay visible; the host can return
   everyone to the lobby, or a guest can leave. Disconnected players become bots without blocking the others.
   Cancelling stops pending preparation, and old-match progress cannot release a new match.
-  All peers need **protocol 23**.
+  All peers need **protocol 25**.
 - **Compact character textures** (Settings > Display, on by default): the game keeps a copy of every sheet in
   the graphics card's own compressed format (BPTC). Such a copy takes a quarter of the video memory, loads
   several times faster than the image file and looks a touch softer up close. Existing copies are used
@@ -436,7 +436,7 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
   as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
   this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
-  All multiplayer peers need the current update (protocol 23).
+  All multiplayer peers need the current update (protocol 25).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
@@ -614,7 +614,7 @@ Camp, altar and Ghost Relic positions follow the revised, compact jungle.
 Each side has wolves (one giant/two lesser) in the upper jungle clearing, wraiths
 (one large/two lesser) in the inner lower clearing, and golems (one big/one lesser)
 in the outer clearing beside bottom lane, matching the supplied monster-location reference.
-The latest annotated reference places all three inside island-shaped pockets;
+The earlier camp-location reference places all three inside island-shaped pockets;
 the enclosing collision walls leave those camp pockets open and reachable.
 The map now reconstructs its final **9.22** version, before removal:
 
@@ -656,9 +656,14 @@ The map now reconstructs its final **9.22** version, before removal:
   1-6, 21 at level 7, and 27.5-52.5 at levels 8-18, with the historical late-game
   increase capped at 50%. The source does not independently establish a
   Treeline-exclusive formula, so this is not claimed as an exact TT-only match.
-- **Brush reference limitation:** existing brush polygons remain unchanged.
-  Available minimaps/overview images do not establish exact pre-removal brush
-  boundaries; a verified 1:1 reconstruction is still outstanding.
+- **Terrain/brush reference:** the supplied unedited in-game perspective is the
+  primary visual guide; the hand-edited outline is only a checklist. The flat map
+  now includes the fountain-front crescent, elongated upper island, altar-side
+  rock, separate upper-camp brush, ridge-edge brush, altar flanks and the lower
+  camp connector/southern island brush. Both halves share mirrored collision and
+  brush contours. Elevation is intentionally omitted. Perspective, occlusion and
+  the early-preview image prevent a verified pixel-exact final-patch reconstruction;
+  its older stat/timer labels do not replace the established 9.22 gameplay rules.
 
 The champion level cap is **18** here (including practice level-ups), without
 changing the other maps' level cap. Per-level monster health/AD comes from the
@@ -692,8 +697,8 @@ Sources: [Treeline](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline),
 and [official 9.22 item facts](https://ddragon.leagueoflegends.com/cdn/9.22.1/data/en_US/item.json).
 Regenerate the fact-only catalog with
 `node tools/build_treeline_items.js <downloaded-9.22-item-json>`.
-All multiplayer peers need the current update (**protocol 23**).
-Focused verification: `godot_console --headless --path . --fixed-fps 60 res://tests/twisted_treeline.tscn --quit-after 600`.
+All multiplayer peers need the current update (**protocol 25**).
+Focused verification: `godot_console --headless --path . tests\twisted_treeline.tscn --max-fps 120 --quit-after 3600`.
 
 `maps/*.json`: size, walls, spawn, nexus, lanes (lists of points from blue to red),
 towers (lane + order: 0 = outermost) and minion wave settings. A tower entry can use
