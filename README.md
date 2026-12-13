@@ -23,11 +23,21 @@ Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
 
 ### Local fixes in progress
 - Rune feedback includes the historical keystones, PTA stack/exposure markers,
+  screen-readable stack badges and Conqueror's actual five-stack buff window,
   Bone Plating's three consumable plates, and Demolish's tower charge, ready marker
   and correctly targeted empowered-hit burst. Damage procs, shields and movement
   keystones have dedicated procedural effects; passive/stat and utility choices use
   their HUD, status, ward or selection feedback rather than invented explosions.
   Visuals are original, League-inspired rendering, not identical official assets.
+- Ghost has cyan motion trails and haste chevrons; Ignite has orange/red flames,
+  Exhaust an hourglass, and Heal/Barrier clearer healing/shield cues. Persistent
+  spell labels keep their screen size when zooming out and follow replicated
+  status lifetimes and unit visibility.
+- Match loading shows player/champion names, both summoner spells and all nine
+  selected runes/shards with hover descriptions. Large team rows scroll horizontally;
+  previews still leave gameplay sheets deferred until selected-match preparation.
+  **Tab** retains KDA, CS, items, summoners and mute controls, adds all selected runes
+  with detailed hover text, and scrolls vertically with the mouse wheel.
 - Sion retains the artwork and sheet dimensions from CusOba-Characters. His native
   kit uses the reviewed Scion patch-12.8 timing, Q cone, W radius, E hitbox, R
   steering/leap, zombie decay and action locks. Contact-frame metadata is adapted
