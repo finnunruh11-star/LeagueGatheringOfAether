@@ -315,7 +315,10 @@ func _simulate(delta: float) -> void:
 		recompute_stats()
 	hp = minf(hp + stats.hp_regen * (1.0 + stats.hp_regen_percent) * delta, stats.max_hp)
 	if stats.max_mana > 0.0:
-		mana = minf(mana + stats.mana_regen * (1.0 + stats.mana_regen_percent) * delta, stats.max_mana)
+		var regen: float = 1.0 + stats.mana_regen_percent
+		if self is Champion and world.treeline != null:
+			regen *= 1.0 + 0.67 * (1.0 - mana / stats.max_mana)
+		mana = minf(mana + stats.mana_regen * regen * delta, stats.max_mana)
 	attack_cd = maxf(attack_cd - delta, 0.0)
 	recovery_lock = maxf(recovery_lock - delta, 0.0)
 	anim_lock = maxf(anim_lock - delta, 0.0)
@@ -903,6 +906,11 @@ func land_attack(t, dmg: float, crit := false, a = null, pierce := false, shot_d
 	var ad: Dictionary = a if a is Dictionary else attack_def
 	var dir: Vector2 = t.global_position - global_position
 	var dtype := attack_damage_type(t, ad)
+	if self is Champion and world.treeline != null:
+		var execute := TreelineItems.execute_damage(self, t)
+		if execute > 0.0:
+			dmg = execute
+			dtype = "true"
 	var hit := {"vfx": attack_hit_style(ad), "col": ad.color, "dir": dir.angle(), "attack": true, "crit": crit}
 	if float(ad.get("knock", 0.0)) > 0.0:
 		hit.kn = float(ad.knock)
@@ -1135,6 +1143,7 @@ func _hit_vars(hit: Dictionary, amount: float, dtype: String, before_mit := -1.0
 		"is_ability": bool(hit.get("spell", ab in ["q", "w", "e", "r"])), "is_dot": bool(hit.get("dot", false)), "is_aoe": bool(hit.get("aoe", false)),
 		"is_proc": bool(hit.get("proc", false)), "hit_item": str(hit.get("item", "")), "onhit": bool(hit.get("onhit", false)),
 		"exclude_unique": str(hit.get("exclude_unique", "")),
+		"hit_ability": ab, "hit_cast": int(hit.get("cast", 0)),
 		"dmg_raw": before_mit if before_mit >= 0.0 else amount}
 
 
@@ -1164,6 +1173,8 @@ func heal(amount: float, _source = null, show := true, convert := true) -> float
 	if dead or puppet or amount <= 0.0:
 		return 0.0
 	amount *= 1.0 + stats.get("heal_received", 0.0)
+	if self is Champion and world.treeline != null and (self as Champion).has_item("spirit_visage"):
+		amount *= 1.3
 	if _source is Champion and _source.rune_state != null and _source.rune_state.has(6363):
 		amount *= 1.1
 	if self is Champion and self.rune_state != null and self.rune_state.has(8453):

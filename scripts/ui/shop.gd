@@ -1486,7 +1486,9 @@ func _build_inventory() -> Control:
 	var tl := _label(tr, "TRINKET", 13, MUTED)
 	tl.custom_minimum_size.x = ROW_LABEL_W
 	for kind in Champion.TRINKET_KINDS:
-		var tdef: Dictionary = {"oracle": Champion.ORACLE, "farsight": Champion.FARSIGHT}.get(kind, Champion.TRINKET)
+		if (world != null and world.treeline != null) != (kind == "sweeper"):
+			continue
+		var tdef: Dictionary = {"oracle": Champion.ORACLE, "farsight": Champion.FARSIGHT, "sweeper": Treeline.SWEEPER}.get(kind, Champion.TRINKET)
 		var tb := Button.new()
 		tb.text = tdef.name
 		tb.toggle_mode = true

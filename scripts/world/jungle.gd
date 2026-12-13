@@ -11,6 +11,7 @@ extends RefCounted
 ## Clients only receive camp timers and the Dragon state (World._rpc_jungle) for the HUD.
 
 const CAMPS := {
+	"vilemaw": {"monsters": [["vilemaw", Vector2.ZERO]], "first": 600.0, "respawn": 360.0, "leash": 1100.0, "epic": true, "name": "Vilemaw"},
 	"treeline_wolves": {"name": "Wolves", "monsters": [["giant_wolf", Vector2(0, -30)], ["lesser_wolf", Vector2(-120, 60)], ["lesser_wolf", Vector2(120, 60)]],
 		"first": 65.0, "respawn": 75.0, "leash": 800.0},
 	"treeline_wraiths": {"name": "Wraiths", "monsters": [["wraith", Vector2.ZERO], ["lesser_wraith", Vector2(-120, 80)], ["lesser_wraith", Vector2(120, 80)]],
@@ -230,6 +231,9 @@ func on_monster_died(m: Monster, credit) -> void:
 	var champ: Champion = credit if is_instance_valid(credit) and credit is Champion else null
 	if champ != null:
 		match m.kind_id:
+			"vilemaw":
+				if world.treeline != null:
+					world.treeline.vilemaw_killed(champ.team)
 			"blue_sentinel":
 				give_buff(champ, "blue")
 			"red_brambleback":
@@ -494,9 +498,9 @@ func eye_channel_remaining(champion: Champion) -> float:
 
 ## Owner HUD descriptors; remaining == -1 denotes a permanent team reward.
 func objective_statuses(champion: Champion) -> Array:
-	var out := []
 	if champion == null or champion.team < 0 or champion.team > 1:
-		return out
+		return []
+	var out: Array = world.treeline.objective_statuses(champion) if world.treeline != null else []
 	var team: int = champion.team
 	for elem in DRAKES:
 		var stacks: int = drakes[team].count(elem)
@@ -755,7 +759,8 @@ func state() -> Dictionary:
 	for c in camps:
 		nexts.append(float(c.next))
 	return {"next": nexts, "drakes": drakes, "soul": soul, "drake": next_drake, "grubs": grub_stacks, "herald_recalls": herald_recalls, "eye_channels": eye_channels,
-		"eyes": eyes, "dropped_eye": dropped_eye, "riders": riders, "pit_phase": pit_phase}
+		"eyes": eyes, "dropped_eye": dropped_eye, "riders": riders, "pit_phase": pit_phase,
+		"treeline": world.treeline.state() if world.treeline != null else {}}
 
 
 func apply_state(s: Dictionary) -> void:
@@ -772,6 +777,8 @@ func apply_state(s: Dictionary) -> void:
 	herald_recalls = s.get("herald_recalls", herald_recalls)
 	eye_channels = s.get("eye_channels", eye_channels)
 	pit_phase = str(s.get("pit_phase", pit_phase))
+	if world.treeline != null and s.get("treeline") is Dictionary:
+		world.treeline.apply_state(s.treeline)
 
 
 ## Seconds until camp `i` spawns (0 while it's up).

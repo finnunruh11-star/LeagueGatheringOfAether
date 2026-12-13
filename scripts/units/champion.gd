@@ -12,7 +12,7 @@ const DEFAULT_CAST_BUFFER := 0.25
 ## Events that item/passive effects can't set off again (no infinite proc chains) unless the
 ## trigger has "procs": true.
 const PROC_GUARDED := ["deal_damage", "deal_damage_pre", "heal_ally", "shield_ally", "buff_ally"]
-const JUNGLE_BUFFS := ["crest_of_insight", "crest_of_cinders", "hand_of_baron", "aspect_of_the_elder"]
+const JUNGLE_BUFFS := ["crest_of_insight", "crest_of_cinders", "hand_of_baron", "aspect_of_the_elder", "crest_of_crushing_wrath"]
 const HOMEGUARD_DURATION := 8.0
 const HOMEGUARD_SPEED := 0.5
 ## Every champion's free trinket (League's Stealth Ward): 2 charges, placed up to 600 away.
@@ -29,7 +29,7 @@ const FARSIGHT := {"name": "Farsight Alteration", "slot": "trinket", "targeting"
 	"cost": 0.0, "cost_type": "mana", "cooldown": 0.0, "effects": [], "indicator": {}, "indicator_radius": 0.0,
 	"description": "From level 9: place a visible ward up to 4000 away that sees 500 around it until it is killed (one basic attack). Recharges in 198 to 99 seconds (shorter at higher average levels). At most 3: a fourth replaces the oldest.",
 	"short_description": "Place a long-range visible ward."}
-const TRINKET_KINDS := ["ward", "oracle", "farsight"]
+const TRINKET_KINDS := ["ward", "oracle", "farsight", "sweeper"]
 const TRINKET_CHARGES := 2
 const TRINKET_WARD_LIMIT := 3
 const ORACLE_TIME := 8.0
@@ -66,6 +66,7 @@ var assists := 0
 var gold := 0.0
 var shutdown_gold := 0.0
 var energy := 0.0
+var treeline_item_state := {}
 var items: Array = [null, null, null, null, null, null]  # {id, n, cd, cd_total}
 var shop_undo: Array = []     # host: snapshots {items, gold} before each buy/sell while shopping (the shop's Undo)
 var prismatic_owned: Array = []
@@ -159,7 +160,7 @@ var _buffered = null           # host: a cast pressed slightly too early
 var _retrying := false
 var _cast_serial := 0                 # host: numbers each cast (ctx.cast_id, passed on to its hits as hit.cast)
 var cs := 0                    # minions and summons killed (host)
-var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
+var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
 var remote_hotbar_buffs: Array = []
 var last_champion_damage_at := -100.0
 var _was_in_home_fountain := false
@@ -209,11 +210,20 @@ func setup(d: Dictionary) -> void:
 	gold = float(d.get("gold", 0.0))
 	handicaps = d.get("handicaps", {}).duplicate(true)
 	build = d.get("build", []).duplicate()
+	if world.treeline != null:
+		trinket_kind = "sweeper"
+		trinket_charges = 0
+		trinket_cd = 30.0
+		trinket_cd_total = 30.0
 	if is_bot:
 		rec_mode = "preset"
 		bot_plan = build.duplicate() if not build.is_empty() else recommended_build(def, true)
 	if Runes.valid(d.get("runes")):
 		rune_page = Runes.canonical(d.runes)
+		if world.treeline != null:
+			for key in ["major", "minor"]:
+				for i in rune_page[key].size():
+					rune_page[key][i] = {8136: 8138, 8120: 8138, 8232: 8237}.get(rune_page[key][i], rune_page[key][i])
 		if not puppet:
 			rune_state = RuneState.new(self, rune_page)
 	summoners = []
@@ -693,6 +703,8 @@ func ability_cost(ab: Dictionary, ctx := {}) -> float:
 
 
 static func sell_value(it: Dictionary) -> int:
+	if it.has("historical_sell"):
+		return int(it.historical_sell)
 	if it.rarity == "prismatic":
 		return 2000
 	return int(floorf(float(it.cost) * SELL_RATIO + 0.001))
@@ -1508,6 +1520,8 @@ func trigger(event: String, target = null, pos = null, extra := {}, only := "") 
 		return false
 	if only.is_empty():
 		PrismaticItems.event(self, event, target, extra)
+		if world.treeline != null:
+			TreelineItems.event(self, event, target, extra)
 	var list = trig_by_event.get(event)
 	if list == null:
 		return _status_triggers(event, target, pos, extra) if only == "" else false
@@ -1792,6 +1806,9 @@ func purchase_rules_error(id: String, uses: Array, selecting := false) -> String
 			return "You can only own one Mythic item"
 		if not (inst.id == id and it.stack > 1):
 			for g in it.groups:
+				if world.treeline != null and id != inst.id and id in ["hunters_machete", "hunters_talisman"] \
+						and inst.id in ["hunters_machete", "hunters_talisman"]:
+					continue
 				if other.groups.has(g):
 					return "You can only own one %s item" % str(g).replace("_", " ").capitalize()
 		if it.rarity == "boots" and other.rarity == "boots":
@@ -1892,6 +1909,8 @@ func transform_item(slot: int, into: String) -> void:
 
 func _items_changed() -> void:
 	PrismaticItems.refresh(self)
+	if world.treeline != null:
+		TreelineItems.items_changed(self)
 	_rebuild_triggers()
 	_dynamic_stats = false
 	for inst in items:
@@ -1910,6 +1929,15 @@ func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
 	var it = item_def(slot)
 	if it == null or it.active == null or has_status("stasis") or (dead and not it.active.get("while_dead", false)):
 		return false
+	if world.treeline != null and it.id == "timeworn_face_of_the_mountain" and tid in [0, net_id]:
+		var chosen: Champion
+		for ally: Champion in world.champions.values():
+			if ally != self and ally.team == team and not ally.dead and global_position.distance_to(ally.global_position) <= 600.0 \
+					and (chosen == null or ally.hp / ally.stats.max_hp < chosen.hp / chosen.stats.max_hp):
+				chosen = ally
+		if chosen != null:
+			tid = chosen.net_id
+			aim = chosen.global_position
 	if has_status("no_items") and not dead:   # e.g. Darkrai's W shadow form
 		return false
 	var inst: Dictionary = items[slot]
@@ -1952,7 +1980,7 @@ func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
 		if inst.n <= 0 and it.charges <= 0:
 			items[slot] = null
 			_items_changed()
-	trigger("item_used", self, ctx.pos, {"cast_slot": ctx.item})
+	trigger("item_used", self, ctx.pos, {"cast_slot": ctx.item, "item_target": ctx.get("target", self)})
 	return true
 
 
@@ -1998,6 +2026,9 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 				item_res[k] += add
 	if rune_state != null:
 		rune_state.stats(st, mult)
+	if world.treeline != null:
+		world.treeline.extra_stats(self, st, mult)
+		TreelineItems.extra_stats(self, st)
 	if hooks.has("item_stats"):
 		hooks.item_stats.call(self, st, mult, item_res)
 	for id in augments:
@@ -2021,7 +2052,8 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 # -------------------------------------------------------------- summoners ---
 
 func summoner_def(i: int):
-	return Game.summoners.get(summoners[i]) if i >= 0 and i < summoners.size() else null
+	var spell = Game.summoners.get(summoners[i]) if i >= 0 and i < summoners.size() else null
+	return world.treeline.summoner(self, spell) if world.treeline != null and spell != null else spell
 
 
 func has_page_rune(id: int) -> bool:
@@ -2136,13 +2168,15 @@ func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
 func _run_summoner(ab: Dictionary, ctx: Dictionary) -> void:
 	ctx.origin = global_position
 	world.fx("cast", {"p": global_position, "c": ctx.color, "v": net_id, "d": Vector2(ctx.dir).angle(), "s": "summoner"})
-	if ctx.summoner == "smite" and rune_state != null and rune_state.has(8360) and int(rune_state.state.get("swaps", 0)) >= 2:
+	if ctx.summoner == "smite" and world.treeline == null and rune_state != null and rune_state.has(8360) and int(rune_state.state.get("swaps", 0)) >= 2:
 		var upgraded: Array = ab.effects.duplicate(true)
 		for effect in upgraded:
 			if effect.get("type") == "damage": effect.amount = 900
 		Effects.run(upgraded, ctx)
 	else:
 		Effects.run(ab.effects, ctx)
+	if ctx.summoner == "smite" and world.treeline != null:
+		world.treeline.smite_used(self)
 	trigger("summoner", self, ctx.pos, {"cast_slot": str(ctx.summoner)})
 	if rune_state != null and not ctx.get("hexflash", false):
 		rune_state.used_summoner(int(ctx.summoner_slot))
@@ -2173,6 +2207,8 @@ func _tick_summoners(delta: float) -> void:
 			sum_cd[i] = maxf(sum_cd[i] - delta, 0.0)
 		var sp = summoner_def(i)
 		sum_recast[i] = sp != null and sp.recast != null and not find_status(sp.recast.status).is_empty()
+	if world.treeline != null:
+		world.treeline.tick_smite(self)
 
 
 # ---------------------------------------------------------------- trinket ---
@@ -2180,11 +2216,15 @@ func _tick_summoners(delta: float) -> void:
 ## Stealth Ward recharge: 210 seconds at an average champion level of 1 down to 120 at 18
 ## (League), shortened by item haste.
 func trinket_recharge() -> float:
+	if world.treeline != null:
+		return 90.0 * 100.0 / (100.0 + maxf(float(stats.get("item_haste", 0.0)), 0.0))
 	var base := {"oracle": [90.0, 60.0], "farsight": [198.0, 99.0]}.get(trinket_kind, [210.0, 120.0]) as Array
 	return lerpf(base[0], base[1], _average_level_progress()) * 100.0 / (100.0 + maxf(float(stats.get("item_haste", 0.0)), 0.0))
 
 
 func trinket_def() -> Dictionary:
+	if world.treeline != null:
+		return Treeline.SWEEPER
 	match trinket_kind:
 		"oracle":
 			return ORACLE
@@ -2200,6 +2240,10 @@ func trinket_max() -> int:
 ## Switches trinkets (in the shop, like League). The new one starts recharging (at most 60 seconds),
 ## except in the first 90 seconds of the game. Returns an error text, or "".
 func swap_trinket(kind: String) -> String:
+	if world.treeline != null:
+		return "" if kind == "sweeper" else "Twisted Treeline only allows Arcane Sweeper"
+	if kind == "sweeper":
+		return "Arcane Sweeper is exclusive to Twisted Treeline"
 	if not kind in TRINKET_KINDS or kind == trinket_kind:
 		return ""
 	if world.aram:
@@ -2248,6 +2292,15 @@ func use_trinket(aim: Vector2, approach := false) -> bool:
 		return false
 	if sion != null and (sion.action != SionKit.IDLE or sion.q_lock > 0.0):
 		return false
+	if world.treeline != null:
+		if approach and _needs_approach(Treeline.SWEEPER, aim, 0):
+			return _queue_cast("trinket", 0, aim, 0, Treeline.SWEEPER)
+		var at := world.map.nearest_open(global_position + (aim - global_position).limit_length(800.0))
+		trinket_charges -= 1
+		_cancel_recall()
+		face(at)
+		world.treeline.sweep(self, at)
+		return true
 	if trinket_kind == "oracle":
 		trinket_charges -= 1
 		_cancel_recall()
@@ -2584,6 +2637,10 @@ static func curated_builds(d: Dictionary) -> Dictionary:
 ## Bots `shuffle` the role build for variety; otherwise it's always the same (the shop's recommended build).
 static func recommended_build(d: Dictionary, shuffle := false, pick := 0) -> Array:
 	var curated := curated_builds(d)
+	if Game.items.has(TreelineItems.WOOGLET):
+		var names := curated.keys()
+		var selected: Array = curated[names[clampi(pick, 0, names.size() - 1)]] if not names.is_empty() else []
+		return TreelineItems.plan(d, selected)
 	if not curated.is_empty():
 		var names := curated.keys()
 		if shuffle:
@@ -2808,6 +2865,8 @@ func _think(delta: float) -> void:
 
 func _tick_items(delta: float) -> void:
 	PrismaticItems.tick(self)
+	if world.treeline != null:
+		TreelineItems.tick(self, delta)
 	for k in trigger_cds:
 		trigger_cds[k] -= delta
 	var home := -1.0
@@ -2912,6 +2971,8 @@ func land_attack(t, dmg: float, crit := false, a = null, pierce := false, shot_d
 func heal(amount: float, _source = null, show := true, convert := true) -> float:
 	if sion != null and sion.form == SionKit.ZOMBIE and not sion.lifesteal_heal:
 		var boost := float(stats.get("heal_received", 0.0))
+		if world.treeline != null and has_item("spirit_visage"):
+			boost += 0.3
 		amount *= maxf(boost, 0.0) / maxf(1.0 + boost, 0.01)
 	return super.heal(amount, _source, show, convert)
 
@@ -2995,6 +3056,8 @@ func attack_windup_ratio() -> float:
 
 
 func _finish_attack_speed(st: Dictionary) -> void:
+	if world.treeline != null:
+		world.treeline.final_stats(self, st)
 	if sion != null and sion.form == SionKit.ZOMBIE:
 		st.attack_speed = 1.75
 		return
@@ -3104,6 +3167,8 @@ func gain_xp(amount: float) -> void:
 
 
 func xp_to_next() -> float:
+	if world.treeline != null and level <= Treeline.XP.size():
+		return Treeline.XP[level - 1]
 	return 280.0 + 100.0 * (level - 1)
 
 
@@ -3333,6 +3398,8 @@ func _ext_state() -> PackedFloat32Array:
 		s.append_array([names.find(selected[slot]), lockout[slot], lockout_total[slot]])
 		for v in names:
 			s.append_array([banks[slot][v], bank_total[slot][v]])
+	if world.treeline != null:
+		s.append(float(treeline_item_state.get("smite_charges", 1)))
 	return s
 
 
@@ -3362,6 +3429,8 @@ func _apply_ext_state(s: PackedFloat32Array, o: int) -> void:
 			banks[slot][v] = s[o]
 			bank_total[slot][v] = s[o + 1]
 			o += 2
+	if world.treeline != null and o < s.size():
+		treeline_item_state.smite_charges = int(s[o])
 
 
 ## Seconds left on Crest of Insight, Crest of Cinders, Hand of Baron and Aspect of the Elder.

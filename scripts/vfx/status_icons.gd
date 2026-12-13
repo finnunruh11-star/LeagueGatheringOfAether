@@ -39,6 +39,8 @@ static func draw_entry(n: CanvasItem, rect: Rect2, row: Dictionary, now: float) 
 		elif "demolish" in label: symbol = "hammer"
 		elif "press the attack" in label: symbol = "three"
 		elif "thunder" in label or "lightning" in label: symbol = "bolt"
+		elif "crushing wrath" in label or "vilemaw" in label: symbol = "skull"
+		elif "ghost relic" in label: symbol = "heal"
 		var color := Color("83cae0") if kind in ["shield", "slow", "airborne", "guard"] else Color("e0ba77")
 		if kind in ["debuff", "dot", "stun", "silence"]: color = Color("e9949e")
 		n.draw_texture_rect(UiKit.symbol_icon(symbol, color), rect.grow(-1), false)

@@ -1799,6 +1799,11 @@ func _draw_summoner(c: Control, i: int) -> void:
 		border = Color(0.85, 0.75, 0.45).lerp(Color.WHITE, fl)
 	c.draw_rect(r, border, false, 2.0 + 2.0 * fl)
 	_draw_key(c, Controls.label("summoner_%d" % (i + 1)))
+	if world.treeline != null and sp.id == "smite":
+		var charges := str(int(ch.treeline_item_state.get("smite_charges", 1)))
+		var at := Vector2(c.size.x - 16, c.size.y - 4)
+		c.draw_string_outline(font, at, charges, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 3, Color.BLACK)
+		c.draw_string(font, at, charges, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f3ddb0"))
 
 
 func _draw_minimap(c: Control) -> void:
@@ -1830,6 +1835,14 @@ func _draw_minimap_units(c: Control) -> void:
 	var lt := world.local_team
 	if world.jungle != null:
 		_draw_minimap_camps(c, sc)
+	if world.treeline != null:
+		for altar in world.treeline.altars:
+			var col: Color = Game.TEAM_COLORS[int(altar.owner)] if int(altar.owner) >= 0 else Color("adbbc8")
+			c.draw_arc(Vector2(altar.pos) * sc, 5.0, 0, TAU, 16, col, 2.0, true)
+			if world.time < float(altar.sealed):
+				c.draw_circle(Vector2(altar.pos) * sc, 2.0, col)
+		if world.time >= world.treeline.relic_ready:
+			c.draw_circle(world.treeline.relic_pos * sc, 3.5, Color("79e4d8"))
 	for i in world.relic_positions.size():
 		if world.time >= world.relic_ready[i]:
 			c.draw_circle(world.relic_positions[i] * sc, 4.0, World.RELIC_COLOR)
@@ -2103,7 +2116,7 @@ func _draw_keystone(c: Control, at: Vector2, r: float, ch: Champion) -> void:
 
 
 const CAMP_COLORS := {"blue": Color(0.3, 0.55, 1.0), "red": Color(1.0, 0.4, 0.25), "scuttle": Color(0.45, 0.85, 0.9),
-	"baron": Color(0.7, 0.4, 1.0), "treeline_wolves": Color("a0acc4"),
+	"baron": Color(0.7, 0.4, 1.0), "vilemaw": Color("b09be3"), "treeline_wolves": Color("a0acc4"),
 	"treeline_wraiths": Color("70b4c8"), "treeline_golems": Color("86a69e")}
 
 

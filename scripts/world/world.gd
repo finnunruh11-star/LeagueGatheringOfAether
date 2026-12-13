@@ -68,6 +68,7 @@ var next_wave_at := 0.0
 var wave_count := 0
 var _fountain_t := 0.0
 var _trickle_t := 0.0
+var treeline: Treeline
 var _scheduled: Array = []
 var _pending_fx: Array = []
 var _sent_hotbar_buffs := {}
@@ -169,6 +170,8 @@ func start(cfg: Dictionary) -> void:
 	add_child(map)
 	map.build(cfg.map_data)
 	economy = MatchEconomy.new(self)
+	if cfg.map == Treeline.MAP_ID:
+		treeline = Treeline.new(self)
 	if Perf.on:
 		pt = Perf.step("match: map built", pt)
 	if not map.camps.is_empty():
@@ -1067,6 +1070,8 @@ func _simulate(delta: float) -> void:
 		_tick_aram()
 	if jungle != null:
 		jungle.tick(delta)
+	if treeline != null:
+		treeline.tick(delta)
 	_frame += 1
 	if online and _frame % SNAP_EVERY == 0:
 		var pt := Time.get_ticks_usec() if Perf.on else 0
@@ -1371,6 +1376,8 @@ func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> vo
 				owner.heal(amount * 0.08, owner)
 	if jungle != null and amount > 0.0:
 		jungle.on_damage(victim, src, hit, amount)
+	if treeline != null and amount > 0.0:
+		TreelineItems.shared_damage(self, victim, src, amount, hit)
 	if victim is Minion and is_instance_valid(src) and amount > 0.0:
 		var credit := Unit._credit_of(src)
 		if credit is Champion:
@@ -1493,6 +1500,9 @@ func on_unit_died(u: Unit, killer) -> void:
 			if u.gold_value > 0.0 and not (u is Minion):
 				credit.add_gold(u.gold_value, u.global_position, "farm" if u is Monster else "other")
 			credit.on_kill(u)
+			if treeline != null:
+				treeline.on_kill(credit, u)
+				TreelineItems.on_kill(credit, u)
 		if u is Monster:
 			if is_instance_valid(credit) and credit is Champion and u.xp_value > 0.0:
 				if not u.epic:
@@ -1507,6 +1517,8 @@ func on_unit_died(u: Unit, killer) -> void:
 		elif u.xp_value > 0.0:
 			_give_xp(u.global_position, u.team, u.xp_value,
 				credit if credit is Champion and credit.team != u.team else null, u is Minion)
+	if treeline != null:
+		treeline.on_death(u, credit)
 	if u is Tower:
 		fx("announce", {"text": "%s %s destroyed!" % [Game.TEAM_NAMES[u.team], u.display_name], "color": Game.TEAM_COLORS[1 - u.team]})
 		if u.is_inhibitor:
@@ -1530,6 +1542,8 @@ func _give_xp(pos: Vector2, victim_team: int, amount: float, killer, lane_minion
 	var total_multiplier := 1.0 + 0.2 * (near.size() - 1)
 	if lane_minion:
 		total_multiplier = SHARED_MINION_XP_MULTIPLIER if near.size() > 1 else MINION_XP_MULTIPLIER
+		if treeline != null:
+			total_multiplier = 1.2 if near.size() > 1 else 1.0
 	var share := amount * total_multiplier / near.size()
 	for c in near:
 		c.gain_xp(share)
@@ -1538,6 +1552,8 @@ func _give_xp(pos: Vector2, victim_team: int, amount: float, killer, lane_minion
 func _minion_gold(u: Minion, killer) -> void:
 	if killer is Champion and killer.team != u.team:
 		killer.add_gold(u.gold_value, u.global_position, "farm")
+		return
+	if treeline != null:
 		return
 	var assistant := u.assist_candidate()
 	if assistant != null:
@@ -2394,6 +2410,8 @@ func _process(delta: float) -> void:
 		pings.cancel()
 	if relic_art != null:
 		relic_art.queue_redraw()
+	if treeline != null:
+		treeline.art.queue_redraw()
 	_update_slowmo(delta)
 	# Bullet time leans in a little (6% closer at full slow-down).
 	camera.zoom = camera.zoom.lerp(Vector2.ONE * cam_zoom * (1.0 + 0.06 * slowmo), minf(10.0 * delta, 1.0))

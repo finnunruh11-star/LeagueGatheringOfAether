@@ -165,7 +165,7 @@ static func read_item_pack(errors: PackedStringArray) -> Dictionary:
 	return {"id": "items", "files": files}
 
 
-static func build_items(pack: Dictionary, errors: PackedStringArray) -> Dictionary:
+static func build_items(pack: Dictionary, errors: PackedStringArray, prismatics := true) -> Dictionary:
 	var out := {}
 	var holder := {"id": "items", "pack": pack, "textures": {}}
 	for f in pack.files:
@@ -179,7 +179,7 @@ static func build_items(pack: Dictionary, errors: PackedStringArray) -> Dictiona
 		if not it.is_empty():
 			out[id] = it
 	for id in PrismaticItems.CATALOG:
-		if not out.has(id):
+		if prismatics and not out.has(id):
 			out[id] = _item(id, PrismaticItems.definition(id), holder, errors)
 			out[id].dynamic = true
 	for id in out:

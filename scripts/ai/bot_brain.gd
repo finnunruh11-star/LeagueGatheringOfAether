@@ -193,7 +193,13 @@ func _think() -> void:
 	if not cfg.micro and _dodge_dir != Vector2.ZERO:
 		return
 	_decide()
+	var altar := _treeline_altar()
+	if altar.is_finite():
+		mode = "altar"
 	match mode:
+		"altar":
+			atk = null
+			stand = altar
 		"heal":
 			atk = null
 			stand = world.map.spawn_point(me.team)
@@ -224,7 +230,7 @@ func _think() -> void:
 func _ward() -> void:
 	if difficulty == "brick" or me.trinket_charges <= 0 or world.time < _ward_t or mode in ["fight", "trade", "retreat", "recall", "heal"]:
 		return
-	if me.trinket_kind == "oracle":
+	if me.trinket_kind in ["oracle", "sweeper"]:
 		_sweep()
 		return
 	if me.trinket_kind != "ward":
@@ -3268,7 +3274,25 @@ func _make_plan() -> Array:
 
 ## Junglers start with a jungle pet (it grows with camps and powers up Smite) and a potion.
 func _jungle_start(role: String) -> Array:
+	if world.treeline != null:
+		return ["hunters_talisman" if role == "mage" else "hunters_machete", "refillable_potion"]
 	return [{"bruiser": "mosstomper_seedling", "marksman": "scorchclaw_pup"}.get(role, "gustwalker_hatchling"), "health_potion"]
+
+
+func _treeline_altar() -> Vector2:
+	if world.treeline == null or mode not in ["lane", "jungle", "roam", "altar"] or me.hp < me.stats.max_hp * 0.6 \
+			or _foes_near(me.global_position, 1100.0) > 0:
+		return Vector2.INF
+	var best := Vector2.INF
+	var distance := 2500.0
+	for altar in world.treeline.altars:
+		if world.time < float(altar.sealed) or int(altar.owner) == me.team:
+			continue
+		var d := me.global_position.distance_to(altar.pos)
+		if d < distance and _foes_near(altar.pos, 900.0) == 0:
+			distance = d
+			best = altar.pos
+	return best
 
 
 ## Another allied champion shares our lane (supports build for the team then).

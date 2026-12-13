@@ -74,6 +74,16 @@ func setup(d: Dictionary) -> void:
 	if ov is Dictionary:
 		for k in ov:
 			base_stats[k] = float(ov[k])
+	if world.treeline != null and not is_nexus and not is_inhibitor:
+		var enemies := 0
+		for p in world.config.players.values():
+			if int(p.team) != team:
+				enemies += 1
+		base_stats.max_hp = (1900.0 if is_nexus_turret else [900.0, 1100.0, 1500.0][clampi(order, 0, 2)]) + 250.0 * enemies
+		base_stats.armor = 100.0
+		base_stats.magic_resist = 100.0
+		base_stats.attack_speed = 2.083 if is_nexus_turret else (1.25 if order == 2 else 0.833)
+		base_stats.hp_regen = 1.0 if is_nexus_turret else 0.0
 	if bool(world.map.data.get("historical_economy", false)) and not is_nexus and not is_inhibitor \
 			and not is_nexus_turret and order == 0 and world.time < MatchEconomy.PLATE_END:
 		plates_remaining = 5
@@ -96,6 +106,9 @@ func muzzle() -> Vector2:
 
 
 func _think(delta: float) -> void:
+	if world.treeline != null and not is_nexus and not is_inhibitor:
+		_refresh_minion_presence()
+		stats_dirty = true
 	if bool(world.map.data.get("historical_economy", false)) and not is_nexus and not is_inhibitor:
 		_refresh_minion_presence()
 	update_plates()
@@ -112,6 +125,17 @@ func _think(delta: float) -> void:
 	if attack_target == null:
 		last_target_id = 0
 		ramp = 0
+
+
+func _extra_stats(st: Dictionary, _mult: Dictionary) -> void:
+	if world.treeline == null or is_nexus or is_inhibitor:
+		return
+	var base: float = 150.0 if is_nexus_turret else [152.0, 160.0, 170.0][clampi(order, 0, 2)]
+	var cap: float = 250.0 if is_nexus_turret or order == 2 else base + 28.0
+	st.attack_damage = minf(base + 4.0 * floorf(world.time / 60.0), cap)
+	if world.time - _last_minion > 3.0:
+		st.armor += 200.0
+		st.magic_resist += 200.0
 
 
 func update_plates(killer = null) -> void:

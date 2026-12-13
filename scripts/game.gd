@@ -17,7 +17,7 @@ signal suggestion_status_changed(text: String)
 const CharacterSuggestions = preload("res://scripts/character_suggestions.gd")
 const Mayhem = preload("res://scripts/mayhem.gd")
 const ARURF_MAP_ID := "arurf"
-const PROTOCOL := 19
+const PROTOCOL := 20
 const DEFAULT_PORT := 7777
 const MAX_APPROVED_SUGGESTIONS := 8
 const SUGGESTION_INTERVAL_MS := 3000
@@ -447,8 +447,8 @@ func _rpc_content_ready() -> void:
 	_broadcast_lobby()
 
 
-func _build_items() -> void:
-	items = Content.build_items(item_pack, content_errors)
+func _build_items(map_id := "") -> void:
+	items = TreelineItems.build(item_pack, content_errors) if map_id == Treeline.MAP_ID else Content.build_items(item_pack, content_errors)
 	item_ids = items.keys()
 	item_ids.sort()
 	item_index.clear()
@@ -993,6 +993,7 @@ func start_match(require_lock := false) -> void:
 				_reject_change(1, "Every player must lock in a champion first.")
 				return
 	var map_id: String = settings.map if maps.has(settings.map) else maps.keys()[0]
+	_build_items(map_id)
 	var aram := Mayhem.is_aram(map_id)
 	var random_draft := uses_random_draft(map_id)
 	var match_players := players.duplicate(true)
@@ -1010,6 +1011,8 @@ func start_match(require_lock := false) -> void:
 			p.runes = default_runes(p.character)
 		if not ChampionPresets.build_error(p.get("build")).is_empty():
 			p.build = Champion.recommended_build(characters[p.character], bool(p.get("bot", false)))
+		if map_id == Treeline.MAP_ID:
+			p.build = TreelineItems.plan(characters[p.character], p.get("build", []))
 		p.handicaps = LobbyHandicaps.canonical(p.get("handicaps", {}))
 	match_count += 1
 	var config := {
@@ -1034,6 +1037,7 @@ func start_match(require_lock := false) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_start(config: Dictionary) -> void:
+	_build_items(str(config.map))
 	in_match = true
 	match_started.emit(config)
 
@@ -1071,6 +1075,7 @@ func return_to_lobby() -> void:
 func _rpc_return_to_lobby() -> void:
 	in_match = false
 	world = null
+	_build_items()
 	back_to_lobby.emit()
 	lobby_changed.emit()
 

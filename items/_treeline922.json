@@ -1,0 +1,3339 @@
+{
+  "patch": "9.22",
+  "source": "https://ddragon.leagueoflegends.com/cdn/9.22.1/data/en_US/item.json",
+  "items": {
+    "boots": {
+      "source_id": "1001",
+      "name": "Boots of Speed",
+      "cost": 300,
+      "sell": 210,
+      "from": [],
+      "stats": {
+        "move_speed": 25
+      },
+      "tags": [
+        "Boots"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "faerie_charm": {
+      "source_id": "1004",
+      "name": "Faerie Charm",
+      "cost": 125,
+      "sell": 88,
+      "from": [],
+      "stats": {
+        "mana_regen_percent": 0.25
+      },
+      "tags": [
+        "ManaRegen"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "rejuvenation_bead": {
+      "source_id": "1006",
+      "name": "Rejuvenation Bead",
+      "cost": 150,
+      "sell": 105,
+      "from": [],
+      "stats": {
+        "hp_regen_percent": 0.5
+      },
+      "tags": [
+        "HealthRegen"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "giants_belt": {
+      "source_id": "1011",
+      "name": "Giant's Belt",
+      "cost": 1000,
+      "sell": 700,
+      "from": [
+        "ruby_crystal"
+      ],
+      "stats": {
+        "max_hp": 380
+      },
+      "tags": [
+        "Health"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "cloak_of_agility": {
+      "source_id": "1018",
+      "name": "Cloak of Agility",
+      "cost": 800,
+      "sell": 560,
+      "from": [],
+      "stats": {
+        "crit_chance": 0.2
+      },
+      "tags": [
+        "CriticalStrike"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "blasting_wand": {
+      "source_id": "1026",
+      "name": "Blasting Wand",
+      "cost": 850,
+      "sell": 595,
+      "from": [],
+      "stats": {
+        "ability_power": 40
+      },
+      "tags": [
+        "SpellDamage"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "sapphire_crystal": {
+      "source_id": "1027",
+      "name": "Sapphire Crystal",
+      "cost": 350,
+      "sell": 245,
+      "from": [],
+      "stats": {
+        "max_mana": 250
+      },
+      "tags": [
+        "Mana"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "ruby_crystal": {
+      "source_id": "1028",
+      "name": "Ruby Crystal",
+      "cost": 400,
+      "sell": 280,
+      "from": [],
+      "stats": {
+        "max_hp": 150
+      },
+      "tags": [
+        "Health"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "cloth_armor": {
+      "source_id": "1029",
+      "name": "Cloth Armor",
+      "cost": 300,
+      "sell": 210,
+      "from": [],
+      "stats": {
+        "armor": 15
+      },
+      "tags": [
+        "Armor"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "chain_vest": {
+      "source_id": "1031",
+      "name": "Chain Vest",
+      "cost": 800,
+      "sell": 560,
+      "from": [
+        "cloth_armor"
+      ],
+      "stats": {
+        "armor": 40
+      },
+      "tags": [
+        "Armor"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "null_magic_mantle": {
+      "source_id": "1033",
+      "name": "Null-Magic Mantle",
+      "cost": 450,
+      "sell": 315,
+      "from": [],
+      "stats": {
+        "magic_resist": 25
+      },
+      "tags": [
+        "SpellBlock"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "long_sword": {
+      "source_id": "1036",
+      "name": "Long Sword",
+      "cost": 350,
+      "sell": 245,
+      "from": [],
+      "stats": {
+        "attack_damage": 10
+      },
+      "tags": [
+        "Damage",
+        "Lane"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "pickaxe": {
+      "source_id": "1037",
+      "name": "Pickaxe",
+      "cost": 875,
+      "sell": 613,
+      "from": [],
+      "stats": {
+        "attack_damage": 25
+      },
+      "tags": [
+        "Damage"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "b_f_sword": {
+      "source_id": "1038",
+      "name": "B. F. Sword",
+      "cost": 1300,
+      "sell": 910,
+      "from": [],
+      "stats": {
+        "attack_damage": 40
+      },
+      "tags": [
+        "Damage"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "hunters_talisman": {
+      "source_id": "1039",
+      "name": "Hunter's Talisman",
+      "cost": 350,
+      "sell": 245,
+      "from": [],
+      "stats": {},
+      "tags": [
+        "LifeSteal",
+        "ManaRegen",
+        "OnHit",
+        "Jungle"
+      ],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "hunters_machete": {
+      "source_id": "1041",
+      "name": "Hunter's Machete",
+      "cost": 350,
+      "sell": 245,
+      "from": [],
+      "stats": {},
+      "tags": [
+        "LifeSteal",
+        "OnHit",
+        "Jungle"
+      ],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "dagger": {
+      "source_id": "1042",
+      "name": "Dagger",
+      "cost": 300,
+      "sell": 210,
+      "from": [],
+      "stats": {
+        "bonus_attack_speed": 0.12
+      },
+      "tags": [
+        "AttackSpeed"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "recurve_bow": {
+      "source_id": "1043",
+      "name": "Recurve Bow",
+      "cost": 1000,
+      "sell": 700,
+      "from": [
+        "dagger",
+        "dagger"
+      ],
+      "stats": {
+        "bonus_attack_speed": 0.25
+      },
+      "tags": [
+        "AttackSpeed",
+        "OnHit"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "brawlers_gloves": {
+      "source_id": "1051",
+      "name": "Brawler's Gloves",
+      "cost": 400,
+      "sell": 280,
+      "from": [],
+      "stats": {},
+      "tags": [
+        "CriticalStrike"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "amplifying_tome": {
+      "source_id": "1052",
+      "name": "Amplifying Tome",
+      "cost": 435,
+      "sell": 305,
+      "from": [],
+      "stats": {
+        "ability_power": 20
+      },
+      "tags": [
+        "SpellDamage"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "vampiric_scepter": {
+      "source_id": "1053",
+      "name": "Vampiric Scepter",
+      "cost": 900,
+      "sell": 630,
+      "from": [
+        "long_sword"
+      ],
+      "stats": {
+        "attack_damage": 15,
+        "lifesteal": 0.1
+      },
+      "tags": [
+        "Damage",
+        "LifeSteal"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "dorans_shield": {
+      "source_id": "1054",
+      "name": "Doran's Shield",
+      "cost": 450,
+      "sell": 180,
+      "from": [],
+      "stats": {
+        "max_hp": 80,
+        "hp_regen": 1.2
+      },
+      "tags": [
+        "Health",
+        "HealthRegen",
+        "Lane"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "dorans_blade": {
+      "source_id": "1055",
+      "name": "Doran's Blade",
+      "cost": 450,
+      "sell": 180,
+      "from": [],
+      "stats": {
+        "attack_damage": 8,
+        "max_hp": 80,
+        "lifesteal": 0.03
+      },
+      "tags": [
+        "Damage",
+        "Health",
+        "Lane",
+        "LifeSteal"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "dorans_ring": {
+      "source_id": "1056",
+      "name": "Doran's Ring",
+      "cost": 400,
+      "sell": 160,
+      "from": [],
+      "stats": {
+        "max_hp": 60,
+        "ability_power": 15
+      },
+      "tags": [
+        "Health",
+        "Lane",
+        "ManaRegen",
+        "SpellDamage"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "negatron_cloak": {
+      "source_id": "1057",
+      "name": "Negatron Cloak",
+      "cost": 720,
+      "sell": 504,
+      "from": [
+        "null_magic_mantle"
+      ],
+      "stats": {
+        "magic_resist": 40
+      },
+      "tags": [
+        "SpellBlock"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "needlessly_large_rod": {
+      "source_id": "1058",
+      "name": "Needlessly Large Rod",
+      "cost": 1250,
+      "sell": 875,
+      "from": [],
+      "stats": {
+        "ability_power": 60
+      },
+      "tags": [
+        "SpellDamage"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "cull": {
+      "source_id": "1083",
+      "name": "Cull",
+      "cost": 450,
+      "sell": 180,
+      "from": [],
+      "stats": {
+        "attack_damage": 7
+      },
+      "tags": [
+        "Damage",
+        "LifeSteal",
+        "Lane"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "warrior_stalker": {
+      "source_id": "1400",
+      "name": "Enchantment: Warrior",
+      "cost": 2625,
+      "sell": 1838,
+      "from": [
+        "caulfields_warhammer",
+        "stalkers_blade"
+      ],
+      "stats": {
+        "attack_damage": 60,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "cinderhulk_stalker": {
+      "source_id": "1401",
+      "name": "Enchantment: Cinderhulk",
+      "cost": 2500,
+      "sell": 1750,
+      "from": [
+        "bamis_cinder",
+        "stalkers_blade"
+      ],
+      "stats": {
+        "max_hp": 300
+      },
+      "tags": [],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "runic_echoes_stalker": {
+      "source_id": "1402",
+      "name": "Enchantment: Runic Echoes",
+      "cost": 2500,
+      "sell": 1750,
+      "from": [
+        "fiendish_codex",
+        "sapphire_crystal",
+        "stalkers_blade"
+      ],
+      "stats": {
+        "max_mana": 300,
+        "ability_power": 80,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "warrior_skirmisher": {
+      "source_id": "1412",
+      "name": "Enchantment: Warrior",
+      "cost": 2625,
+      "sell": 1838,
+      "from": [
+        "caulfields_warhammer",
+        "skirmishers_sabre"
+      ],
+      "stats": {
+        "attack_damage": 60,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "cinderhulk_skirmisher": {
+      "source_id": "1413",
+      "name": "Enchantment: Cinderhulk",
+      "cost": 2500,
+      "sell": 1750,
+      "from": [
+        "bamis_cinder",
+        "skirmishers_sabre"
+      ],
+      "stats": {
+        "max_hp": 300
+      },
+      "tags": [],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "runic_echoes_skirmisher": {
+      "source_id": "1414",
+      "name": "Enchantment: Runic Echoes",
+      "cost": 2500,
+      "sell": 1750,
+      "from": [
+        "fiendish_codex",
+        "sapphire_crystal",
+        "skirmishers_sabre"
+      ],
+      "stats": {
+        "max_mana": 300,
+        "ability_power": 80,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "bloodrazor_stalker": {
+      "source_id": "1416",
+      "name": "Enchantment: Bloodrazor",
+      "cost": 2625,
+      "sell": 1838,
+      "from": [
+        "recurve_bow",
+        "stalkers_blade"
+      ],
+      "stats": {
+        "bonus_attack_speed": 0.5
+      },
+      "tags": [],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "bloodrazor_skirmisher": {
+      "source_id": "1419",
+      "name": "Enchantment: Bloodrazor",
+      "cost": 2625,
+      "sell": 1838,
+      "from": [
+        "recurve_bow",
+        "skirmishers_sabre"
+      ],
+      "stats": {
+        "bonus_attack_speed": 0.5
+      },
+      "tags": [],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "health_potion": {
+      "source_id": "2003",
+      "name": "Health Potion",
+      "cost": 50,
+      "sell": 20,
+      "from": [],
+      "stats": {},
+      "tags": [
+        "Consumable",
+        "Jungle",
+        "Lane"
+      ],
+      "rarity": "consumable",
+      "buyable": true
+    },
+    "kircheis_shard": {
+      "source_id": "2015",
+      "name": "Kircheis Shard",
+      "cost": 600,
+      "sell": 420,
+      "from": [
+        "dagger"
+      ],
+      "stats": {
+        "bonus_attack_speed": 0.15
+      },
+      "tags": [
+        "AttackSpeed",
+        "OnHit"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "refillable_potion": {
+      "source_id": "2031",
+      "name": "Refillable Potion",
+      "cost": 150,
+      "sell": 60,
+      "from": [],
+      "stats": {},
+      "tags": [
+        "HealthRegen",
+        "Consumable",
+        "Active",
+        "Lane",
+        "Jungle"
+      ],
+      "rarity": "consumable",
+      "buyable": true
+    },
+    "corrupting_potion": {
+      "source_id": "2033",
+      "name": "Corrupting Potion",
+      "cost": 500,
+      "sell": 200,
+      "from": [
+        "refillable_potion"
+      ],
+      "stats": {},
+      "tags": [
+        "Active",
+        "Consumable",
+        "HealthRegen",
+        "Lane",
+        "ManaRegen"
+      ],
+      "rarity": "consumable",
+      "buyable": true
+    },
+    "raptor_cloak": {
+      "source_id": "2053",
+      "name": "Raptor Cloak",
+      "cost": 900,
+      "sell": 630,
+      "from": [
+        "rejuvenation_bead",
+        "cloth_armor"
+      ],
+      "stats": {
+        "armor": 30,
+        "hp_regen_percent": 1.25
+      },
+      "tags": [
+        "Armor",
+        "HealthRegen",
+        "NonbootsMovement"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "elixir_of_iron": {
+      "source_id": "2138",
+      "name": "Elixir of Iron",
+      "cost": 500,
+      "sell": 200,
+      "from": [],
+      "stats": {},
+      "tags": [
+        "Health",
+        "Consumable",
+        "NonbootsMovement",
+        "Tenacity"
+      ],
+      "rarity": "consumable",
+      "buyable": true
+    },
+    "elixir_of_sorcery": {
+      "source_id": "2139",
+      "name": "Elixir of Sorcery",
+      "cost": 500,
+      "sell": 200,
+      "from": [],
+      "stats": {},
+      "tags": [
+        "Consumable",
+        "ManaRegen",
+        "SpellDamage"
+      ],
+      "rarity": "consumable",
+      "buyable": true
+    },
+    "elixir_of_wrath": {
+      "source_id": "2140",
+      "name": "Elixir of Wrath",
+      "cost": 500,
+      "sell": 200,
+      "from": [],
+      "stats": {},
+      "tags": [
+        "Consumable",
+        "Damage",
+        "LifeSteal",
+        "SpellVamp"
+      ],
+      "rarity": "consumable",
+      "buyable": true
+    },
+    "stopwatch": {
+      "source_id": "2420",
+      "name": "Stopwatch",
+      "cost": 600,
+      "sell": 240,
+      "from": [],
+      "stats": {},
+      "tags": [
+        "Active"
+      ],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "broken_stopwatch": {
+      "source_id": "2421",
+      "name": "Broken Stopwatch",
+      "cost": 600,
+      "sell": 240,
+      "from": [],
+      "stats": {},
+      "tags": [],
+      "rarity": "basic",
+      "buyable": true
+    },
+    "abyssal_mask": {
+      "source_id": "3001",
+      "name": "Abyssal Mask",
+      "cost": 3000,
+      "sell": 2100,
+      "from": [
+        "catalyst_of_aeons",
+        "negatron_cloak"
+      ],
+      "stats": {
+        "max_hp": 350,
+        "magic_resist": 55,
+        "max_mana": 300,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "Health",
+        "SpellBlock",
+        "HealthRegen",
+        "Mana",
+        "ManaRegen",
+        "Aura",
+        "CooldownReduction",
+        "MagicPenetration"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "berserkers_greaves": {
+      "source_id": "3006",
+      "name": "Berserker's Greaves",
+      "cost": 1100,
+      "sell": 770,
+      "from": [
+        "boots",
+        "dagger"
+      ],
+      "stats": {
+        "move_speed": 45,
+        "bonus_attack_speed": 0.35
+      },
+      "tags": [
+        "AttackSpeed",
+        "Boots"
+      ],
+      "rarity": "boots",
+      "buyable": true
+    },
+    "archangels_staff": {
+      "source_id": "3007",
+      "name": "Archangel's Staff (Quick Charge)",
+      "cost": 3200,
+      "sell": 2240,
+      "from": [
+        "tear_of_the_goddess",
+        "lost_chapter"
+      ],
+      "stats": {
+        "max_mana": 650,
+        "ability_power": 50,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "SpellDamage",
+        "Mana",
+        "ManaRegen",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "manamune": {
+      "source_id": "3008",
+      "name": "Manamune (Quick Charge)",
+      "cost": 2400,
+      "sell": 1680,
+      "from": [
+        "tear_of_the_goddess",
+        "pickaxe"
+      ],
+      "stats": {
+        "attack_damage": 35,
+        "max_mana": 250
+      },
+      "tags": [
+        "Damage",
+        "Mana",
+        "ManaRegen",
+        "OnHit"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "boots_of_swiftness": {
+      "source_id": "3009",
+      "name": "Boots of Swiftness",
+      "cost": 900,
+      "sell": 630,
+      "from": [
+        "boots"
+      ],
+      "stats": {
+        "move_speed": 55
+      },
+      "tags": [
+        "Boots"
+      ],
+      "rarity": "boots",
+      "buyable": true
+    },
+    "catalyst_of_aeons": {
+      "source_id": "3010",
+      "name": "Catalyst of Aeons",
+      "cost": 1100,
+      "sell": 770,
+      "from": [
+        "ruby_crystal",
+        "sapphire_crystal"
+      ],
+      "stats": {
+        "max_hp": 225,
+        "max_mana": 300
+      },
+      "tags": [
+        "Health",
+        "HealthRegen",
+        "Mana",
+        "ManaRegen"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "sorcerers_shoes": {
+      "source_id": "3020",
+      "name": "Sorcerer's Shoes",
+      "cost": 1100,
+      "sell": 770,
+      "from": [
+        "boots"
+      ],
+      "stats": {
+        "move_speed": 45,
+        "magic_pen": 18
+      },
+      "tags": [
+        "Boots",
+        "MagicPenetration"
+      ],
+      "rarity": "boots",
+      "buyable": true
+    },
+    "frozen_mallet": {
+      "source_id": "3022",
+      "name": "Frozen Mallet",
+      "cost": 3100,
+      "sell": 2170,
+      "from": [
+        "jaurims_fist",
+        "giants_belt"
+      ],
+      "stats": {
+        "attack_damage": 30,
+        "max_hp": 700
+      },
+      "tags": [
+        "Damage",
+        "Health",
+        "OnHit",
+        "Slow"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "glacial_buckler": {
+      "source_id": "3024",
+      "name": "Glacial Shroud",
+      "cost": 900,
+      "sell": 630,
+      "from": [
+        "sapphire_crystal",
+        "cloth_armor"
+      ],
+      "stats": {
+        "max_mana": 250,
+        "armor": 20,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "Armor",
+        "CooldownReduction",
+        "Mana"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "iceborn_gauntlet": {
+      "source_id": "3025",
+      "name": "Iceborn Gauntlet",
+      "cost": 2700,
+      "sell": 1890,
+      "from": [
+        "sheen",
+        "glacial_buckler"
+      ],
+      "stats": {
+        "max_mana": 500,
+        "armor": 65,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "Armor",
+        "Mana",
+        "CooldownReduction",
+        "Slow"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "chalice_of_blessing": {
+      "source_id": "3028",
+      "name": "Chalice of Harmony",
+      "cost": 800,
+      "sell": 560,
+      "from": [
+        "faerie_charm",
+        "null_magic_mantle",
+        "faerie_charm"
+      ],
+      "stats": {
+        "magic_resist": 30,
+        "mana_regen_percent": 0.5
+      },
+      "tags": [
+        "SpellBlock",
+        "HealthRegen",
+        "ManaRegen"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "rod_of_ages": {
+      "source_id": "3029",
+      "name": "Rod of Ages (Quick Charge)",
+      "cost": 2600,
+      "sell": 1820,
+      "from": [
+        "catalyst_of_aeons",
+        "blasting_wand"
+      ],
+      "stats": {
+        "max_hp": 300,
+        "max_mana": 300,
+        "ability_power": 60
+      },
+      "tags": [
+        "Health",
+        "HealthRegen",
+        "Mana",
+        "ManaRegen",
+        "SpellDamage"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "hextech_glp_800": {
+      "source_id": "3030",
+      "name": "Hextech GLP-800",
+      "cost": 2800,
+      "sell": 1960,
+      "from": [
+        "lost_chapter",
+        "hextech_revolver"
+      ],
+      "stats": {
+        "max_mana": 600,
+        "ability_power": 80,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "SpellDamage",
+        "Mana",
+        "Active",
+        "CooldownReduction",
+        "Slow"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "infinity_edge": {
+      "source_id": "3031",
+      "name": "Infinity Edge",
+      "cost": 3400,
+      "sell": 2380,
+      "from": [
+        "b_f_sword",
+        "pickaxe",
+        "cloak_of_agility"
+      ],
+      "stats": {
+        "attack_damage": 80,
+        "crit_chance": 0.25
+      },
+      "tags": [
+        "CriticalStrike",
+        "Damage"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "mortal_reminder": {
+      "source_id": "3033",
+      "name": "Mortal Reminder",
+      "cost": 2800,
+      "sell": 1960,
+      "from": [
+        "last_whisper",
+        "executioners_calling"
+      ],
+      "stats": {
+        "attack_damage": 45
+      },
+      "tags": [
+        "ArmorPenetration",
+        "Damage"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "last_whisper": {
+      "source_id": "3035",
+      "name": "Last Whisper",
+      "cost": 1450,
+      "sell": 1015,
+      "from": [
+        "long_sword",
+        "long_sword"
+      ],
+      "stats": {
+        "attack_damage": 20
+      },
+      "tags": [
+        "ArmorPenetration",
+        "Damage"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "lord_dominiks_regards": {
+      "source_id": "3036",
+      "name": "Lord Dominik's Regards",
+      "cost": 2800,
+      "sell": 1960,
+      "from": [
+        "last_whisper",
+        "pickaxe"
+      ],
+      "stats": {
+        "attack_damage": 45
+      },
+      "tags": [
+        "Damage",
+        "ArmorPenetration"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "seraphs_embrace": {
+      "source_id": "3040",
+      "name": "Seraph's Embrace",
+      "cost": 3200,
+      "sell": 2240,
+      "from": [],
+      "stats": {
+        "max_mana": 1400,
+        "ability_power": 50,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "Active"
+      ],
+      "rarity": "transform",
+      "buyable": false
+    },
+    "muramana": {
+      "source_id": "3042",
+      "name": "Muramana",
+      "cost": 2400,
+      "sell": 1680,
+      "from": [],
+      "stats": {
+        "attack_damage": 35,
+        "max_mana": 1000
+      },
+      "tags": [
+        "OnHit"
+      ],
+      "rarity": "transform",
+      "buyable": false
+    },
+    "phage": {
+      "source_id": "3044",
+      "name": "Phage",
+      "cost": 1250,
+      "sell": 875,
+      "from": [
+        "ruby_crystal",
+        "long_sword"
+      ],
+      "stats": {
+        "attack_damage": 15,
+        "max_hp": 200
+      },
+      "tags": [
+        "Damage",
+        "Health",
+        "NonbootsMovement",
+        "OnHit"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "phantom_dancer": {
+      "source_id": "3046",
+      "name": "Phantom Dancer",
+      "cost": 2600,
+      "sell": 1820,
+      "from": [
+        "dagger",
+        "zeal",
+        "brawlers_gloves"
+      ],
+      "stats": {
+        "crit_chance": 0.25,
+        "move_speed_bonus": 0.05,
+        "bonus_attack_speed": 0.3
+      },
+      "tags": [
+        "AttackSpeed",
+        "CriticalStrike",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "plated_steelcaps": {
+      "source_id": "3047",
+      "name": "Ninja Tabi",
+      "cost": 1100,
+      "sell": 770,
+      "from": [
+        "boots",
+        "cloth_armor"
+      ],
+      "stats": {
+        "move_speed": 45,
+        "armor": 20
+      },
+      "tags": [
+        "Armor",
+        "Boots"
+      ],
+      "rarity": "boots",
+      "buyable": true
+    },
+    "zekes_convergence": {
+      "source_id": "3050",
+      "name": "Zeke's Convergence",
+      "cost": 2250,
+      "sell": 1575,
+      "from": [
+        "aegis_of_the_legion",
+        "glacial_buckler"
+      ],
+      "stats": {
+        "magic_resist": 30,
+        "max_mana": 250,
+        "armor": 60,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "SpellBlock",
+        "Armor",
+        "Mana",
+        "Aura",
+        "Active",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "jaurims_fist": {
+      "source_id": "3052",
+      "name": "Jaurim's Fist",
+      "cost": 1200,
+      "sell": 840,
+      "from": [
+        "long_sword",
+        "ruby_crystal"
+      ],
+      "stats": {
+        "attack_damage": 15,
+        "max_hp": 200
+      },
+      "tags": [
+        "Health",
+        "Damage"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "steraks_gage": {
+      "source_id": "3053",
+      "name": "Sterak's Gage",
+      "cost": 3200,
+      "sell": 2240,
+      "from": [
+        "jaurims_fist",
+        "pickaxe",
+        "ruby_crystal"
+      ],
+      "stats": {
+        "max_hp": 450
+      },
+      "tags": [
+        "Health",
+        "Damage"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "sheen": {
+      "source_id": "3057",
+      "name": "Sheen",
+      "cost": 1050,
+      "sell": 735,
+      "from": [
+        "sapphire_crystal"
+      ],
+      "stats": {
+        "max_mana": 250,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "Mana",
+        "CooldownReduction"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "spirit_visage": {
+      "source_id": "3065",
+      "name": "Spirit Visage",
+      "cost": 2800,
+      "sell": 1960,
+      "from": [
+        "spectres_cowl",
+        "kindlegem"
+      ],
+      "stats": {
+        "max_hp": 450,
+        "magic_resist": 55,
+        "cooldown_reduction": 0.1,
+        "hp_regen_percent": 1
+      },
+      "tags": [
+        "CooldownReduction",
+        "Health",
+        "HealthRegen",
+        "SpellBlock"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "kindlegem": {
+      "source_id": "3067",
+      "name": "Kindlegem",
+      "cost": 800,
+      "sell": 560,
+      "from": [
+        "ruby_crystal"
+      ],
+      "stats": {
+        "max_hp": 200,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "CooldownReduction",
+        "Health"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "sunfire_aegis": {
+      "source_id": "3068",
+      "name": "Sunfire Cape",
+      "cost": 2750,
+      "sell": 1925,
+      "from": [
+        "chain_vest",
+        "ruby_crystal",
+        "bamis_cinder"
+      ],
+      "stats": {
+        "max_hp": 425,
+        "armor": 60
+      },
+      "tags": [
+        "Armor",
+        "Health"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "black_cleaver": {
+      "source_id": "3071",
+      "name": "Black Cleaver",
+      "cost": 3000,
+      "sell": 2100,
+      "from": [
+        "phage",
+        "kindlegem"
+      ],
+      "stats": {
+        "attack_damage": 40,
+        "max_hp": 400,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "ArmorPenetration",
+        "CooldownReduction",
+        "Damage",
+        "Health",
+        "NonbootsMovement",
+        "OnHit"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "bloodthirster": {
+      "source_id": "3072",
+      "name": "Bloodthirster",
+      "cost": 3500,
+      "sell": 2450,
+      "from": [
+        "b_f_sword",
+        "long_sword",
+        "vampiric_scepter"
+      ],
+      "stats": {
+        "attack_damage": 80
+      },
+      "tags": [
+        "Damage",
+        "LifeSteal"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "tear_of_the_goddess": {
+      "source_id": "3073",
+      "name": "Tear of the Goddess (Quick Charge)",
+      "cost": 850,
+      "sell": 595,
+      "from": [
+        "sapphire_crystal",
+        "faerie_charm"
+      ],
+      "stats": {
+        "max_mana": 250
+      },
+      "tags": [
+        "Mana",
+        "ManaRegen"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "ravenous_hydra": {
+      "source_id": "3074",
+      "name": "Ravenous Hydra",
+      "cost": 3500,
+      "sell": 2450,
+      "from": [
+        "tiamat",
+        "vampiric_scepter",
+        "pickaxe"
+      ],
+      "stats": {
+        "attack_damage": 80,
+        "lifesteal": 0.12,
+        "hp_regen_percent": 1
+      },
+      "tags": [
+        "Active",
+        "Damage",
+        "HealthRegen",
+        "LifeSteal",
+        "OnHit"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "thornmail": {
+      "source_id": "3075",
+      "name": "Thornmail",
+      "cost": 2900,
+      "sell": 2030,
+      "from": [
+        "bramble_vest",
+        "ruby_crystal",
+        "wardens_mail"
+      ],
+      "stats": {
+        "max_hp": 250,
+        "armor": 80
+      },
+      "tags": [
+        "Health",
+        "Armor",
+        "Slow"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "bramble_vest": {
+      "source_id": "3076",
+      "name": "Bramble Vest",
+      "cost": 1000,
+      "sell": 700,
+      "from": [
+        "cloth_armor",
+        "cloth_armor"
+      ],
+      "stats": {
+        "armor": 35
+      },
+      "tags": [
+        "Armor"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "tiamat": {
+      "source_id": "3077",
+      "name": "Tiamat",
+      "cost": 1325,
+      "sell": 928,
+      "from": [
+        "long_sword",
+        "rejuvenation_bead",
+        "long_sword"
+      ],
+      "stats": {
+        "attack_damage": 25,
+        "hp_regen_percent": 0.5
+      },
+      "tags": [
+        "HealthRegen",
+        "Damage",
+        "Active"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "trinity_force": {
+      "source_id": "3078",
+      "name": "Trinity Force",
+      "cost": 3733,
+      "sell": 2613,
+      "from": [
+        "stinger",
+        "sheen",
+        "phage"
+      ],
+      "stats": {
+        "attack_damage": 25,
+        "move_speed_bonus": 0.05,
+        "max_hp": 250,
+        "max_mana": 250,
+        "bonus_attack_speed": 0.4,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "Health",
+        "Damage",
+        "AttackSpeed",
+        "Mana",
+        "CooldownReduction",
+        "OnHit",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "wardens_mail": {
+      "source_id": "3082",
+      "name": "Warden's Mail",
+      "cost": 1000,
+      "sell": 700,
+      "from": [
+        "cloth_armor",
+        "cloth_armor"
+      ],
+      "stats": {
+        "armor": 40
+      },
+      "tags": [
+        "Armor",
+        "Slow"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "warmogs_armor": {
+      "source_id": "3083",
+      "name": "Warmog's Armor",
+      "cost": 2850,
+      "sell": 1995,
+      "from": [
+        "giants_belt",
+        "kindlegem",
+        "crystalline_bracer"
+      ],
+      "stats": {
+        "max_hp": 800,
+        "cooldown_reduction": 0.1,
+        "hp_regen_percent": 2
+      },
+      "tags": [
+        "Health",
+        "HealthRegen",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "runaans_hurricane": {
+      "source_id": "3085",
+      "name": "Runaan's Hurricane",
+      "cost": 2600,
+      "sell": 1820,
+      "from": [
+        "dagger",
+        "zeal",
+        "dagger"
+      ],
+      "stats": {
+        "crit_chance": 0.25,
+        "move_speed_bonus": 0.07,
+        "bonus_attack_speed": 0.4
+      },
+      "tags": [
+        "CriticalStrike",
+        "AttackSpeed",
+        "OnHit",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "zeal": {
+      "source_id": "3086",
+      "name": "Zeal",
+      "cost": 1200,
+      "sell": 840,
+      "from": [
+        "brawlers_gloves",
+        "dagger"
+      ],
+      "stats": {
+        "crit_chance": 0.15,
+        "bonus_attack_speed": 0.15
+      },
+      "tags": [
+        "AttackSpeed",
+        "CriticalStrike",
+        "NonbootsMovement"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "statikk_shiv": {
+      "source_id": "3087",
+      "name": "Statikk Shiv",
+      "cost": 2600,
+      "sell": 1820,
+      "from": [
+        "zeal",
+        "kircheis_shard"
+      ],
+      "stats": {
+        "crit_chance": 0.25,
+        "move_speed_bonus": 0.05,
+        "bonus_attack_speed": 0.4
+      },
+      "tags": [
+        "AttackSpeed",
+        "CriticalStrike",
+        "NonbootsMovement",
+        "OnHit"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "wooglets_witchcap": {
+      "source_id": "3090",
+      "name": "Wooglet's Witchcap",
+      "cost": 3400,
+      "sell": 2380,
+      "from": [
+        "seekers_armguard",
+        "needlessly_large_rod",
+        "stopwatch"
+      ],
+      "stats": {
+        "ability_power": 100,
+        "armor": 45
+      },
+      "tags": [
+        "Active",
+        "Armor",
+        "SpellDamage"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "wits_end": {
+      "source_id": "3091",
+      "name": "Wit's End",
+      "cost": 2900,
+      "sell": 2030,
+      "from": [
+        "recurve_bow",
+        "negatron_cloak",
+        "dagger"
+      ],
+      "stats": {
+        "move_speed_bonus": 0.05,
+        "magic_resist": 50,
+        "bonus_attack_speed": 0.5
+      },
+      "tags": [
+        "SpellBlock",
+        "AttackSpeed",
+        "LifeSteal",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "rapid_firecannon": {
+      "source_id": "3094",
+      "name": "Rapid Firecannon",
+      "cost": 2600,
+      "sell": 1820,
+      "from": [
+        "zeal",
+        "kircheis_shard"
+      ],
+      "stats": {
+        "crit_chance": 0.25,
+        "move_speed_bonus": 0.05,
+        "bonus_attack_speed": 0.3
+      },
+      "tags": [
+        "AttackSpeed",
+        "CriticalStrike",
+        "NonbootsMovement",
+        "OnHit"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "stormrazor": {
+      "source_id": "3095",
+      "name": "Stormrazor",
+      "cost": 3100,
+      "sell": 2170,
+      "from": [
+        "b_f_sword",
+        "long_sword",
+        "kircheis_shard"
+      ],
+      "stats": {
+        "attack_damage": 60,
+        "bonus_attack_speed": 0.3
+      },
+      "tags": [
+        "Damage",
+        "AttackSpeed",
+        "OnHit"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "lich_bane": {
+      "source_id": "3100",
+      "name": "Lich Bane",
+      "cost": 3200,
+      "sell": 2240,
+      "from": [
+        "sheen",
+        "aether_wisp",
+        "blasting_wand"
+      ],
+      "stats": {
+        "move_speed_bonus": 0.07,
+        "max_mana": 250,
+        "ability_power": 80,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "SpellDamage",
+        "Mana",
+        "CooldownReduction",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "stinger": {
+      "source_id": "3101",
+      "name": "Stinger",
+      "cost": 1100,
+      "sell": 770,
+      "from": [
+        "dagger",
+        "dagger"
+      ],
+      "stats": {
+        "bonus_attack_speed": 0.35,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "AttackSpeed",
+        "CooldownReduction"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "banshees_veil": {
+      "source_id": "3102",
+      "name": "Banshee's Veil",
+      "cost": 3000,
+      "sell": 2100,
+      "from": [
+        "fiendish_codex",
+        "null_magic_mantle",
+        "blasting_wand"
+      ],
+      "stats": {
+        "magic_resist": 60,
+        "ability_power": 75,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "SpellBlock",
+        "SpellDamage",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "lord_van_damms_pillager": {
+      "source_id": "3104",
+      "name": "Lord Van Damm's Pillager",
+      "cost": 3000,
+      "sell": 2100,
+      "from": [
+        "caulfields_warhammer",
+        "jaurims_fist"
+      ],
+      "stats": {
+        "attack_damage": 50,
+        "max_hp": 300,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "Health",
+        "Damage",
+        "Aura",
+        "CooldownReduction",
+        "OnHit",
+        "ArmorPenetration"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "aegis_of_the_legion": {
+      "source_id": "3105",
+      "name": "Aegis of the Legion",
+      "cost": 1100,
+      "sell": 770,
+      "from": [
+        "null_magic_mantle",
+        "cloth_armor"
+      ],
+      "stats": {
+        "magic_resist": 30,
+        "armor": 30
+      },
+      "tags": [
+        "SpellBlock",
+        "Armor"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "redemption": {
+      "source_id": "3107",
+      "name": "Redemption",
+      "cost": 2100,
+      "sell": 1470,
+      "from": [
+        "forbidden_idol",
+        "crystalline_bracer"
+      ],
+      "stats": {
+        "max_hp": 200,
+        "cooldown_reduction": 0.1,
+        "hp_regen_percent": 0.5,
+        "mana_regen_percent": 1.5,
+        "heal_power": 0.1
+      },
+      "tags": [
+        "Health",
+        "HealthRegen",
+        "ManaRegen",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "fiendish_codex": {
+      "source_id": "3108",
+      "name": "Fiendish Codex",
+      "cost": 900,
+      "sell": 630,
+      "from": [
+        "amplifying_tome"
+      ],
+      "stats": {
+        "ability_power": 35,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "CooldownReduction",
+        "SpellDamage"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "knights_vow": {
+      "source_id": "3109",
+      "name": "Knight's Vow",
+      "cost": 2200,
+      "sell": 1540,
+      "from": [
+        "kindlegem",
+        "chain_vest"
+      ],
+      "stats": {
+        "max_hp": 250,
+        "armor": 40,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "Health",
+        "Armor",
+        "Aura",
+        "CooldownReduction",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "frozen_heart": {
+      "source_id": "3110",
+      "name": "Frozen Heart",
+      "cost": 2700,
+      "sell": 1890,
+      "from": [
+        "wardens_mail",
+        "glacial_buckler"
+      ],
+      "stats": {
+        "max_mana": 400,
+        "armor": 100,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "Armor",
+        "Aura",
+        "CooldownReduction",
+        "Mana"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "mercurys_treads": {
+      "source_id": "3111",
+      "name": "Mercury's Treads",
+      "cost": 1100,
+      "sell": 770,
+      "from": [
+        "boots",
+        "null_magic_mantle"
+      ],
+      "stats": {
+        "move_speed": 45,
+        "magic_resist": 25,
+        "tenacity": 0.3
+      },
+      "tags": [
+        "Boots",
+        "SpellBlock",
+        "Tenacity"
+      ],
+      "rarity": "boots",
+      "buyable": true
+    },
+    "aether_wisp": {
+      "source_id": "3113",
+      "name": "Aether Wisp",
+      "cost": 850,
+      "sell": 595,
+      "from": [
+        "amplifying_tome"
+      ],
+      "stats": {
+        "ability_power": 30
+      },
+      "tags": [
+        "NonbootsMovement",
+        "SpellDamage"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "forbidden_idol": {
+      "source_id": "3114",
+      "name": "Forbidden Idol",
+      "cost": 800,
+      "sell": 560,
+      "from": [
+        "faerie_charm",
+        "faerie_charm"
+      ],
+      "stats": {
+        "cooldown_reduction": 0.1,
+        "mana_regen_percent": 0.5,
+        "heal_power": 0.05
+      },
+      "tags": [
+        "CooldownReduction",
+        "ManaRegen"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "nashors_tooth": {
+      "source_id": "3115",
+      "name": "Nashor's Tooth",
+      "cost": 3000,
+      "sell": 2100,
+      "from": [
+        "stinger",
+        "fiendish_codex"
+      ],
+      "stats": {
+        "ability_power": 80,
+        "bonus_attack_speed": 0.5,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "AttackSpeed",
+        "CooldownReduction",
+        "OnHit",
+        "SpellDamage"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "rylais_crystal_scepter": {
+      "source_id": "3116",
+      "name": "Rylai's Crystal Scepter",
+      "cost": 2600,
+      "sell": 1820,
+      "from": [
+        "blasting_wand",
+        "amplifying_tome",
+        "ruby_crystal"
+      ],
+      "stats": {
+        "max_hp": 300,
+        "ability_power": 90
+      },
+      "tags": [
+        "Health",
+        "SpellDamage",
+        "Slow"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "boots_of_mobility": {
+      "source_id": "3117",
+      "name": "Boots of Mobility",
+      "cost": 900,
+      "sell": 630,
+      "from": [
+        "boots"
+      ],
+      "stats": {
+        "move_speed": 115
+      },
+      "tags": [
+        "Boots"
+      ],
+      "rarity": "boots",
+      "buyable": true
+    },
+    "executioners_calling": {
+      "source_id": "3123",
+      "name": "Executioner's Calling",
+      "cost": 800,
+      "sell": 560,
+      "from": [
+        "long_sword"
+      ],
+      "stats": {
+        "attack_damage": 15
+      },
+      "tags": [
+        "Damage"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "guinsoos_rageblade": {
+      "source_id": "3124",
+      "name": "Guinsoo's Rageblade",
+      "cost": 3100,
+      "sell": 2170,
+      "from": [
+        "amplifying_tome",
+        "recurve_bow",
+        "pickaxe"
+      ],
+      "stats": {
+        "attack_damage": 25,
+        "ability_power": 25,
+        "bonus_attack_speed": 0.25
+      },
+      "tags": [
+        "Damage",
+        "AttackSpeed",
+        "SpellDamage",
+        "OnHit",
+        "MagicPenetration",
+        "ArmorPenetration"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "caulfields_warhammer": {
+      "source_id": "3133",
+      "name": "Caulfield's Warhammer",
+      "cost": 1100,
+      "sell": 770,
+      "from": [
+        "long_sword",
+        "long_sword"
+      ],
+      "stats": {
+        "attack_damage": 25,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "Damage",
+        "CooldownReduction"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "serrated_dirk": {
+      "source_id": "3134",
+      "name": "Serrated Dirk",
+      "cost": 1100,
+      "sell": 770,
+      "from": [
+        "long_sword",
+        "long_sword"
+      ],
+      "stats": {
+        "attack_damage": 25
+      },
+      "tags": [
+        "Damage",
+        "ArmorPenetration"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "void_staff": {
+      "source_id": "3135",
+      "name": "Void Staff",
+      "cost": 2650,
+      "sell": 1855,
+      "from": [
+        "blasting_wand",
+        "amplifying_tome"
+      ],
+      "stats": {
+        "ability_power": 70,
+        "magic_pen_percent": 0.4
+      },
+      "tags": [
+        "MagicPenetration",
+        "SpellDamage"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "haunting_guise": {
+      "source_id": "3136",
+      "name": "Haunting Guise",
+      "cost": 1500,
+      "sell": 1050,
+      "from": [
+        "ruby_crystal",
+        "amplifying_tome"
+      ],
+      "stats": {
+        "max_hp": 200,
+        "ability_power": 35
+      },
+      "tags": [
+        "Health",
+        "SpellDamage"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "mercurial_scimitar": {
+      "source_id": "3139",
+      "name": "Mercurial Scimitar",
+      "cost": 3400,
+      "sell": 2380,
+      "from": [
+        "quicksilver_sash",
+        "pickaxe",
+        "vampiric_scepter"
+      ],
+      "stats": {
+        "attack_damage": 50,
+        "magic_resist": 35,
+        "lifesteal": 0.1
+      },
+      "tags": [
+        "SpellBlock",
+        "Damage",
+        "LifeSteal",
+        "Active",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "quicksilver_sash": {
+      "source_id": "3140",
+      "name": "Quicksilver Sash",
+      "cost": 1300,
+      "sell": 910,
+      "from": [
+        "null_magic_mantle"
+      ],
+      "stats": {
+        "magic_resist": 30
+      },
+      "tags": [
+        "Active",
+        "SpellBlock"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "youmuus_ghostblade": {
+      "source_id": "3142",
+      "name": "Youmuu's Ghostblade",
+      "cost": 2900,
+      "sell": 2030,
+      "from": [
+        "caulfields_warhammer",
+        "serrated_dirk"
+      ],
+      "stats": {
+        "attack_damage": 55,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "Damage",
+        "Active",
+        "CooldownReduction",
+        "NonbootsMovement",
+        "ArmorPenetration"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "randuins_omen": {
+      "source_id": "3143",
+      "name": "Randuin's Omen",
+      "cost": 2900,
+      "sell": 2030,
+      "from": [
+        "wardens_mail",
+        "giants_belt"
+      ],
+      "stats": {
+        "max_hp": 400,
+        "armor": 70
+      },
+      "tags": [
+        "Active",
+        "Armor",
+        "Health",
+        "Slow"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "bilgewater_cutlass": {
+      "source_id": "3144",
+      "name": "Bilgewater Cutlass",
+      "cost": 1600,
+      "sell": 1120,
+      "from": [
+        "vampiric_scepter",
+        "long_sword"
+      ],
+      "stats": {
+        "attack_damage": 25,
+        "lifesteal": 0.1
+      },
+      "tags": [
+        "Active",
+        "Damage",
+        "LifeSteal",
+        "Slow"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "hextech_revolver": {
+      "source_id": "3145",
+      "name": "Hextech Revolver",
+      "cost": 1050,
+      "sell": 735,
+      "from": [
+        "amplifying_tome",
+        "amplifying_tome"
+      ],
+      "stats": {
+        "ability_power": 40
+      },
+      "tags": [
+        "SpellDamage"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "hextech_gunblade": {
+      "source_id": "3146",
+      "name": "Hextech Gunblade",
+      "cost": 3400,
+      "sell": 2380,
+      "from": [
+        "bilgewater_cutlass",
+        "hextech_revolver"
+      ],
+      "stats": {
+        "attack_damage": 40,
+        "ability_power": 80
+      },
+      "tags": [
+        "Active",
+        "Damage",
+        "LifeSteal",
+        "Slow",
+        "SpellDamage",
+        "SpellVamp"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "duskblade_of_draktharr": {
+      "source_id": "3147",
+      "name": "Duskblade of Draktharr",
+      "cost": 2900,
+      "sell": 2030,
+      "from": [
+        "serrated_dirk",
+        "caulfields_warhammer"
+      ],
+      "stats": {
+        "attack_damage": 55,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "Damage",
+        "Vision",
+        "CooldownReduction",
+        "OnHit",
+        "ArmorPenetration"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "liandrys_anguish": {
+      "source_id": "3151",
+      "name": "Liandry's Torment",
+      "cost": 3100,
+      "sell": 2170,
+      "from": [
+        "haunting_guise",
+        "blasting_wand"
+      ],
+      "stats": {
+        "max_hp": 300,
+        "ability_power": 75
+      },
+      "tags": [
+        "Health",
+        "SpellDamage"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "hextech_rocketbelt": {
+      "source_id": "3152",
+      "name": "Hextech Protobelt-01",
+      "cost": 2500,
+      "sell": 1750,
+      "from": [
+        "hextech_revolver",
+        "kindlegem"
+      ],
+      "stats": {
+        "max_hp": 300,
+        "ability_power": 60,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "Health",
+        "SpellDamage",
+        "Active",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "blade_of_the_ruined_king": {
+      "source_id": "3153",
+      "name": "Blade of the Ruined King",
+      "cost": 3300,
+      "sell": 2310,
+      "from": [
+        "bilgewater_cutlass",
+        "recurve_bow"
+      ],
+      "stats": {
+        "attack_damage": 40,
+        "bonus_attack_speed": 0.25,
+        "lifesteal": 0.12
+      },
+      "tags": [
+        "Damage",
+        "AttackSpeed",
+        "LifeSteal",
+        "Active",
+        "Slow",
+        "OnHit",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "hexdrinker": {
+      "source_id": "3155",
+      "name": "Hexdrinker",
+      "cost": 1300,
+      "sell": 910,
+      "from": [
+        "long_sword",
+        "null_magic_mantle"
+      ],
+      "stats": {
+        "attack_damage": 20,
+        "magic_resist": 35
+      },
+      "tags": [
+        "Damage",
+        "SpellBlock"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "maw_of_malmortius": {
+      "source_id": "3156",
+      "name": "Maw of Malmortius",
+      "cost": 3250,
+      "sell": 2275,
+      "from": [
+        "hexdrinker",
+        "caulfields_warhammer"
+      ],
+      "stats": {
+        "attack_damage": 50,
+        "magic_resist": 50,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "SpellBlock",
+        "Damage",
+        "LifeSteal",
+        "CooldownReduction",
+        "SpellVamp"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "ionian_boots_of_lucidity": {
+      "source_id": "3158",
+      "name": "Ionian Boots of Lucidity",
+      "cost": 900,
+      "sell": 630,
+      "from": [
+        "boots"
+      ],
+      "stats": {
+        "move_speed": 45,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "Boots",
+        "CooldownReduction"
+      ],
+      "rarity": "boots",
+      "buyable": true
+    },
+    "spear_of_shojin": {
+      "source_id": "3161",
+      "name": "Spear of Shojin",
+      "cost": 3400,
+      "sell": 2380,
+      "from": [
+        "b_f_sword",
+        "kindlegem",
+        "long_sword"
+      ],
+      "stats": {
+        "attack_damage": 60,
+        "max_hp": 250,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "Health",
+        "Damage",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "morellonomicon": {
+      "source_id": "3165",
+      "name": "Morellonomicon",
+      "cost": 3000,
+      "sell": 2100,
+      "from": [
+        "oblivion_orb",
+        "blasting_wand"
+      ],
+      "stats": {
+        "max_hp": 300,
+        "ability_power": 70
+      },
+      "tags": [
+        "Health",
+        "SpellDamage",
+        "MagicPenetration"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "moonflair_spellblade": {
+      "source_id": "3170",
+      "name": "Moonflair Spellblade",
+      "cost": 2400,
+      "sell": 1680,
+      "from": [
+        "seekers_armguard",
+        "negatron_cloak"
+      ],
+      "stats": {
+        "magic_resist": 50,
+        "ability_power": 50,
+        "armor": 50,
+        "tenacity": 0.35
+      },
+      "tags": [
+        "Armor",
+        "SpellBlock",
+        "SpellDamage",
+        "Tenacity"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "athenes_unholy_grail": {
+      "source_id": "3174",
+      "name": "Athene's Unholy Grail",
+      "cost": 2100,
+      "sell": 1470,
+      "from": [
+        "fiendish_codex",
+        "chalice_of_blessing"
+      ],
+      "stats": {
+        "magic_resist": 30,
+        "ability_power": 30,
+        "cooldown_reduction": 0.1,
+        "mana_regen_percent": 1
+      },
+      "tags": [
+        "SpellBlock",
+        "HealthRegen",
+        "SpellDamage",
+        "ManaRegen",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "locket_of_the_iron_solari": {
+      "source_id": "3190",
+      "name": "Locket of the Iron Solari",
+      "cost": 2200,
+      "sell": 1540,
+      "from": [
+        "aegis_of_the_legion",
+        "null_magic_mantle"
+      ],
+      "stats": {
+        "magic_resist": 60,
+        "armor": 30
+      },
+      "tags": [
+        "SpellBlock",
+        "Armor",
+        "Active"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "seekers_armguard": {
+      "source_id": "3191",
+      "name": "Seeker's Armguard",
+      "cost": 1100,
+      "sell": 770,
+      "from": [
+        "cloth_armor",
+        "amplifying_tome",
+        "cloth_armor"
+      ],
+      "stats": {
+        "ability_power": 20,
+        "armor": 30
+      },
+      "tags": [
+        "Armor",
+        "SpellDamage"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "gargoyle_stoneplate": {
+      "source_id": "3193",
+      "name": "Gargoyle Stoneplate",
+      "cost": 2500,
+      "sell": 1750,
+      "from": [
+        "chain_vest",
+        "negatron_cloak",
+        "stopwatch"
+      ],
+      "stats": {
+        "magic_resist": 40,
+        "armor": 40
+      },
+      "tags": [
+        "Health",
+        "SpellBlock",
+        "Armor"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "adaptive_helm": {
+      "source_id": "3194",
+      "name": "Adaptive Helm",
+      "cost": 2800,
+      "sell": 1960,
+      "from": [
+        "null_magic_mantle",
+        "spectres_cowl",
+        "rejuvenation_bead"
+      ],
+      "stats": {
+        "max_hp": 350,
+        "magic_resist": 55,
+        "cooldown_reduction": 0.1,
+        "hp_regen_percent": 1
+      },
+      "tags": [
+        "Health",
+        "SpellBlock",
+        "HealthRegen",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "spectres_cowl": {
+      "source_id": "3211",
+      "name": "Spectre's Cowl",
+      "cost": 1200,
+      "sell": 840,
+      "from": [
+        "ruby_crystal",
+        "null_magic_mantle"
+      ],
+      "stats": {
+        "max_hp": 250,
+        "magic_resist": 25
+      },
+      "tags": [
+        "Health",
+        "HealthRegen",
+        "SpellBlock"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "mikaels_blessing": {
+      "source_id": "3222",
+      "name": "Mikael's Crucible",
+      "cost": 2100,
+      "sell": 1470,
+      "from": [
+        "chalice_of_blessing",
+        "forbidden_idol"
+      ],
+      "stats": {
+        "magic_resist": 40,
+        "cooldown_reduction": 0.1,
+        "mana_regen_percent": 1,
+        "heal_power": 0.2
+      },
+      "tags": [
+        "SpellBlock",
+        "HealthRegen",
+        "ManaRegen",
+        "Active",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "ludens_tempest": {
+      "source_id": "3285",
+      "name": "Luden's Echo",
+      "cost": 3200,
+      "sell": 2240,
+      "from": [
+        "lost_chapter",
+        "blasting_wand"
+      ],
+      "stats": {
+        "max_mana": 600,
+        "ability_power": 90,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "SpellDamage",
+        "Mana",
+        "CooldownReduction",
+        "OnHit"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "timeworn_ancient_coin": {
+      "source_id": "3304",
+      "name": "Timeworn Ancient Coin",
+      "cost": 400,
+      "sell": 160,
+      "from": [],
+      "stats": {
+        "cooldown_reduction": 0.05
+      },
+      "tags": [
+        "ManaRegen",
+        "GoldPer",
+        "CooldownReduction",
+        "Lane"
+      ],
+      "rarity": "starter",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "timeworn_nomads_medallion": {
+      "source_id": "3305",
+      "name": "Timeworn Nomad's Medallion",
+      "cost": 850,
+      "sell": 340,
+      "from": [
+        "rejuvenation_bead",
+        "timeworn_ancient_coin"
+      ],
+      "stats": {
+        "cooldown_reduction": 0.1,
+        "hp_regen_percent": 0.5
+      },
+      "tags": [
+        "HealthRegen",
+        "ManaRegen",
+        "Active",
+        "GoldPer",
+        "CooldownReduction"
+      ],
+      "rarity": "epic",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "timeworn_talisman_of_ascension": {
+      "source_id": "3306",
+      "name": "Timeworn Talisman of Ascension",
+      "cost": 2200,
+      "sell": 880,
+      "from": [
+        "timeworn_nomads_medallion",
+        "raptor_cloak"
+      ],
+      "stats": {
+        "armor": 45,
+        "cooldown_reduction": 0.1,
+        "hp_regen_percent": 1.75
+      },
+      "tags": [
+        "HealthRegen",
+        "Armor",
+        "ManaRegen",
+        "Active",
+        "GoldPer",
+        "CooldownReduction",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "timeworn_relic_shield": {
+      "source_id": "3307",
+      "name": "Timeworn Relic Shield",
+      "cost": 400,
+      "sell": 160,
+      "from": [],
+      "stats": {
+        "max_hp": 50
+      },
+      "tags": [
+        "Aura",
+        "GoldPer",
+        "Health",
+        "Lane"
+      ],
+      "rarity": "starter",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "timeworn_targons_brace": {
+      "source_id": "3308",
+      "name": "Timeworn Targon's Brace",
+      "cost": 850,
+      "sell": 340,
+      "from": [
+        "timeworn_relic_shield",
+        "rejuvenation_bead"
+      ],
+      "stats": {
+        "max_hp": 125,
+        "hp_regen_percent": 0.5
+      },
+      "tags": [
+        "Aura",
+        "GoldPer",
+        "Health",
+        "HealthRegen"
+      ],
+      "rarity": "epic",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "timeworn_face_of_the_mountain": {
+      "source_id": "3309",
+      "name": "Timeworn Face of the Mountain",
+      "cost": 2100,
+      "sell": 840,
+      "from": [
+        "timeworn_targons_brace",
+        "kindlegem"
+      ],
+      "stats": {
+        "max_hp": 350,
+        "cooldown_reduction": 0.1,
+        "hp_regen_percent": 1
+      },
+      "tags": [
+        "Health",
+        "HealthRegen",
+        "Active",
+        "GoldPer",
+        "CooldownReduction",
+        "Slow"
+      ],
+      "rarity": "legendary",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "timeworn_spellthiefs_edge": {
+      "source_id": "3310",
+      "name": "Timeworn Spellthief's Edge",
+      "cost": 400,
+      "sell": 160,
+      "from": [],
+      "stats": {
+        "ability_power": 10,
+        "mana_regen_percent": 0.25
+      },
+      "tags": [
+        "GoldPer",
+        "Lane",
+        "ManaRegen",
+        "SpellDamage"
+      ],
+      "rarity": "starter",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "timeworn_frostfang": {
+      "source_id": "3311",
+      "name": "Timeworn Frostfang",
+      "cost": 850,
+      "sell": 340,
+      "from": [
+        "timeworn_spellthiefs_edge",
+        "faerie_charm"
+      ],
+      "stats": {
+        "ability_power": 20,
+        "cooldown_reduction": 0.1,
+        "mana_regen_percent": 0.5
+      },
+      "tags": [
+        "SpellDamage",
+        "ManaRegen",
+        "Active",
+        "GoldPer",
+        "CooldownReduction"
+      ],
+      "rarity": "epic",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "timeworn_frost_queens_claim": {
+      "source_id": "3312",
+      "name": "Timeworn Frost Queen's Claim",
+      "cost": 2200,
+      "sell": 880,
+      "from": [
+        "timeworn_frostfang",
+        "blasting_wand"
+      ],
+      "stats": {
+        "ability_power": 60,
+        "cooldown_reduction": 0.1,
+        "mana_regen_percent": 0.5
+      },
+      "tags": [
+        "Active",
+        "CooldownReduction",
+        "GoldPer",
+        "ManaRegen",
+        "Slow",
+        "SpellDamage"
+      ],
+      "rarity": "legendary",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "ardent_censer": {
+      "source_id": "3504",
+      "name": "Ardent Censer",
+      "cost": 2300,
+      "sell": 1610,
+      "from": [
+        "forbidden_idol",
+        "aether_wisp"
+      ],
+      "stats": {
+        "ability_power": 60,
+        "cooldown_reduction": 0.1,
+        "mana_regen_percent": 0.5,
+        "heal_power": 0.1
+      },
+      "tags": [
+        "CooldownReduction",
+        "ManaRegen",
+        "NonbootsMovement",
+        "SpellDamage"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "essence_reaver": {
+      "source_id": "3508",
+      "name": "Essence Reaver",
+      "cost": 3300,
+      "sell": 2310,
+      "from": [
+        "b_f_sword",
+        "caulfields_warhammer",
+        "cloak_of_agility"
+      ],
+      "stats": {
+        "attack_damage": 70,
+        "crit_chance": 0.25,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "Damage",
+        "CriticalStrike",
+        "Mana",
+        "ManaRegen",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "stalkers_blade": {
+      "source_id": "3706",
+      "name": "Stalker's Blade",
+      "cost": 1000,
+      "sell": 700,
+      "from": [
+        "hunters_talisman",
+        "hunters_machete"
+      ],
+      "stats": {},
+      "tags": [
+        "LifeSteal",
+        "ManaRegen",
+        "Slow",
+        "OnHit",
+        "NonbootsMovement",
+        "Jungle"
+      ],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "skirmishers_sabre": {
+      "source_id": "3715",
+      "name": "Skirmisher's Sabre",
+      "cost": 1000,
+      "sell": 700,
+      "from": [
+        "hunters_talisman",
+        "hunters_machete"
+      ],
+      "stats": {},
+      "tags": [
+        "LifeSteal",
+        "ManaRegen",
+        "OnHit",
+        "Jungle"
+      ],
+      "rarity": "jungle",
+      "buyable": true,
+      "group": [
+        "income"
+      ]
+    },
+    "dead_mans_plate": {
+      "source_id": "3742",
+      "name": "Dead Man's Plate",
+      "cost": 2900,
+      "sell": 2030,
+      "from": [
+        "chain_vest",
+        "giants_belt"
+      ],
+      "stats": {
+        "max_hp": 425,
+        "armor": 60
+      },
+      "tags": [
+        "Health",
+        "Armor",
+        "OnHit",
+        "NonbootsMovement",
+        "Bilgewater"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "titanic_hydra": {
+      "source_id": "3748",
+      "name": "Titanic Hydra",
+      "cost": 3500,
+      "sell": 2450,
+      "from": [
+        "tiamat",
+        "ruby_crystal",
+        "jaurims_fist"
+      ],
+      "stats": {
+        "attack_damage": 40,
+        "max_hp": 450,
+        "hp_regen_percent": 1
+      },
+      "tags": [
+        "Health",
+        "HealthRegen",
+        "Damage",
+        "Active",
+        "OnHit"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "bamis_cinder": {
+      "source_id": "3751",
+      "name": "Bami's Cinder",
+      "cost": 900,
+      "sell": 630,
+      "from": [
+        "ruby_crystal"
+      ],
+      "stats": {
+        "max_hp": 200
+      },
+      "tags": [
+        "Health"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "righteous_glory": {
+      "source_id": "3800",
+      "name": "Righteous Glory",
+      "cost": 2650,
+      "sell": 1855,
+      "from": [
+        "glacial_buckler",
+        "crystalline_bracer"
+      ],
+      "stats": {
+        "max_hp": 400,
+        "max_mana": 300,
+        "armor": 30,
+        "cooldown_reduction": 0.1,
+        "hp_regen_percent": 1
+      },
+      "tags": [
+        "Health",
+        "HealthRegen",
+        "Armor",
+        "Mana",
+        "Active",
+        "CooldownReduction",
+        "Slow",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "crystalline_bracer": {
+      "source_id": "3801",
+      "name": "Crystalline Bracer",
+      "cost": 650,
+      "sell": 455,
+      "from": [
+        "ruby_crystal",
+        "rejuvenation_bead"
+      ],
+      "stats": {
+        "max_hp": 200,
+        "hp_regen_percent": 0.5
+      },
+      "tags": [
+        "Health",
+        "HealthRegen"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "lost_chapter": {
+      "source_id": "3802",
+      "name": "Lost Chapter",
+      "cost": 1300,
+      "sell": 910,
+      "from": [
+        "amplifying_tome",
+        "sapphire_crystal",
+        "amplifying_tome"
+      ],
+      "stats": {
+        "max_mana": 300,
+        "ability_power": 40,
+        "cooldown_reduction": 0.2
+      },
+      "tags": [
+        "SpellDamage",
+        "Mana",
+        "ManaRegen",
+        "CooldownReduction"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    },
+    "deaths_dance": {
+      "source_id": "3812",
+      "name": "Death's Dance",
+      "cost": 3500,
+      "sell": 2450,
+      "from": [
+        "vampiric_scepter",
+        "pickaxe",
+        "caulfields_warhammer"
+      ],
+      "stats": {
+        "attack_damage": 80,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "Damage",
+        "LifeSteal",
+        "CooldownReduction"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "edge_of_night": {
+      "source_id": "3814",
+      "name": "Edge of Night",
+      "cost": 3000,
+      "sell": 2100,
+      "from": [
+        "pickaxe",
+        "serrated_dirk",
+        "ruby_crystal"
+      ],
+      "stats": {
+        "attack_damage": 55,
+        "max_hp": 250
+      },
+      "tags": [
+        "Health",
+        "Damage",
+        "Active",
+        "ArmorPenetration"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "twin_shadows": {
+      "source_id": "3905",
+      "name": "Twin Shadows",
+      "cost": 2400,
+      "sell": 1680,
+      "from": [
+        "fiendish_codex",
+        "aether_wisp"
+      ],
+      "stats": {
+        "move_speed_bonus": 0.07,
+        "ability_power": 70,
+        "cooldown_reduction": 0.1
+      },
+      "tags": [
+        "SpellDamage",
+        "Active",
+        "CooldownReduction",
+        "Slow",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "spellbinder": {
+      "source_id": "3907",
+      "name": "Spellbinder",
+      "cost": 2900,
+      "sell": 2030,
+      "from": [
+        "needlessly_large_rod",
+        "aether_wisp"
+      ],
+      "stats": {
+        "move_speed_bonus": 0.1,
+        "ability_power": 120
+      },
+      "tags": [
+        "SpellDamage",
+        "Active",
+        "NonbootsMovement"
+      ],
+      "rarity": "legendary",
+      "buyable": true
+    },
+    "oblivion_orb": {
+      "source_id": "3916",
+      "name": "Oblivion Orb",
+      "cost": 1600,
+      "sell": 1120,
+      "from": [
+        "ruby_crystal",
+        "amplifying_tome"
+      ],
+      "stats": {
+        "max_hp": 200,
+        "ability_power": 20
+      },
+      "tags": [
+        "Health",
+        "MagicPenetration",
+        "SpellDamage"
+      ],
+      "rarity": "epic",
+      "buyable": true
+    }
+  }
+}

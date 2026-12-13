@@ -394,7 +394,7 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
   as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
   this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
-  All multiplayer peers need this update (protocol 19).
+  All multiplayer peers need this update (protocol 20).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
@@ -567,14 +567,49 @@ Focused regression: `godot_console --headless --path . --fixed-fps 60 res://test
 layout follows the supplied horizontal Treeline reference: two winding lanes, a compact
 central jungle, three turrets and an inhibitor per lane, and one Nexus turret per base.
 Each side has wolves (one giant/two lesser), wraiths (one large/two lesser) and golems
-(one big/one lesser). Waves begin at 0:45; camps at 1:05, respawning 75 seconds after
-the entire camp dies. There are no altars, Ghost Relic, Vilemaw, other epic monsters,
-buff camps, river shrines or plants. Normal items, runes and shared combat/economy remain;
-this is not a full historical Treeline ruleset or a copy of League's artwork.
-Camp starting stats/timers follow the [League Wiki](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline);
-monsters retain the game's shared level scaling, rewards and leash/reset system.
-All multiplayer peers need this update (protocol 19) for the new monster types.
-Focused verification: `godot_console --headless --path . --fixed-fps 60 res://tests/twisted_treeline.tscn`.
+(one big/one lesser). The map now reconstructs its final **9.22** version, before removal:
+
+- **Altars:** unlock at 2:30; nine-second solo capture, contested capture pauses,
+  abandoned progress decays, 90-second seal, and 80 gold per teammate. One grants
+  10% movement speed; both restore 1% maximum health on minion/monster kills.
+- **Ghost Relic:** unlocks at 2:30 and respawns after 90 seconds; restores level-scaled
+  health/mana and grants a decaying five-second movement-speed boost.
+- **Vilemaw:** spawns in the north pit at 10:00, respawns six minutes after death,
+  attacks with resistance corrosion, web pulls and warned line slams.
+  Living allies receive three minutes of **Crest of Crushing Wrath**: ghosting,
+  empowered nearby minions and enemy-minion fear. The crest is lost on death.
+- **Historical shop:** 161 map-available items with official 9.22 prices, recipes,
+  sell values and base stats; no Mythics, Prismatics or modern jungle pets.
+  Wooglet's Witchcap, Moonflair Spellblade, Lord Van Damm's Pillager and all nine
+  Timeworn support items have functional actives/passives/quests and original artwork.
+  Old quick-charge mana items, jungle enchantments, Smite charges and major changed
+  common-item passives are map-scoped. Autobuy/bot plans translate unavailable items.
+- **Map rules:** 850 starting gold, waves at 0:45, ordinary camps at 1:05 and
+  75-second full-clear respawns; historical XP progression, 40% CDR cap (45% with
+  Cosmic Insight), turret stats/backdoor defenses and global turret rewards.
+  Custom last-hit-assist/shared-minion-gold rules are disabled here.
+  Arcane Sweeper replaces ward trinkets. Bots can capture safe, unlocked altars.
+  No Dragon, Baron, Herald, grubs, river shrines or plants belonged to this map.
+
+This is a **historical reconstruction, not an exact League executable port**.
+Unpublished altar radii/multi-capturer rates, Vilemaw combat timings/distances,
+Wrath aura/fear details and some support-item tuning are reconstructed.
+Ordinary monster scaling/leashing, passive gold, champion-kill/farm bounties,
+custom champion kits and most rune balance remain this game's shared baseline;
+some common-item interactions also retain shared engine behavior.
+Energy/fury restoration is not modeled because current champions have no such resource.
+All artwork is original rather than copied from League.
+
+Sources: [Treeline](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline),
+[Altars](https://wiki.leagueoflegends.com/en-us/Altar),
+[Ghost Relic](https://wiki.leagueoflegends.com/en-us/Ghost_Relic),
+[Vilemaw](https://wiki.leagueoflegends.com/en-us/Vilemaw),
+[Wrath](https://wiki.leagueoflegends.com/en-us/Crest_of_Crushing_Wrath),
+and [official 9.22 item facts](https://ddragon.leagueoflegends.com/cdn/9.22.1/data/en_US/item.json).
+Regenerate the fact-only catalog with
+`node tools/build_treeline_items.js <downloaded-9.22-item-json>`.
+All multiplayer peers need this update (**protocol 20**).
+Focused verification: `godot_console --headless --path . --fixed-fps 60 res://tests/twisted_treeline.tscn --quit-after 600`.
 
 `maps/*.json`: size, walls, spawn, nexus, lanes (lists of points from blue to red),
 towers (lane + order: 0 = outermost) and minion wave settings. A tower entry can use
@@ -600,7 +635,7 @@ Terrain and jungle (see `rift.json`):
 - `"camps"`: `{"kind": "blue" | "red" | "gromp" | "wolves" | "raptors" | "krugs" | "scuttle" | "dragon" | "baron",
   "pos": [x, y]}`, optional `"path"` (Scuttler route), `"first"` / `"respawn"` (seconds). Monster stats
   are in `scripts/units/monster.gd`, camp contents and rewards in `scripts/world/jungle.gd`.
-  Twisted Treeline uses `treeline_wolves`, `treeline_wraiths` and `treeline_golems` so
+  Twisted Treeline uses `treeline_wolves`, `treeline_wraiths`, `treeline_golems` and `vilemaw` so
   its historical camp populations do not change the existing Rift camps.
 - `"plants"`: `{"plant": "blast_cone" | "scryers_bloom" | "honeyfruit", "pos": [x, y], "first": 75, "respawn": 300}`.
   The times are in seconds. A missing `first` spawns at match start; a missing `respawn` means it does not regrow.

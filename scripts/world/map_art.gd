@@ -214,7 +214,7 @@ func _make_shapes() -> void:
 	for c in map.camps:
 		if c.kind == "scuttle":
 			continue
-		var pit: bool = c.kind in ["dragon", "baron", "elder"]
+		var pit: bool = c.kind in ["dragon", "baron", "elder", "vilemaw"]
 		floors.append([_circle(c.pos, 560.0 if pit else 250.0, 40), "pit" if pit else "camp"])
 
 

@@ -793,7 +793,7 @@ func takedown(t: Unit) -> void:
 	count("takedowns")
 	if not unique.has(t.net_id):
 		unique[t.net_id] = true
-		if has(8135): c.add_gold(70.0 + 20.0 * (unique.size() - 1))
+		if has(8135) and c.world.treeline == null: c.add_gold(70.0 + 20.0 * (unique.size() - 1))
 	if has(9111):
 		state.triumph = c.world.time + 1.0
 		count("triumph_pending")

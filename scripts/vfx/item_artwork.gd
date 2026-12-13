@@ -59,6 +59,17 @@ const DESIGNS := {
 	"phantom_dancer": ["twin_blade", 1, "wing"], "chempunk_chainsword": ["chainsaw", 4, "thorn"],
 	"quicksilver_sash": ["sash", 6, "wave"],
 	"stormrazor": ["saber", 6, "bolt"],
+	"wooglets_witchcap": ["hat", 3, "ice"], "lord_van_damms_pillager": ["cleaver", 2, "thorn"],
+	"timeworn_ancient_coin": ["medallion", 0, "leaf"], "timeworn_nomads_medallion": ["medallion", 2, "sun"],
+	"timeworn_talisman_of_ascension": ["medallion", 6, "sun"],
+	"timeworn_relic_shield": ["shield", 0, "wave"], "timeworn_targons_brace": ["shield", 1, "sun"],
+	"timeworn_face_of_the_mountain": ["shield", 2, "skull"],
+	"timeworn_spellthiefs_edge": ["dagger", 3, "ice"], "timeworn_frostfang": ["fang", 6, "ice"],
+	"timeworn_frost_queens_claim": ["crown", 6, "ice"], "spellbinder": ["orb", 3, "sun"],
+	"hunters_machete": ["cleaver", 10, "leaf"], "hunters_talisman": ["medallion", 4, "fang"],
+	"hextech_revolver": ["pistol", 3, "bolt"], "hextech_gunblade": ["pistol", 6, "moon"],
+	"hextech_glp_800": ["cannon", 6, "ice"], "frozen_mallet": ["hammer", 6, "ice"],
+	"adaptive_helm": ["helmet", 4, "leaf"], "athenes_unholy_grail": ["chalice", 6, "moon"],
 }
 const MOTIFS := ["gem", "sun", "moon", "bolt", "leaf", "blood", "ice", "eye", "thorn", "wave", "wing", "three"]
 static var _textures: Dictionary = {}
@@ -93,7 +104,7 @@ static func _shape_family(form: String) -> String:
 
 
 static func texture(it: Dictionary) -> Texture2D:
-	var key := str(it.get("id", "")) + str(it.get("glyph", "")) + str(it.get("color", ""))
+	var key := str(it.get("id", "")) + str(it.get("glyph", "")) + str(it.get("color", "")) + str(Game.items.keys().hash())
 	if _textures.has(key):
 		return _textures[key]
 	var p := profile(it)

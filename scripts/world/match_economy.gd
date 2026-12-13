@@ -159,6 +159,12 @@ func tower_destroyed(tower: Tower, killer = null) -> void:
 	var team := 1 - tower.team
 	if tower.is_inhibitor or tower.is_nexus:
 		return
+	if world.treeline != null:
+		for ch: Champion in world.champions.values():
+			if ch.team == team:
+				ch.add_gold(100.0, null, "structure")
+		towers_taken[team] += 1
+		return
 	var local := 50.0
 	if not tower.is_nexus_turret:
 		local = 250.0 if tower.order == 0 else (300.0 if tower.order == 1 else 50.0)

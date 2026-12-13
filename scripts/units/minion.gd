@@ -168,6 +168,13 @@ func setup(d: Dictionary) -> void:
 	base_radius = float(t.radius)
 	xp_value = t.xp
 	gold_value = grown.gold
+	if world.treeline != null:
+		var upgrade := floorf(world.time / 90.0)
+		gold_value = (20.0 if minion_type == "melee" else 17.0) + 0.125 * upgrade
+		if minion_type in ["siege", "super"]:
+			gold_value = 45.0 + 0.35 * upgrade
+		if minion_type == "siege":
+			base_stats.max_hp = 828.0 + 23.0 * minf(upgrade, 5.0) + 32.0 * maxf(upgrade - 5.0, 0.0)
 	base_stats.vision = 650.0
 	color = Game.TEAM_COLORS[team].lerp(Color.WHITE, 0.15)
 	attack_def = {"ranged": t.ranged, "speed": 900.0, "color": color.lightened(0.4), "size": 5.0, "sprite": "", "char": "", "on_hit": []}
@@ -364,6 +371,9 @@ func attack_damage_against(t) -> float:
 
 
 func _draw_body() -> void:
+	if world.treeline != null and not dead and world.treeline.empowered(self):
+		draw_circle(Vector2(0, radius * 0.4), radius * 1.35, Color(0.65, 0.45, 0.9, 0.18))
+		draw_arc(Vector2(0, radius * 0.4), radius * 1.3, life * 0.4, life * 0.4 + TAU * 0.8, 32, Color("b09be3"), 3.0, true)
 	if body_texture != null:
 		var size := Vector2.ONE * radius * ART_SCALE
 		var tint := Color(0.8, 0.9, 1.0) if flags & F_SLOW else Color.WHITE
