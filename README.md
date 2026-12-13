@@ -578,8 +578,10 @@ top-lane dip, an almost straight bottom lane, curved base-side walls, a central 
 five lower jungle islands and the crescent beneath the northern Vilemaw pocket.
 There are three turrets and an inhibitor per lane, and one Nexus turret per base.
 Camp, altar and Ghost Relic positions follow the revised, compact jungle.
-Each side has wolves (one giant/two lesser), wraiths (one large/two lesser) and golems
-(one big/one lesser). The map now reconstructs its final **9.22** version, before removal:
+Each side has wolves (one giant/two lesser) in the upper jungle clearing, wraiths
+(one large/two lesser) in the inner lower clearing, and golems (one big/one lesser)
+in the outer clearing beside bottom lane, matching the supplied monster-location reference.
+The map now reconstructs its final **9.22** version, before removal:
 
 - **Altars:** unlock at 2:30; nine-second solo capture, contested capture pauses,
   abandoned progress decays, 90-second seal, and 80 gold per teammate. One grants

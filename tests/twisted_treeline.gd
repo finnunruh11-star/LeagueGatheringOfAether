@@ -111,6 +111,15 @@ func test_waves() -> void:
 func test_camps() -> void:
 	var jungle := world.jungle
 	check(jungle.camps.size() == 7, "three ordinary camps per side and one Vilemaw")
+	for side in 2:
+		var wolves: Dictionary = jungle.camps.filter(func(c): return c.kind == "treeline_wolves" and c.side == side)[0]
+		var wraiths: Dictionary = jungle.camps.filter(func(c): return c.kind == "treeline_wraiths" and c.side == side)[0]
+		var golems: Dictionary = jungle.camps.filter(func(c): return c.kind == "treeline_golems" and c.side == side)[0]
+		check(wolves.pos.y < world.map.size.y * 0.5, "wolves occupy the upper jungle clearing on both sides")
+		check(wraiths.pos.y > world.treeline.altars[side].pos.y and golems.pos.y > wraiths.pos.y,
+			"wraiths are below the altars and golems are farther south")
+		check(absf(wraiths.pos.x - world.map.size.x * 0.5) < absf(golems.pos.x - world.map.size.x * 0.5),
+			"wraiths occupy the inner lower clearings; golems occupy the outer bottom clearings")
 	for camp in jungle.camps:
 		if camp.kind == "vilemaw":
 			check(camp.alive.is_empty() and is_equal_approx(camp.next, 600.0), "Vilemaw does not spawn before 10:00")
@@ -119,6 +128,9 @@ func test_camps() -> void:
 		check(camp.alive.size() == (2 if camp.kind == "treeline_golems" else 3), "correct camp populations at 1:05")
 		for monster: Monster in camp.alive:
 			check(not monster.epic and not world.map.blocked_at(monster.global_position, monster.radius), "ordinary monster spawns in open ground")
+			for sample in 8:
+				check(not world.map.blocked_at(monster.global_position + Vector2.from_angle(TAU * sample / 8.0) * monster.radius),
+					"each monster's full spawn footprint is outside terrain")
 	var camp: Dictionary = jungle.camps[0]
 	var original: Array = camp.alive.duplicate()
 	original[0].die(world.local_champion)
@@ -340,10 +352,23 @@ func capture() -> void:
 	world.cam_zoom = 0.12
 	world.camera.zoom = Vector2.ONE * world.cam_zoom
 	world.camera.position = world.map.size * 0.5
+	var labels := CanvasLayer.new()
+	labels.layer = 100
+	add_child(labels)
+	var names := DrawNode.new()
+	names.draw_func = func(canvas):
+		for camp in world.jungle.camps:
+			var at: Vector2 = get_viewport().get_canvas_transform() * Vector2(camp.pos)
+			canvas.draw_circle(at, 5.0, UiKit.GOLD)
+			canvas.draw_rect(Rect2(at + Vector2(8, -27), Vector2(100, 24)), Color("080c17"))
+			canvas.draw_string(ThemeDB.fallback_font, at + Vector2(12, -8), str(camp.def.name),
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiKit.GOLD)
+	labels.add_child(names)
 	for i in 8:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	check(get_viewport().get_texture().get_image().save_png(shots.path_join("twisted-treeline-overview.png")) == OK, "save native map overview")
+	labels.queue_free()
 	world.cam_zoom = 0.8
 	world.camera.zoom = Vector2.ONE * world.cam_zoom
 	world.camera.position = Vector2(4200, 2760)

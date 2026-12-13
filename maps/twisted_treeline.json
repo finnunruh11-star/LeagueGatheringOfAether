@@ -57,9 +57,9 @@
     {"poly": [[5760, 4760], [6240, 4760], [6240, 4880], [5960, 4920], [5720, 4880]], "mirror": false}
   ],
   "camps": [
-    {"kind": "treeline_wolves", "pos": [3800, 3240]},
-    {"kind": "treeline_wraiths", "pos": [5080, 2280]},
-    {"kind": "treeline_golems", "pos": [4000, 4040]},
+    {"kind": "treeline_wolves", "pos": [3920, 2600]},
+    {"kind": "treeline_wraiths", "pos": [5360, 4120]},
+    {"kind": "treeline_golems", "pos": [3760, 4440]},
     {"kind": "vilemaw", "pos": [6000, 800], "mirror": false}
   ]
 }
