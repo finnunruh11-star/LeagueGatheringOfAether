@@ -145,6 +145,8 @@ func _ready() -> void:
 	world.camera.zoom = Vector2.ONE
 
 	await summoner_visuals()
+	if DisplayServer.get_name() != "headless":
+		await static_minimap()
 	select_rune(6362)
 	target.take_damage(1.0, caster, "true", {"attack": true})
 	world.time += 4.9
@@ -250,6 +252,20 @@ func summoner_visuals() -> void:
 	check(client.summoner_visuals().is_empty(), "expired guest spell descriptors cannot leave stale visual cues")
 	world.champions.erase(9303)
 	world.despawn(client)
+	var emitter := caster.status_fx
+	check(emitter != null and emitter.amount == 18 and emitter.emitting,
+		"Ignite keeps its strong particle emitter running")
+	caster.remove_status_id("ignite")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(caster.status_fx == emitter and emitter.amount == 18 and emitter.color == Color("65e4ff"),
+		"the existing emitter immediately switches from Ignite to Ghost")
+	caster.remove_status_id("ghost")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(caster.status_fx == emitter and emitter.amount == 10 and emitter.gravity == Vector2(0, 60),
+		"the existing emitter switches to weaker falling Exhaust particles: %s amount=%d gravity=%s" % [
+			caster.summoner_visuals(), emitter.amount, emitter.gravity])
 	for id in ["ghost", "ignite", "exhaust", "barrier"]:
 		caster.remove_status_id(id)
 	check(caster.summoner_visuals().is_empty(), "spell markers disappear when their actual statuses end")
@@ -274,6 +290,24 @@ func summoner_visuals() -> void:
 	target.remove_status_id("ignite")
 	world.cam_zoom = 1.0
 	world.camera.zoom = Vector2.ONE
+
+
+func static_minimap() -> void:
+	var calls := [0]
+	var minimap := world.hud.minimap
+	var draw := minimap.draw_func
+	minimap.draw_func = func(control):
+		calls[0] += 1
+		draw.call(control)
+	minimap.queue_redraw()
+	await frames(8)
+	check(calls[0] == 1, "static minimap terrain draws once across eight moving frames")
+	var size := minimap.size
+	minimap.size += Vector2(8, 8)
+	await frames(3)
+	check(calls[0] == 2, "resizing invalidates and redraws minimap terrain")
+	minimap.size = size
+	minimap.draw_func = draw
 
 
 func shot(name: String, title: String) -> void:

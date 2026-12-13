@@ -404,6 +404,7 @@ func _ready() -> void:
 
 	minimap = DrawControl.new()
 	minimap.draw_func = _draw_minimap
+	minimap.resized.connect(minimap.queue_redraw)
 	var mw := 300.0
 	var mh := mw * world.map.size.y / world.map.size.x
 	if mh > 270.0:
@@ -920,7 +921,6 @@ func _process(_delta: float) -> void:
 		_flash_t -= _delta
 		flash_rect.modulate.a = clampf(_flash_t / _flash_len, 0.0, 1.0)
 		flash_rect.visible = _flash_t > 0.0
-	minimap.queue_redraw()
 	minimap_units.queue_redraw()
 	ping_overlay.queue_redraw()
 	if scores.visible:

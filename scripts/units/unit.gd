@@ -232,6 +232,10 @@ var _was_shielded := false
 var _fx_rules = null        # cached character rules read by the engine visuals (fx_rule); {} for units without any
 var _fx_tints = null        # cached rules.tints {status: Color}
 var status_fx: CPUParticles2D = null
+var _status_fx_color := Color.TRANSPARENT
+var _status_fx_falling := false
+var _status_fx_strong := false
+var _status_fx_radius := -1.0
 
 
 func setup(_d: Dictionary) -> void:
@@ -2239,9 +2243,10 @@ func _process(delta: float) -> void:
 	overlay.position.y = -lift + bar_top() * (1.0 - overlay.scale.y)
 	_update_ghost_hp(delta)
 	var shown := world == null or world.on_screen(global_position, (900.0 if is_structure else 260.0) + radius * 3.0)
+	var spells := summoner_visuals()
 	if shown:
-		_afterimages(delta)
-	_update_status_fx()
+		_afterimages(delta, "ghost" in spells)
+	_update_status_fx(spells)
 	_update_stealth_look()
 	# Off-screen units pause their sprite animation (it resumes when they come into view).
 	if sprite != null and (shown or _anim_idle_t <= 0.0):
@@ -2326,10 +2331,9 @@ func _update_ghost_hp(delta: float) -> void:
 	_was_shielded = shielded
 
 
-func _afterimages(delta: float) -> void:
+func _afterimages(delta: float, ghosted := false) -> void:
 	var moved := 0.0 if _last_pos == Vector2.INF else global_position.distance_to(_last_pos)
 	_last_pos = global_position
-	var ghosted := "ghost" in summoner_visuals()
 	if dead or is_structure or delta <= 0.0 or moved > 150.0 or moved / delta < (180.0 if ghosted else 820.0) or not visible or modulate.a < 0.5:
 		return
 	# rules "afterimages": false (the kit draws its own motion trail), or a kit FX layer muting them on this unit
@@ -2396,10 +2400,9 @@ func _ghost(at: Vector2, col: Color, life: float) -> void:
 
 
 ## Ambient particles that make ongoing statuses readable at a glance.
-func _update_status_fx() -> void:
+func _update_status_fx(spells: Array[String]) -> void:
 	var col := Color.TRANSPARENT
 	var falling := false
-	var spells := summoner_visuals()
 	if not dead:
 		if "ignite" in spells:
 			col = Color("ff762b")
@@ -2423,7 +2426,7 @@ func _update_status_fx() -> void:
 			col = Color(0.85, 0.3, 0.55)
 			falling = true
 	if col.a == 0.0:
-		if status_fx != null:
+		if status_fx != null and status_fx.emitting:
 			status_fx.emitting = false
 		return
 	if status_fx == null:
@@ -2443,15 +2446,24 @@ func _update_status_fx() -> void:
 		status_fx.color_ramp = ramp
 		status_fx.material = Vfx.add_material()
 		add_child(status_fx)
-	status_fx.emission_sphere_radius = radius * 0.8
 	var strong := "ignite" in spells or "ghost" in spells
-	status_fx.amount = 18 if strong else 10
-	status_fx.scale_amount_min = 4.0 if strong else 2.5
-	status_fx.scale_amount_max = 7.0 if strong else 4.0
-	status_fx.direction = Vector2.DOWN if falling else Vector2.UP
-	status_fx.gravity = Vector2(0, 60) if falling else Vector2(0, -60)
-	status_fx.color = col
-	status_fx.emitting = true
+	if radius != _status_fx_radius:
+		_status_fx_radius = radius
+		status_fx.emission_sphere_radius = radius * 0.8
+	if strong != _status_fx_strong:
+		_status_fx_strong = strong
+		status_fx.amount = 18 if strong else 10
+		status_fx.scale_amount_min = 4.0 if strong else 2.5
+		status_fx.scale_amount_max = 7.0 if strong else 4.0
+	if falling != _status_fx_falling or _status_fx_color.a == 0.0:
+		_status_fx_falling = falling
+		status_fx.direction = Vector2.DOWN if falling else Vector2.UP
+		status_fx.gravity = Vector2(0, 60) if falling else Vector2(0, -60)
+	if col != _status_fx_color:
+		_status_fx_color = col
+		status_fx.color = col
+	if not status_fx.emitting:
+		status_fx.emitting = true
 
 
 ## The clips named `k` in the current animation set: "k@set" when the sheet has it, else "k" (null if neither).
