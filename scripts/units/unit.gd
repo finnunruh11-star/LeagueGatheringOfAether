@@ -2234,7 +2234,9 @@ func _process(delta: float) -> void:
 			_arc_dur = 0.0
 	elif lift != base_lift:
 		lift = move_toward(lift, base_lift, delta * 700.0 * time_warp)
-	overlay.position.y = -lift
+	var zoom := world.camera.zoom.x if world != null and world.camera != null else 1.0
+	overlay.scale = Vector2.ONE / maxf(zoom, 0.05)
+	overlay.position.y = -lift + bar_top() * (1.0 - overlay.scale.y)
 	_update_ghost_hp(delta)
 	var shown := world == null or world.on_screen(global_position, (900.0 if is_structure else 260.0) + radius * 3.0)
 	if shown:
@@ -3036,6 +3038,8 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	_draw_windup()
 	_draw_extra()
+	if Game.cmdline.has("debug_hitboxes"):
+		_draw_debug_hitboxes(self)
 	if Perf.on:
 		Perf.draw(&"units draw", pt)
 
@@ -3158,11 +3162,11 @@ func _star(c: Vector2, r: float, col: Color) -> void:
 
 
 func bar_width() -> float:
-	return 52.0
+	return 64.0
 
 
 func bar_height() -> float:
-	return 7.0
+	return 9.0
 
 
 func bar_color() -> Color:
@@ -3244,8 +3248,6 @@ func _draw_debug_hitboxes(n: Node2D) -> void:
 func _draw_overlay(n: Node2D) -> void:
 	if dead:
 		return
-	if Game.cmdline.has("debug_hitboxes"):
-		_draw_debug_hitboxes(n)
 	var w := bar_width()
 	var h := bar_height()
 	var top := bar_top()
@@ -3270,7 +3272,11 @@ func _draw_overlay(n: Node2D) -> void:
 		var v := step
 		while v < total:
 			var tx := x + w * v / total
-			n.draw_line(Vector2(tx, top), Vector2(tx, top + (h if int(v) % 1000 == 0 else h * 0.55)), Color(0, 0, 0, 0.55), 1.0)
+			if int(v) % 1000 == 0:
+				n.draw_line(Vector2(tx, top), Vector2(tx, top + h), Color("06090d"), 3.0)
+				n.draw_line(Vector2(tx, top), Vector2(tx, top + h), Color("e5ead3"), 1.25)
+			elif w * step / total >= 2.5:
+				n.draw_line(Vector2(tx, top), Vector2(tx, top + h * 0.55), Color(0, 0, 0, 0.65), 1.0)
 			v += step
 	# The local champion's kit can mark an HP value on other units' bars ("bar_mark" hook: Sniff's
 	# Assassinate kill line). Only that player sees it.
@@ -3282,9 +3288,10 @@ func _draw_overlay(n: Node2D) -> void:
 			var mark := x + w * after
 			var lethal := damage >= hp
 			var preview_color := Color("fff2a0") if lethal else Color("f0b866")
-			n.draw_rect(Rect2(mark, top, maxf(hw - w * after, 0.0), h), Color(preview_color, 0.78))
-			n.draw_line(Vector2(mark, top - 2), Vector2(mark, top + h + 2), Color("101016"), 3.0)
-			n.draw_line(Vector2(mark, top - 2), Vector2(mark, top + h + 2), preview_color, 1.0)
+			n.draw_rect(Rect2(mark, top, maxf(hw - w * after, 0.0), h), preview_color)
+			if world.hud != null and world.hud.inspected_unit == self:
+				n.draw_string(ThemeDB.fallback_font, Vector2(x, top + h + 14), "-%d HP / attack" % roundi(damage),
+					HORIZONTAL_ALIGNMENT_CENTER, w, 12, preview_color)
 	if is_instance_valid(lc) and lc != self and lc.hooks.has("bar_mark"):
 		var mv := float(lc.hooks.bar_mark.call(lc, self))
 		if mv > 0.0:

@@ -62,7 +62,12 @@ func _ready() -> void:
 		if id == "sion": continue
 		unselected += Game.characters[id].pack.get("deferred", {}).size()
 	check(unselected > 0, "starting a match leaves unselected gameplay assets deferred")
+	world.local_champion.dead = true
+	world.hud._update_effects(1.0, world.local_champion)
+	check(world.hud.desat.visible, "the death screen actually activates before returning")
 	world.shutdown()
+	check(not world.hud.desat.visible and is_zero_approx(float(world.hud.desat.material.get_shader_parameter("amount"))),
+		"returning while dead clears the independent grayscale shader layer immediately")
 	print("[match_loading] ", "FAIL" if failed else "PASS")
 	get_tree().quit(1 if failed else 0)
 

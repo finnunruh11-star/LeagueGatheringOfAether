@@ -122,6 +122,14 @@ var scores: Scoreboard
 var rune_actions: Button
 var inspected_unit: Unit
 var inspect_label: Label
+var inspect_panel: PanelContainer
+var inspect_portrait: TextureRect
+var inspect_hp: ProgressBar
+var inspect_mana: ProgressBar
+var inspect_hp_text: Label
+var inspect_mana_text: Label
+var _purchase_at := -1.0
+var _purchase_text := ""
 var inspect_statuses: StatusStrip
 var own_statuses: StatusStrip
 var status_tooltip: PanelContainer
@@ -427,16 +435,34 @@ func _ready() -> void:
 	_place(rune_actions, 0.5, 0.5, 208, 216, 152, 32)
 	rune_actions.hide()
 
-	var inspect_panel := PanelContainer.new()
+	inspect_panel = PanelContainer.new()
 	inspect_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(inspect_panel, 0.0, 0.0, 20, 100, 300, 90)
+	_place(inspect_panel, 0.0, 0.0, 20, 100, 350, 148)
 	inspect_panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color("07131cf2"), UiKit.GOLD.darkened(0.2)))
 	root.add_child(inspect_panel)
-	inspect_label = _label(inspect_panel, 15, HORIZONTAL_ALIGNMENT_LEFT)
+	var inspect_row := HBoxContainer.new()
+	inspect_row.add_theme_constant_override("separation", 10)
+	inspect_panel.add_child(inspect_row)
+	inspect_portrait = TextureRect.new()
+	inspect_portrait.custom_minimum_size = Vector2(68, 68)
+	inspect_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	inspect_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	inspect_portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	inspect_row.add_child(inspect_portrait)
+	var inspect_body := VBoxContainer.new()
+	inspect_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inspect_row.add_child(inspect_body)
+	inspect_label = _label(inspect_body, 14, HORIZONTAL_ALIGNMENT_LEFT)
+	inspect_hp = _inspect_bar(inspect_body, Color("59bf72"))
+	inspect_hp_text = _label(inspect_hp, 12, HORIZONTAL_ALIGNMENT_CENTER)
+	inspect_hp_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	inspect_mana = _inspect_bar(inspect_body, Color("58a0ed"))
+	inspect_mana_text = _label(inspect_mana, 12, HORIZONTAL_ALIGNMENT_CENTER)
+	inspect_mana_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	inspect_panel.hide()
 	inspect_statuses = StatusStrip.new()
 	inspect_statuses.mouse_filter = Control.MOUSE_FILTER_PASS
-	_place(inspect_statuses, 0.0, 0.0, 20, 202, 300, 102)
+	_place(inspect_statuses, 0.0, 0.0, 20, 260, 350, 102)
 	root.add_child(inspect_statuses)
 	own_statuses = StatusStrip.new()
 	own_statuses.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -1432,6 +1458,12 @@ func _draw_bar(c: Control) -> void:
 		c.draw_string(font, mb.position + Vector2(0, 11), "no mana", HORIZONTAL_ALIGNMENT_CENTER, mb.size.x, 11, Color(0.6, 0.6, 0.65))
 	# Gold
 	var gx := GOLD_X
+	_update_purchase_hint(ch)
+	c.draw_string(font, Vector2(gx, 15), _purchase_text, HORIZONTAL_ALIGNMENT_LEFT, BAR_W - gx - 4, 11, Color("fff1ad"))
+	var seen := world.can_see(ch, 1 - ch.team)
+	var vision_text := "VISIBLE TO ENEMIES" if seen else "HIDDEN FROM ENEMIES"
+	c.draw_string(font, Vector2(8, -9), vision_text, HORIZONTAL_ALIGNMENT_LEFT, 228, 12,
+		Color("ffc28b") if seen else Color("91dbeb"))
 	c.draw_circle(Vector2(gx + 10, 32), 8.0, Color(1, 0.8, 0.2))
 	c.draw_circle(Vector2(gx + 10, 32), 5.0, Color(0.85, 0.6, 0.1))
 	c.draw_string(font, Vector2(gx + 22, 38), str(int(ch.gold)), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 0.88, 0.4))
@@ -2279,20 +2311,58 @@ static func clock_text(t: float) -> String:
 	return "%d:%02d" % [int(t) / 60, int(t) % 60]
 func _update_inspection() -> void:
 	var u := inspected_unit
-	var panel := inspect_label.get_parent() as Control
 	if not is_instance_valid(u) or u.dead or not world.can_see(u, world.local_team):
 		inspected_unit = null
-		panel.hide()
+		inspect_panel.hide()
 		inspect_statuses.hide()
 		return
 	inspect_statuses.update_unit(u)
 	var name_line := u.display_name
 	if u is Champion:
 		name_line += "  Lv %d" % u.level
-	inspect_label.text = "%s\nHP %.0f / %.0f\nAD %.0f   Armor %.0f   MR %.0f\nMove %.0f   Range %.0f   Radius %.0f" % [
-		name_line, u.hp, u.stats.max_hp, u.stats.attack_damage, u.stats.armor, u.stats.magic_resist,
-		u.stats.move_speed, u.stats.attack_range, u.radius]
-	panel.show()
+	inspect_label.text = "%s\nAD %.0f   Armor %.0f   MR %.0f\nMove %.0f   Range %.0f" % [
+		name_line, u.stats.attack_damage, u.stats.armor, u.stats.magic_resist, u.stats.move_speed, u.stats.attack_range]
+	inspect_portrait.texture = UiKit.placeholder(u.def) if u is Champion else UiKit.symbol_icon(
+		"tower" if u.is_structure else ("skull" if u is Monster else "shield"), u.color, true)
+	inspect_hp.max_value = maxf(u.stats.max_hp, 1.0)
+	inspect_hp.value = u.hp
+	inspect_hp_text.text = "%.0f / %.0f HP" % [u.hp, u.stats.max_hp]
+	inspect_mana.visible = u.stats.max_mana > 0.0
+	inspect_mana.max_value = maxf(u.stats.max_mana, 1.0)
+	inspect_mana.value = u.mana
+	inspect_mana_text.text = "%.0f / %.0f" % [u.mana, u.stats.max_mana]
+	inspect_panel.show()
+
+
+func _inspect_bar(parent: Control, color: Color) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size.y = 20
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background", UiKit.panel_style(Color("020811"), Color("526571")))
+	bar.add_theme_stylebox_override("fill", UiKit.panel_style(color, color.lightened(0.2)))
+	parent.add_child(bar)
+	return bar
+
+
+func _update_purchase_hint(ch: Champion) -> void:
+	if world.time < _purchase_at:
+		return
+	_purchase_at = world.time + 0.5
+	_purchase_text = "Build complete"
+	var plan: Array = ch.build if not ch.build.is_empty() else ch.bot_plan
+	if plan.is_empty():
+		var pages := Champion.curated_builds(ch.def)
+		var selected: String = str(Game.prefs.preferred_builds.get(ch.char_id, ""))
+		plan = pages[selected] if pages.has(selected) else Champion.recommended_build(ch.def)
+	if not ch._dyn_goal.is_empty():
+		plan = [ch._dyn_goal]
+	for id in plan:
+		if not Game.items.has(id) or ch.has_item(id) or ch.built_into(id) or ch._built.has(id):
+			continue
+		var remaining := maxi(ceili(float(ch.price_for(id).cost) - ch.gold), 0)
+		_purchase_text = "Next +%dg" % remaining if remaining > 0 else "Next: funded"
+		return
 
 
 func _update_world_status_hover() -> void:

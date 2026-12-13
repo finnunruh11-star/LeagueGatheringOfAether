@@ -349,6 +349,8 @@ func shutdown() -> void:
 	if not started:
 		Content.release_sprites([])
 	if hud != null:
+		hud.desat.material.set_shader_parameter("amount", 0.0)
+		hud.desat.hide()
 		hud.visible = false
 	if camera != null:
 		camera.enabled = false
