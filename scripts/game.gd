@@ -66,6 +66,11 @@ var prefs := {
 	"camera_speed": 1.0,
 	"camera_locked": true,      # the camera follows your champion when a match starts
 	"colorblind_mode": false,
+	"audio_muted": false,
+	"master_volume": 1.0,
+	"sfx_volume": 1.0,
+	"ping_volume": 1.0,
+	"announcement_volume": 1.0,
 	"fullscreen": false,        # borderless fullscreen window (F11 or Alt+Enter toggles it)
 	"compact_textures": true,   # character sprite sheets take a quarter of the video memory (see Content.compact)
 	"target_champs_mode": "hold", # target-champions-only key: "hold", "toggle", or "always" on
@@ -96,6 +101,7 @@ func _ready() -> void:
 	if Perf.on:
 		Perf.note("engine and scripts loaded")
 	load_settings()
+	apply_audio_settings()
 	if cmdline.has("wasd"):
 		prefs.move_mode = "wasd"
 	if cmdline.has("action"):
@@ -1167,6 +1173,22 @@ func _rpc_return_to_lobby() -> void:
 
 
 # --------------------------------------------------------------- settings ---
+
+func apply_audio_settings() -> void:
+	for entry in [["Master", "master_volume"], ["SFX", "sfx_volume"],
+			["Pings", "ping_volume"], ["Announcements", "announcement_volume"]]:
+		var index := AudioServer.get_bus_index(entry[0])
+		if index < 0:
+			index = AudioServer.bus_count
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(index, entry[0])
+			AudioServer.set_bus_send(index, "Master")
+		var volume := clampf(float(prefs[entry[1]]), 0.0, 1.0)
+		AudioServer.set_bus_volume_db(index, linear_to_db(maxf(volume, 0.0001)))
+		AudioServer.set_bus_mute(index, volume <= 0.0 or (entry[0] == "Master" and bool(prefs.audio_muted)))
+	if is_instance_valid(world):
+		world._set_muffle(world.slowmo)
+
 
 var _saved_keys := {}
 

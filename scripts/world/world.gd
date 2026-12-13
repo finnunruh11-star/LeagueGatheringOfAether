@@ -818,10 +818,10 @@ func _set_muffle(k: float) -> void:
 	if k <= 0.0:
 		AudioServer.remove_bus_effect(bus, idx)
 		_lowpass = null
-		AudioServer.set_bus_volume_db(bus, 0.0)
+		AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(float(Game.prefs.master_volume), 0.0001)))
 		return
 	_lowpass.cutoff_hz = lerpf(20000.0, 700.0, k * k * (3.0 - 2.0 * k))
-	AudioServer.set_bus_volume_db(bus, -4.0 * k)
+	AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(float(Game.prefs.master_volume), 0.0001)) - 4.0 * k)
 
 
 ## Shake scaled by how close the event is to what the camera is looking at.
@@ -850,6 +850,8 @@ func _sfx(sound: String, pos, volume: float, pitch := 1.0) -> void:
 		p1.pitch_scale = pitch
 		p = p1
 	fx_layer.add_child(p)
+	p.set("bus", "Pings" if sound == "ping" else ("Announcements"
+		if not (pos is Vector2) and sound in ["death", "boom", "victory", "defeat"] else "SFX"))
 	p.finished.connect(p.queue_free)
 	p.play()
 
@@ -862,6 +864,7 @@ func _play_sound(d: Dictionary) -> void:
 	if stream == null:
 		return
 	var p := AudioStreamPlayer2D.new()
+	p.bus = "SFX"
 	p.stream = stream
 	p.volume_db = float(d.get("volume", 0.0))
 	# "pitch" scales playback speed; "pitch_var" adds a random +- fraction so repeated sounds vary.

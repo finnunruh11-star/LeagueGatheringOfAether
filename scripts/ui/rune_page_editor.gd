@@ -5,8 +5,10 @@ var page: Dictionary
 var fields: VBoxContainer
 var champion_id := ""
 var preset_name := ""
-var show_legacy := false
+var show_legacy := true
 var description: Label
+var _hovered: Array = []
+var _expanded_info := false
 static var _icons := {}
 
 
@@ -41,20 +43,22 @@ func _refresh() -> void:
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.add_theme_constant_override("separation", 18)
 	fields.add_child(columns)
-	var primary := _pane(columns, 1.5)
+	var primary := _scroll(_pane(columns, 1.5))
 	_tree(primary, "primary")
 	for i in 4:
 		_heading(primary, ["KEYSTONE", "PRIMARY ROW 1", "PRIMARY ROW 2", "PRIMARY ROW 3"][i], Runes.TREE_COLORS[page.primary])
 		_choices(primary, _row(page.primary, i, page.major), "major", i, 4 if i == 0 else 3)
-	var secondary := _pane(columns, 1.0)
+	var secondary_panel := _pane(columns, 1.0)
+	var secondary := _scroll(secondary_panel)
 	_tree(secondary, "secondary")
 	_heading(secondary, "SELECT TWO RUNES FROM DIFFERENT ROWS (%d/2)" % page.minor.size(), Runes.TREE_COLORS[page.secondary])
 	for i in range(1, 4):
 		_choices(secondary, _row(page.secondary, i, page.minor), "minor", i, 3)
 	for i in 3:
-		_heading(secondary, ["OFFENSE", "FLEX", "DEFENSE"][i], Color("bfa469"))
-		_choices(secondary, Runes.SHARDS[i], "shards", i, 3)
-	description = UiKit.label(fields, "Choose one rune in each primary row, two secondary runes and three shards.\nHover an icon for its full effect and historical patch.")
+		_heading(secondary_panel, ["OFFENSE", "FLEX", "DEFENSE"][i], Color("bfa469"))
+		_choices(secondary_panel, Runes.SHARDS[i], "shards", i, 3)
+	_hovered = []
+	description = UiKit.label(fields, "Choose one rune in each primary row, two secondary runes and three shards.\nAll current and historical choices are available. Hover a rune; hold Shift for numbers and patch details.")
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description.custom_minimum_size.y = 48
 	get_ok_button().disabled = not Runes.valid(page)
@@ -65,9 +69,17 @@ func _pane(parent: Control, ratio: float) -> VBoxContainer:
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_stretch_ratio = ratio
 	parent.add_child(panel)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 6)
+	panel.add_child(body)
+	return body
+
+
+func _scroll(parent: Control) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(scroll)
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 6)
@@ -151,7 +163,9 @@ func _choices(parent: Control, choices: Array, key: String, slot: int, count: in
 		normal.content_margin_bottom = 3
 		b.add_theme_stylebox_override("normal", normal)
 		b.tooltip_text = str(choice[1]) + "\n" + Runes.tooltip(choice)
-		b.mouse_entered.connect(func(): description.text = str(choice[1]) + "\n" + Runes.tooltip(choice))
+		b.mouse_entered.connect(func():
+			_hovered = choice
+			_show_description())
 		b.modulate = Color.WHITE if selected else Color(0.67, 0.7, 0.74)
 
 
@@ -196,13 +210,20 @@ func _presets() -> void:
 		row.add_child(pick)
 		var save := UiKit.button(row, "Save own preset", _save_preset)
 		save.disabled = not Runes.valid(page)
-	var legacy := CheckBox.new()
-	legacy.text = "Legacy runes"
-	legacy.button_pressed = show_legacy
-	legacy.toggled.connect(func(on):
-		show_legacy = on
-		_refresh.call_deferred())
-	row.add_child(legacy)
+	UiKit.label(row, "Includes historical runes")
+
+
+func _process(_delta: float) -> void:
+	var expanded := Input.is_key_pressed(KEY_SHIFT)
+	if expanded != _expanded_info:
+		_expanded_info = expanded
+		_show_description()
+
+
+func _show_description() -> void:
+	if not _hovered.is_empty() and is_instance_valid(description):
+		description.text = str(_hovered[1]) + "\n" + (Runes.tooltip(_hovered) if _expanded_info
+			else str(_hovered[2]) + "\nHold Shift for detailed values and patch.")
 
 
 func _save_preset() -> void:
