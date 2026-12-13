@@ -11,6 +11,12 @@ extends RefCounted
 ## Clients only receive camp timers and the Dragon state (World._rpc_jungle) for the HUD.
 
 const CAMPS := {
+	"treeline_wolves": {"name": "Wolves", "monsters": [["giant_wolf", Vector2(0, -30)], ["lesser_wolf", Vector2(-120, 60)], ["lesser_wolf", Vector2(120, 60)]],
+		"first": 65.0, "respawn": 75.0, "leash": 800.0},
+	"treeline_wraiths": {"name": "Wraiths", "monsters": [["wraith", Vector2.ZERO], ["lesser_wraith", Vector2(-120, 80)], ["lesser_wraith", Vector2(120, 80)]],
+		"first": 65.0, "respawn": 75.0, "leash": 800.0},
+	"treeline_golems": {"name": "Golems", "monsters": [["big_golem", Vector2(-65, 0)], ["lesser_golem", Vector2(110, 60)]],
+		"first": 65.0, "respawn": 75.0, "leash": 800.0},
 	"blue": {"monsters": [["blue_sentinel", Vector2.ZERO]], "first": 90.0, "respawn": 300.0, "leash": 900.0},
 	"red": {"monsters": [["red_brambleback", Vector2.ZERO]], "first": 90.0, "respawn": 300.0, "leash": 900.0},
 	"gromp": {"monsters": [["gromp", Vector2.ZERO]], "first": 90.0, "respawn": 135.0, "leash": 800.0},

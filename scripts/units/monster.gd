@@ -7,6 +7,18 @@ extends Unit
 ## fights - it wanders along the river.
 
 const KINDS := {
+	"giant_wolf": {"name": "Giant Wolf", "hp": 1220.0, "ad": 40.0, "as": 0.679, "range": 175.0, "armor": 9.0,
+		"mr": 0.0, "ms": 430.0, "radius": 38.0, "gold": 68.0, "xp": 90.0, "shape": "wolf", "color": "737b94", "large": true},
+	"lesser_wolf": {"name": "Wolf", "hp": 390.0, "ad": 15.0, "as": 0.658, "range": 150.0, "armor": 6.0,
+		"mr": 0.0, "ms": 420.0, "radius": 24.0, "gold": 14.0, "xp": 30.0, "shape": "wolf", "color": "828a9d"},
+	"wraith": {"name": "Wraith", "hp": 1150.0, "ad": 52.0, "as": 0.638, "range": 300.0, "ranged": true, "armor": 15.0,
+		"mr": 0.0, "ms": 350.0, "radius": 38.0, "gold": 70.0, "xp": 90.0, "shape": "wraith", "color": "70b4c8", "large": true},
+	"lesser_wraith": {"name": "Lesser Wraith", "hp": 230.0, "ad": 18.0, "as": 0.638, "range": 300.0, "ranged": true, "armor": 5.0,
+		"mr": 0.0, "ms": 350.0, "radius": 24.0, "gold": 12.0, "xp": 30.0, "shape": "wraith", "color": "798aaa"},
+	"big_golem": {"name": "Big Golem", "hp": 1340.0, "ad": 70.0, "as": 0.613, "range": 150.0, "armor": 12.0,
+		"mr": 0.0, "ms": 300.0, "radius": 48.0, "gold": 81.0, "xp": 120.0, "shape": "golem", "color": "619ea1", "large": true},
+	"lesser_golem": {"name": "Golem", "hp": 480.0, "ad": 33.0, "as": 0.613, "range": 150.0, "armor": 12.0,
+		"mr": 0.0, "ms": 300.0, "radius": 30.0, "gold": 14.0, "xp": 50.0, "shape": "golem", "color": "778c91"},
 	"blue_sentinel": {"name": "Blue Sentinel", "hp": 1800.0, "ad": 42.0, "as": 0.49, "range": 150.0, "armor": 10.0,
 		"mr": 0.0, "ms": 330.0, "radius": 52.0, "gold": 90.0, "xp": 95.0, "shape": "golem", "color": "4a7fe0", "large": true},
 	"red_brambleback": {"name": "Red Brambleback", "hp": 1800.0, "ad": 42.0, "as": 0.49, "range": 150.0, "armor": 10.0,
@@ -311,6 +323,16 @@ func _draw_body() -> void:
 				draw_colored_polygon(PackedVector2Array([head + Vector2(s * r, -r * 0.2), head + Vector2(s * r + 0.18 * r, -r * 0.75),
 					head + Vector2(s * r + 0.32 * r, -r * 0.15)]), dark)
 			draw_circle(head + Vector2(f * r * 0.18, -r * 0.05), r * 0.09, Color(0.7, 0.85, 1.0))
+		"wraith":
+			draw_circle(Vector2(0, -r * 0.25), r * 1.3, Color(c, 0.09))
+			draw_colored_polygon(PackedVector2Array([Vector2(-r, r * 0.6), Vector2(-r * 0.65, -r * 0.7),
+				Vector2(0, -r * 1.3), Vector2(r * 0.65, -r * 0.7), Vector2(r, r * 0.6),
+				Vector2(r * 0.4, r * 0.2), Vector2(0, r), Vector2(-r * 0.4, r * 0.2)]), dark)
+			draw_circle(Vector2(0, -r * 0.4), r * 0.45, c)
+			for side in [-1, 1]:
+				draw_line(Vector2(side * r * 0.17, -r * 0.55), Vector2(side * r * 0.32, -r * 0.5),
+					Color("d4ffff"), 3.0, true)
+				draw_arc(Vector2(0, r * 0.15), r * (0.65 if side == 1 else 0.4), 0.2, 2.9, 16, Color(c, 0.55), 2.0, true)
 		"bird":
 			draw_circle(Vector2.ZERO, r, dark)
 			draw_circle(Vector2(0, -r * 0.1), r * 0.85, c)

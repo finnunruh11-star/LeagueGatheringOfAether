@@ -394,7 +394,7 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
   as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
   this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
-  All multiplayer peers need this update (protocol 18).
+  All multiplayer peers need this update (protocol 19).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
@@ -563,6 +563,19 @@ and [Prismatic item list](https://wiki.leagueoflegends.com/en-us/Prismatic_Item)
 Focused regression: `godot_console --headless --path . --fixed-fps 60 res://tests/prismatic_shop.tscn --quit-after 1800`.
 
 ## Maps
+**Twisted Treeline** is available in the normal map selector. Its original 12,000 x 7,200
+layout follows the supplied horizontal Treeline reference: two winding lanes, a compact
+central jungle, three turrets and an inhibitor per lane, and one Nexus turret per base.
+Each side has wolves (one giant/two lesser), wraiths (one large/two lesser) and golems
+(one big/one lesser). Waves begin at 0:45; camps at 1:05, respawning 75 seconds after
+the entire camp dies. There are no altars, Ghost Relic, Vilemaw, other epic monsters,
+buff camps, river shrines or plants. Normal items, runes and shared combat/economy remain;
+this is not a full historical Treeline ruleset or a copy of League's artwork.
+Camp starting stats/timers follow the [League Wiki](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline);
+monsters retain the game's shared level scaling, rewards and leash/reset system.
+All multiplayer peers need this update (protocol 19) for the new monster types.
+Focused verification: `godot_console --headless --path . --fixed-fps 60 res://tests/twisted_treeline.tscn`.
+
 `maps/*.json`: size, walls, spawn, nexus, lanes (lists of points from blue to red),
 towers (lane + order: 0 = outermost) and minion wave settings. A tower entry can use
 `"kind": "inhibitor"` for a lane inhibitor or `"kind": "nexus_turret"` for a base turret.
@@ -587,6 +600,8 @@ Terrain and jungle (see `rift.json`):
 - `"camps"`: `{"kind": "blue" | "red" | "gromp" | "wolves" | "raptors" | "krugs" | "scuttle" | "dragon" | "baron",
   "pos": [x, y]}`, optional `"path"` (Scuttler route), `"first"` / `"respawn"` (seconds). Monster stats
   are in `scripts/units/monster.gd`, camp contents and rewards in `scripts/world/jungle.gd`.
+  Twisted Treeline uses `treeline_wolves`, `treeline_wraiths` and `treeline_golems` so
+  its historical camp populations do not change the existing Rift camps.
 - `"plants"`: `{"plant": "blast_cone" | "scryers_bloom" | "honeyfruit", "pos": [x, y], "first": 75, "respawn": 300}`.
   The times are in seconds. A missing `first` spawns at match start; a missing `respawn` means it does not regrow.
 - `"minion_move_speed"` overrides the default time-scaled minion speed on that map; individual

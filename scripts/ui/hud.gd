@@ -819,7 +819,7 @@ func _process(_delta: float) -> void:
 	top_label.text = "%s %d  :  %d %s" % [Game.TEAM_NAMES[0], world.kills[0], world.kills[1], Game.TEAM_NAMES[1]]
 	if world.urf:
 		top_label.text += "      ARURF"
-	if world.jungle != null:
+	if world.jungle != null and world.map.camps.any(func(camp): return camp.kind == "dragon"):
 		top_label.text += "      Drakes %d : %d" % [world.jungle.drakes[0].size(), world.jungle.drakes[1].size()]
 	var now := Time.get_ticks_msec()
 	feed = feed.filter(func(f): return now - int(f.t) < FEED_TIME)
@@ -2103,7 +2103,8 @@ func _draw_keystone(c: Control, at: Vector2, r: float, ch: Champion) -> void:
 
 
 const CAMP_COLORS := {"blue": Color(0.3, 0.55, 1.0), "red": Color(1.0, 0.4, 0.25), "scuttle": Color(0.45, 0.85, 0.9),
-	"baron": Color(0.7, 0.4, 1.0)}
+	"baron": Color(0.7, 0.4, 1.0), "treeline_wolves": Color("a0acc4"),
+	"treeline_wraiths": Color("70b4c8"), "treeline_golems": Color("86a69e")}
 
 
 ## Jungle camp icons: coloured while up, grey with the respawn countdown while down.
