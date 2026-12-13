@@ -60,6 +60,28 @@ const KINDS := {
 }
 const ELEMENT_COLORS := {"infernal": "e8602a", "mountain": "b48c5a", "ocean": "3aa0d8", "cloud": "c8dcef", "hextech": "53aee8", "chemtech": "9dcf4c", "elder": "b8a8ff"}
 
+## Wiki camp tooltips give discrete level tables: health caps at 12, AD keeps growing.
+const TREELINE_LEVEL_STATS := {
+	"giant_wolf": {
+		"hp": [1220, 1220, 1281, 1342, 1403, 1525, 1647, 1769, 1891, 2013, 2135, 2440, 2440, 2440, 2440, 2440, 2440, 2440],
+		"ad": [40, 40, 44, 48, 52, 56, 60, 64, 68, 76, 84, 92, 100, 108, 116, 124, 132, 140]},
+	"lesser_wolf": {
+		"hp": [390, 390, 410, 429, 449, 488, 527, 566, 605, 644, 683, 780, 780, 780, 780, 780, 780, 780],
+		"ad": [15, 15, 17, 18, 20, 21, 23, 24, 26, 29, 32, 35, 38, 41, 44, 47, 50, 53]},
+	"wraith": {
+		"hp": [1150, 1150, 1208, 1265, 1323, 1438, 1553, 1668, 1783, 1898, 2013, 2300, 2300, 2300, 2300, 2300, 2300, 2300],
+		"ad": [52, 52, 57, 62, 68, 73, 78, 83, 88, 99, 109, 120, 130, 140, 151, 161, 172, 182]},
+	"lesser_wraith": {
+		"hp": [230, 230, 242, 253, 265, 288, 311, 334, 357, 380, 403, 460, 460, 460, 460, 460, 460, 460],
+		"ad": [18, 18, 20, 22, 23, 25, 27, 29, 31, 34, 38, 41, 45, 49, 52, 56, 59, 63]},
+	"big_golem": {
+		"hp": [1340, 1340, 1407, 1474, 1541, 1675, 1809, 1944, 2077, 2211, 2345, 2680, 2680, 2680, 2680, 2680, 2680, 2680],
+		"ad": [70, 70, 77, 84, 91, 98, 105, 112, 119, 133, 147, 161, 175, 189, 203, 217, 231, 245]},
+	"lesser_golem": {
+		"hp": [480, 480, 504, 528, 552, 600, 648, 696, 744, 792, 840, 960, 960, 960, 960, 960, 960, 960],
+		"ad": [33, 33, 36, 40, 43, 46, 50, 53, 56, 63, 69, 76, 83, 89, 96, 102, 109, 116]}
+}
+
 var kind_id := ""
 var info := {}
 var camp_id := -1
@@ -114,6 +136,12 @@ func setup(d: Dictionary) -> void:
 	base_radius = float(info.radius)
 	gold_value = float(info.gold)
 	xp_value = float(info.xp) * 1.25 * (1.0 + 0.08 * (lvl - 1.0))
+	if world.treeline != null and TREELINE_LEVEL_STATS.has(kind_id):
+		var index := clampi(int(lvl) - 1, 0, 17)
+		var native: Dictionary = TREELINE_LEVEL_STATS[kind_id]
+		base_stats.max_hp = float(native.hp[index]) + float(d.get("bonus_hp", 0.0))
+		base_stats.attack_damage = float(native.ad[index])
+		xp_value = float(info.xp)
 	if kind_id == "vilemaw":
 		base_stats.max_hp = 5931.0 + 150.0 * floorf(world.time / 60.0)
 		base_stats.attack_damage = 113.0 + 8.0 * floorf(world.time / 60.0)

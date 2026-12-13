@@ -8,9 +8,13 @@ const NEXUS_ART := preload("res://assets/structures/nexus.svg")
 const CRYSTAL_ART := preload("res://assets/structures/crystal.svg")
 const TURRET_ART_SIZE := Vector2(200, 300)
 const TURRET_ART_SCALE := 1.0
+const TREELINE_ART_SIZE := Vector2(240, 360)
+const TREELINE_ART_ORIGIN := Vector2(-120, -334)
 const TERRAIN_RADIUS := 88.4
 const NEXUS_ART_SIZE := Vector2(208, 146)
 const NEXUS_CORE_Y := -77.0
+static var _treeline_art: Texture2D
+
 
 var is_nexus := false
 var is_inhibitor := false
@@ -29,6 +33,17 @@ var _plate_bonus := 0.0
 var _bulwark_stacks := 0
 var _bulwark_until := 0.0
 var _last_minion := -100.0
+
+
+static func prepare_art(map_id: String) -> bool:
+	if map_id != "twisted_treeline" or _treeline_art != null:
+		return true
+	var art := load("res://assets/structures/treeline_sentinel.svg")
+	if art is Texture2D:
+		_treeline_art = art
+		return true
+	push_error("Could not load Twisted Treeline turret artwork.")
+	return false
 
 
 func setup(d: Dictionary) -> void:
@@ -80,10 +95,12 @@ func setup(d: Dictionary) -> void:
 			if int(p.team) != team:
 				enemies += 1
 		base_stats.max_hp = (1900.0 if is_nexus_turret else [900.0, 1100.0, 1500.0][clampi(order, 0, 2)]) + 250.0 * enemies
+		base_stats.attack_damage = 150.0 if is_nexus_turret else [152.0, 160.0, 170.0][clampi(order, 0, 2)]
 		base_stats.armor = 100.0
 		base_stats.magic_resist = 100.0
 		base_stats.attack_speed = 2.083 if is_nexus_turret else (1.25 if order == 2 else 0.833)
 		base_stats.hp_regen = 1.0 if is_nexus_turret else 0.0
+		display_name = "Nexus Turret" if is_nexus_turret else ["Outer Turret", "Inner Turret", "Inhibitor Turret"][clampi(order, 0, 2)]
 	if bool(world.map.data.get("historical_economy", false)) and not is_nexus and not is_inhibitor \
 			and not is_nexus_turret and order == 0 and world.time < MatchEconomy.PLATE_END:
 		plates_remaining = 5
@@ -93,7 +110,7 @@ func setup(d: Dictionary) -> void:
 		base_stats.armor += _plate_bonus
 		base_stats.magic_resist += _plate_bonus
 	color = Game.TEAM_COLORS[team]
-	attack_def = {"ranged": true, "speed": 1300.0, "color": color.lightened(0.5), "size": 10.0, "sprite": "", "char": "", "on_hit": []}
+	attack_def = {"ranged": true, "speed": 1300.0, "color": (_energy_color() if world.treeline != null else color).lightened(0.5), "size": 10.0, "sprite": "", "char": "", "on_hit": []}
 	global_position = d.pos
 
 
@@ -130,7 +147,7 @@ func _think(delta: float) -> void:
 func _extra_stats(st: Dictionary, _mult: Dictionary) -> void:
 	if world.treeline == null or is_nexus or is_inhibitor:
 		return
-	var base: float = 150.0 if is_nexus_turret else [152.0, 160.0, 170.0][clampi(order, 0, 2)]
+	var base: float = base_stats.attack_damage
 	var cap: float = 250.0 if is_nexus_turret or order == 2 else base + 28.0
 	st.attack_damage = minf(base + 4.0 * floorf(world.time / 60.0), cap)
 	if world.time - _last_minion > 3.0:
@@ -242,6 +259,8 @@ func _draw_overlay(n: Node2D) -> void:
 	if dead:
 		return
 	var w := bar_width()
+	if world.treeline != null and not is_nexus and not is_inhibitor:
+		n.draw_rect(Rect2(-w * 0.5, bar_top(), w, bar_height()).grow(1.0), Color("b39760"), false, 1.0)
 	if plates_remaining > 0:
 		for i in range(1, 5):
 			var x := -w * 0.5 + w * i / 5.0
@@ -272,6 +291,12 @@ func bar_width() -> float:
 	return 156.0 if is_nexus else (90.0 if is_inhibitor else 106.0)
 
 
+func ground_offset() -> Vector2:
+	if world.treeline != null and not is_nexus and not is_inhibitor:
+		return Vector2.ZERO
+	return super.ground_offset()
+
+
 func bar_height() -> float:
 	return 12.0
 
@@ -279,7 +304,7 @@ func bar_height() -> float:
 func bar_top() -> float:
 	if is_inhibitor:
 		return -radius * 2.35 - 10.0
-	return -(142.0 if is_nexus else 278.0) * _art_scale() - 10.0
+	return -(142.0 if is_nexus else (294.0 if world.treeline != null else 278.0)) * _art_scale() - 10.0
 
 
 func _art_scale() -> float:
@@ -287,7 +312,15 @@ func _art_scale() -> float:
 
 
 func _turret_core() -> Vector2:
+	if world.treeline != null and not is_nexus and not is_inhibitor:
+		return Vector2(-78, -268) * _art_scale()
 	return Vector2(36, -105) * _art_scale()
+
+
+func _energy_color() -> Color:
+	if world.treeline != null and not is_nexus and not is_inhibitor:
+		return Color("68aef2") if team == 0 else Color("bf64ed")
+	return team_color()
 
 
 func _ready() -> void:
@@ -311,7 +344,7 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	glow.visible = not dead
 	var pulse := 0.5 + 0.5 * sin(life * (2.0 if is_nexus else 3.0))
-	glow.modulate = Color(team_color().lightened(0.2), 0.45 + 0.25 * pulse)
+	glow.modulate = Color(_energy_color().lightened(0.2), 0.45 + 0.25 * pulse)
 	var glow_size := 3.2 if is_nexus else (1.9 if is_inhibitor else 1.9 * TURRET_ART_SCALE)
 	glow.scale = Vector2.ONE * radius * glow_size / 64.0 * (0.9 + 0.15 * pulse)
 	if is_nexus:
@@ -319,7 +352,7 @@ func _process(delta: float) -> void:
 
 
 func _draw_body() -> void:
-	var tc := team_color()
+	var tc := _energy_color()
 	var r := radius
 	if dead:
 		for st in [[Vector2(-0.4, 0.2), 0.45], [Vector2(0.35, 0.3), 0.4], [Vector2(0, -0.1), 0.5], [Vector2(0.5, -0.25), 0.3]]:
@@ -349,6 +382,15 @@ func _draw_turret_art(c: Color) -> void:
 	var s := _art_scale()
 	var core := _turret_core()
 	var stone_tint := Color(1.15, 1.15, 1.15) if flash > 0.0 else Color.WHITE
+	if world.treeline != null:
+		draw_texture_rect(_treeline_art, Rect2(TREELINE_ART_ORIGIN * s, TREELINE_ART_SIZE * s), false,
+			stone_tint.lerp(c, 0.12))
+		var energy := c.lightened(0.35 if target_id != 0 else 0.18)
+		_draw_crystal(core, Vector2(38, 98) * s, energy)
+		draw_arc(core, 29 * s, life * 0.35, life * 0.35 + PI * 1.4, 32, Color(energy, 0.6), 2.0 * s, true)
+		for side in [-1.0, 1.0]:
+			draw_line(Vector2(7 + side * 7, -232) * s, Vector2(7 + side * 15, -234) * s, Color(energy, 0.6), 1.5 * s)
+		return
 	draw_texture_rect(TURRET_ART, Rect2(Vector2(-100, -278) * s, TURRET_ART_SIZE * s), false, stone_tint)
 	var energy := c.lightened(0.35 if target_id != 0 else 0.18)
 	draw_arc(core, 17 * s, 0.0, TAU, 32, Color(energy, 0.8), 2.0 * s, true)

@@ -3086,9 +3086,13 @@ func _draw_windup() -> void:
 		draw_colored_polygon(PackedVector2Array([tip, tip - windup_dir * 14.0 + wing, tip - windup_dir * 14.0 - wing]), col)
 
 
+func ground_offset() -> Vector2:
+	return Vector2(0, radius * 0.75)
+
+
 ## Shadow, team ring and hover highlight (stays on the ground).
 func _draw_ground() -> void:
-	draw_set_transform(Vector2(0, radius * 0.75), 0.0, Vector2(1.0, 0.45))
+	draw_set_transform(ground_offset(), 0.0, Vector2(1.0, 0.45))
 	if (sprite_info == null or sprite_info.shadow or lift > 2.0) and stealth_look != 2:
 		# A unit high in the air casts a smaller, fainter shadow on the ground (fainter too while stealthed).
 		var high := clampf(lift / 400.0, 0.0, 0.45)

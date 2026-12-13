@@ -27,11 +27,14 @@ func _ready() -> void:
 		"HUD has no nonexistent Dragon objective or ARAM healing relics")
 	test_terrain()
 	test_structures()
+	test_turret_stats()
 	await test_waves()
 	test_camps()
+	test_monster_stats()
 	test_objectives()
 	test_items()
 	test_native_items()
+	test_level_cap()
 	if shots != "":
 		await capture()
 	world.shutdown()
@@ -42,7 +45,7 @@ func _ready() -> void:
 func test_terrain() -> void:
 	var map := world.map
 	for point in [Vector2(2960, 2840), Vector2(6000, 1440), Vector2(6000, 2800),
-			Vector2(6000, 3920), Vector2(4440, 4240), Vector2(3600, 4040)]:
+			Vector2(6000, 3920), Vector2(4440, 4240), Vector2(3600, 4240)]:
 		check(map.blocked_at(point), "reference wall/island is solid at " + str(point))
 	for point in [Vector2(6000, 800), Vector2(6000, 2080), Vector2(6000, 3240),
 			Vector2(6000, 4600), Vector2(5360, 4120), Vector2(4840, 2440)]:
@@ -68,6 +71,8 @@ func test_terrain() -> void:
 					"camp clearing perimeter is outside terrain")
 			check(not map.find_path(map.spawns[team], camp.pos).is_empty(), "both bases can reach every jungle camp")
 	check(map.rivers.is_empty() and map.plants.is_empty(), "no river or special plants")
+	for i in map.polys.size():
+		check(not Geometry2D.triangulate_polygon(map.polys[i]).is_empty(), "wall polygon triangulates for collision and minimap: %d" % i)
 	for brush in map.brushes:
 		check(not map.blocked_at(GameMap._box(brush).get_center()), "brush is accessible rather than inside terrain")
 
@@ -103,9 +108,104 @@ func test_waves() -> void:
 		for lane in 2:
 			check(world.entities.values().any(func(entity):
 				return entity is Minion and entity.team == team and entity.lane == world.map.lane(team, lane)), "both teams spawn minions into both lanes")
+	var melee: Minion = world.entities.values().filter(func(u): return u is Minion and u.minion_type == "melee")[0]
+	var caster: Minion = world.spawn("minion", {"team": 0, "type": "ranged", "lane": 0, "pos": world.map.lanes[0][0]})
+	check(melee.stats.max_hp == 477.0 and melee.xp_value == 64.0 and melee.gold_value == 20.0,
+		"first melee minions have historical HP/XP/gold without the custom health boost")
+	check(caster.stats.max_hp == 296.0 and caster.stats.attack_damage == 24.5 and caster.gold_value == 17.0,
+		"first caster minions have historical HP/AD/gold")
+	for time in [89.99, 90.0]:
+		world.time = time
+		var cannon: Minion = world.spawn("minion", {"team": 0, "type": "siege", "lane": 0, "pos": world.map.lanes[0][0]})
+		check(is_equal_approx(cannon.stats.max_hp, 828.0 if time < 90.0 else 851.0)
+			and is_equal_approx(cannon.gold_value, 45.0 if time < 90.0 else 45.35), "cannon health/gold upgrade at the exact 90-second boundary")
 	world.time = 65.0
 	world.jungle.tick(0.01)
 	await get_tree().physics_frame
+
+
+func test_turret_stats() -> void:
+	var saved_time := world.time
+	var players: Dictionary = world.config.players
+	var profiles := [[900.0, 152.0, 180.0, 0.833], [1100.0, 160.0, 188.0, 0.833],
+		[1500.0, 170.0, 250.0, 1.25], [1900.0, 150.0, 250.0, 2.083]]
+	for count in [3, 6]:
+		world.config.players = {}
+		for i in count:
+			world.config.players[i + 1] = {"team": 1}
+		for role in 4:
+			var turret := Tower.new()
+			turret.world = world
+			turret.setup({"team": 0, "order": role, "kind": "nexus_turret" if role == 3 else "tower", "pos": Vector2.ZERO})
+			world.time = 0.0
+			turret._last_minion = 0.0
+			turret.recompute_stats()
+			check(is_equal_approx(turret.stats.max_hp, profiles[role][0] + 250.0 * count),
+				"turret HP scales with the actual enemy roster, including six-player teams")
+			check(is_equal_approx(turret.stats.attack_speed, profiles[role][3])
+				and turret.stats.armor == 100.0 and turret.stats.magic_resist == 100.0, "historical turret speed and base defenses")
+			check(is_equal_approx(turret.base_stats.attack_damage, profiles[role][1]), "stored turret AD does not inherit Rift stats")
+			for minute in [0, 1, 7, 20, 25, 40]:
+				world.time = minute * 60.0
+				turret.recompute_stats()
+				check(is_equal_approx(turret.stats.attack_damage, minf(profiles[role][1] + 4.0 * minute, profiles[role][2])),
+					"turret attack damage increases by minute and stops at its role's cap")
+			world.time = 0.0
+			turret.recompute_stats()
+			turret.hp = turret.stats.max_hp - 20.0
+			turret._simulate(2.0)
+			check(is_equal_approx(turret.hp, turret.stats.max_hp - (18.0 if role == 3 else 20.0)),
+				"only Nexus turrets actually regenerate one HP per second")
+			turret.free()
+	world.config.players = players
+	world.time = saved_time
+
+
+func test_monster_stats() -> void:
+	var me := world.local_champion
+	var samples := [["giant_wolf", 2, 1220.0, 40.0, 90.0, 68.0], ["giant_wolf", 12, 2440.0, 92.0, 90.0, 68.0],
+		["giant_wolf", 18, 2440.0, 140.0, 90.0, 68.0], ["lesser_wolf", 18, 780.0, 53.0, 30.0, 14.0],
+		["wraith", 18, 2300.0, 182.0, 90.0, 70.0], ["lesser_wraith", 18, 460.0, 63.0, 30.0, 12.0],
+		["big_golem", 18, 2680.0, 245.0, 120.0, 81.0], ["lesser_golem", 18, 960.0, 116.0, 50.0, 14.0]]
+	for sample in samples:
+		var monster: Monster = world.spawn("monster", {"kind": sample[0], "level": sample[1], "pos": world.map.camps[0].pos})
+		check(is_equal_approx(monster.stats.max_hp, sample[2]) and is_equal_approx(monster.stats.attack_damage, sample[3]),
+			"native monster uses the wiki's discrete level stats: " + str(sample[0]))
+		var before := me.gold
+		var before_xp := me.xp
+		var needed := me.xp_to_next()
+		var before_level := me.level
+		monster.die(me)
+		check(is_equal_approx(me.gold - before, sample[5]), "actual monster kill pays its wiki gold bounty")
+		check(is_equal_approx(me.xp - before_xp + (needed if me.level > before_level else 0.0), sample[4]),
+			"actual monster kill grants native XP without the generic multiplier")
+
+
+func test_level_cap() -> void:
+	var me := world.local_champion
+	var gold := {}
+	for ch: Champion in world.champions.values():
+		gold[ch.net_id] = ch.gold
+	var tower: Tower = world.structures.filter(func(t): return t.team == 1 and not t.is_nexus and not t.is_inhibitor)[0]
+	world.economy.tower_destroyed(tower, me)
+	for ch: Champion in world.champions.values():
+		check(is_equal_approx(ch.gold - gold[ch.net_id], 100.0 if ch.team == 0 else 0.0),
+			"turret rewards give every winning teammate 100 gold with no extra local bounty")
+	me.level = 1
+	me.xp = 0.0
+	me.gain_xp(299.0)
+	check(me.level == 1, "Treeline level two does not unlock early")
+	me.gain_xp(1.0)
+	check(me.level == 2 and me.xp == 0.0, "Treeline level two requires exactly 300 XP")
+	me.gain_xp(11755.0)
+	check(me.level == 15 and me.xp == 0.0, "native XP increments produce 12055 cumulative XP at level 15")
+	me.gain_xp(1879.0)
+	check(me.level == 15, "level 16 requires the full 1880 XP increment")
+	me.gain_xp(1.0 + 2355.0 + 2955.0)
+	check(me.level == 18 and me.xp == 0.0, "historical XP increments reach level 18")
+	me.gain_xp(100000.0)
+	me.cheat("level")
+	check(me.level == 18, "neither XP nor practice level-up bypasses Treeline's level 18 cap")
 
 
 func test_camps() -> void:
@@ -206,6 +306,9 @@ func test_objectives() -> void:
 	tt._minions()
 	ally.recompute_stats()
 	check(is_equal_approx(ally.stats.attack_damage, ally.base_stats.attack_damage + 15.0), "Wrath grants melee minions 15 AD")
+	check(is_equal_approx(ally.stats.attack_speed, ally.base_stats.attack_speed * 1.2)
+		and ally.stats.armor == ally.base_stats.armor + 20.0
+		and ally.stats.magic_resist == ally.base_stats.magic_resist + 20.0, "Wrath gives the wiki's attack speed and resistance bonuses")
 	check(not minion.find_status("vilemaw_fear").is_empty(), "empowered minions fear enemy minions on first contact")
 	me.trinket_charges = 1
 	me.use_trinket(enemy.global_position)
@@ -390,3 +493,19 @@ func capture() -> void:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	check(get_viewport().get_texture().get_image().save_png(shots.path_join("treeline-vilemaw.png")) == OK, "save Vilemaw pit")
+	world.cam_zoom = 1.8
+	world.camera.zoom = Vector2.ONE * world.cam_zoom
+	for turret: Tower in world.structures:
+		if not turret.is_nexus and not turret.is_inhibitor and not turret.is_nexus_turret and turret.order == 0 and turret.lane == 0:
+			turret.dead = true
+	for team in 2:
+		var turret: Tower = world.structures.filter(func(t): return t.team == team and t.order == 1 and t.lane == 0)[0]
+		turret.recompute_stats()
+		turret.flags = turret._compute_flags()
+		check(not turret.is_protected(), "destroying the outer turret exposes the inner turret")
+		world.camera.position = turret.global_position + Vector2(0, -125)
+		for i in 8:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		check(get_viewport().get_texture().get_image().save_png(shots.path_join("treeline-turret-%d.png" % team)) == OK,
+			"save native armored turret and correctly aligned crystal glow")

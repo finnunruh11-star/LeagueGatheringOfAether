@@ -2715,7 +2715,7 @@ func add_gold(amount: float, at = null, source := "other") -> void:
 func cheat(what: String) -> void:
 	match what:
 		"level":
-			if level < MAX_LEVEL:
+			if level < max_level():
 				xp = 0.0
 				_level_up()
 		"gold":
@@ -3157,11 +3157,15 @@ func _interrupted() -> void:
 		clear_windup()
 
 
+func max_level() -> int:
+	return 18 if world != null and world.treeline != null else MAX_LEVEL
+
+
 func gain_xp(amount: float) -> void:
-	if level >= MAX_LEVEL:
+	if level >= max_level():
 		return
 	xp += amount
-	while level < MAX_LEVEL and xp >= xp_to_next():
+	while level < max_level() and xp >= xp_to_next():
 		xp -= xp_to_next()
 		_level_up()
 

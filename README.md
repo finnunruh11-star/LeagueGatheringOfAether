@@ -108,7 +108,7 @@ straight away. Whatever is written after it goes to the game: `Play.bat --perf`,
   There is no timeout that silently starts an unfinished match. Errors stay visible; the host can return
   everyone to the lobby, or a guest can leave. Disconnected players become bots without blocking the others.
   Cancelling stops pending preparation, and old-match progress cannot release a new match.
-  All peers need **protocol 22**.
+  All peers need **protocol 23**.
 - **Compact character textures** (Settings > Display, on by default): the game keeps a copy of every sheet in
   the graphics card's own compressed format (BPTC). Such a copy takes a quarter of the video memory, loads
   several times faster than the image file and looks a touch softer up close. Existing copies are used
@@ -403,7 +403,7 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
   as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
   this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
-  All multiplayer peers need the current update (protocol 22).
+  All multiplayer peers need the current update (protocol 23).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
@@ -581,8 +581,20 @@ Camp, altar and Ghost Relic positions follow the revised, compact jungle.
 Each side has wolves (one giant/two lesser) in the upper jungle clearing, wraiths
 (one large/two lesser) in the inner lower clearing, and golems (one big/one lesser)
 in the outer clearing beside bottom lane, matching the supplied monster-location reference.
+The latest annotated reference places all three inside island-shaped pockets;
+the enclosing collision walls leave those camp pockets open and reachable.
 The map now reconstructs its final **9.22** version, before removal:
 
+- **Turrets:** original Treeline-only armored sentinels with hollow helmets,
+  layered shoulder plates, torn robes, circular stone plinths and tall crystal staffs.
+  Staff glow/projectile origins match the artwork; blue/violet energy identifies teams.
+  This small illustration is loaded during match preparation, not lobby startup.
+  [Historical turret statistics](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline#Inner_turret):
+  outer/inner/inhibitor/Nexus HP is 900/1100/1500/1900 plus 250 per enemy champion;
+  base AD is 152/160/170/150, increasing by 4 per minute up to 180/188/250/250.
+  Attack speeds are 0.833/0.833/1.25/2.083, with 100 base armor/MR.
+  Only Nexus turrets regenerate 1 HP per second. Each turret grants 100 gold to
+  every allied champion, without local gold or XP. Existing backdoor defenses remain.
 - **Altars:** unlock at 2:30; nine-second solo capture, contested capture pauses,
   abandoned progress decays, 90-second seal, and 80 gold per teammate. One grants
   10% movement speed; both restore 1% maximum health on minion/monster kills.
@@ -605,10 +617,25 @@ The map now reconstructs its final **9.22** version, before removal:
   Arcane Sweeper replaces ward trinkets. Bots can capture safe, unlocked altars.
   No Dragon, Baron, Herald, grubs, river shrines or plants belonged to this map.
 
+The champion level cap is **18** here (including practice level-ups), without
+changing the other maps' level cap. Per-level monster health/AD comes from the
+wiki's detailed [wolf](https://wiki.leagueoflegends.com/en-us/Wolf_camp),
+[wraith](https://wiki.leagueoflegends.com/en-us/Wraith_camp) and
+[golem](https://wiki.leagueoflegends.com/en-us/Golem_camp) tooltip tables, not the
+generic monster growth formula. Health caps at monster level 12; AD continues
+through 18. Their native gold/XP bounties do not inherit the generic XP multiplier.
+Treeline minions do not inherit the custom 15% health increase; melee minions use
+the pre-9.23 **64 XP**, and caster attack damage starts at **24.5**.
+[Wrath minion bonuses](https://wiki.leagueoflegends.com/en-us/Crest_of_Crushing_Wrath)
+and [Ghost Relic](https://wiki.leagueoflegends.com/en-us/Ghost_Relic) values use their
+historical pages. The Treeline wiki's cumulative XP column becomes arithmetically
+inconsistent at level 16; this implementation uses its stated per-level increments
+and sums them correctly: **13935 / 16290 / 19245** total XP for levels 16 / 17 / 18.
+
 This is a **historical reconstruction, not an exact League executable port**.
 Unpublished altar radii/multi-capturer rates, Vilemaw combat timings/distances,
 Wrath aura/fear details and some support-item tuning are reconstructed.
-Ordinary monster scaling/leashing, passive gold, champion-kill/farm bounties,
+Camp-level averaging/leashing, passive gold, champion-kill/farm bounties,
 custom champion kits and most rune balance remain this game's shared baseline;
 some common-item interactions also retain shared engine behavior.
 Energy/fury restoration is not modeled because current champions have no such resource.
@@ -622,7 +649,7 @@ Sources: [Treeline](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline),
 and [official 9.22 item facts](https://ddragon.leagueoflegends.com/cdn/9.22.1/data/en_US/item.json).
 Regenerate the fact-only catalog with
 `node tools/build_treeline_items.js <downloaded-9.22-item-json>`.
-All multiplayer peers need the current update (**protocol 22**).
+All multiplayer peers need the current update (**protocol 23**).
 Focused verification: `godot_console --headless --path . --fixed-fps 60 res://tests/twisted_treeline.tscn --quit-after 600`.
 
 `maps/*.json`: size, walls, spawn, nexus, lanes (lists of points from blue to red),

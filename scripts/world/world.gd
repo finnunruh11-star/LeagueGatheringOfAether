@@ -311,6 +311,9 @@ func _load_match_assets(cast: Array) -> bool:
 				Game.report_loading(int(config.id), 0.9 + 0.05 * done / maxf(Game.items.size(), 1), "Preparing item artwork")
 				await get_tree().process_frame
 				if not _loading_alive(): return false
+	if not Tower.prepare_art(str(config.map)):
+		Game.report_loading(int(config.id), 0.95, "Loading failed", "Could not prepare turret artwork.")
+		return false
 	return true
 
 

@@ -20,6 +20,8 @@ func _ready() -> void:
 				check(rec.bytes.size() <= 8192, "startup retains only image headers, not full gameplay files")
 	check(deferred > 0 and Content._compact_jobs.is_empty() and Content._sheet_queue.is_empty() and Game.world == null,
 		"startup does not construct a world, queue sprites or compress all champions")
+	check(not ResourceLoader.has_cached("res://assets/structures/treeline_sentinel.svg"),
+		"Treeline's turret artwork is not loaded at lobby startup")
 	var cancelled_swap := {"img": null, "size": Vector2i.ONE, "discard": true, "swap": true,
 		"state": Content.SHEET_DECODING}
 	Content._finish_sheet(cancelled_swap, false)
@@ -49,6 +51,8 @@ func _ready() -> void:
 	var world := await TestMatch.ready(self)
 	if world == null: return
 	check(world.loaded and Game.loading_players[1].progress == 1.0, "practice starts only after local preparation reaches ready")
+	check(ResourceLoader.has_cached("res://assets/structures/treeline_sentinel.svg"),
+		"selected Treeline turret artwork is prepared before the match starts")
 	check(Game.characters.sion.sheets.values().all(func(rec): return int(rec.state) == Content.SHEET_LOADED),
 		"all selected gameplay sheets are actually decoded before the match starts")
 	check(world.map.data.visual_theme == "haunted" and world.map.ground.get_luminance() < world.map.lane_color.get_luminance(),

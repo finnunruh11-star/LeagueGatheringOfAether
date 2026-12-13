@@ -153,7 +153,7 @@ func setup(d: Dictionary) -> void:
 	var t: Dictionary = TYPES[minion_type]
 	var upgrades := clampi(int(d.get("upgrades", 0)), 0, 25)
 	var grown := league_stats(minion_type, upgrades)
-	base_stats.max_hp = float(grown.max_hp) * (1.0 if minion_type == "super" else STANDARD_HEALTH_MULTIPLIER)
+	base_stats.max_hp = float(grown.max_hp) * (1.0 if minion_type == "super" or world.treeline != null else STANDARD_HEALTH_MULTIPLIER)
 	base_stats.attack_damage = grown.attack_damage
 	base_stats.armor = grown.armor
 	base_stats.magic_resist = float(t.get("magic_resist", 0.0))
@@ -169,6 +169,10 @@ func setup(d: Dictionary) -> void:
 	xp_value = t.xp
 	gold_value = grown.gold
 	if world.treeline != null:
+		if minion_type == "melee":
+			xp_value = 64.0
+		elif minion_type == "ranged":
+			base_stats.attack_damage += 0.5
 		var upgrade := floorf(world.time / 90.0)
 		gold_value = (20.0 if minion_type == "melee" else 17.0) + 0.125 * upgrade
 		if minion_type in ["siege", "super"]:
