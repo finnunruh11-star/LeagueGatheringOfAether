@@ -2705,6 +2705,8 @@ func _action_frame(c: Dictionary, t: float) -> float:
 	var n := float(c.frames)
 	var fps: float = c.fps
 	if c.hit < 0:
+		if anim_act == ANIM_ATTACK and anim_windup + anim_span > 0.0:
+			fps = maxf(fps, n / (anim_windup + anim_span))
 		var f0 := t * fps
 		return f0 if f0 < n else -1.0
 	var hit := float(c.hit)

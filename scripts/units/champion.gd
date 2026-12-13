@@ -567,6 +567,9 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vecto
 			if slot in ["q", "e"]:
 				return sion.r_key(slot)
 		if sion.q_lock > 0.0 or (slot == "r" and sion.e_lock > 0.0):
+			var locked_ability = active_ability(slot)
+			if locked_ability != null and int(ranks.get(slot, 0)) > 0:
+				_buffer_cast(locked_ability, slot, aim, tid, false, approach, aim2)
 			return false
 		if sion.action != SionKit.IDLE and slot != "w":
 			return false
@@ -1105,6 +1108,8 @@ func _buffer_cast(ab: Dictionary, slot: String, aim: Vector2, tid: int, free: bo
 		return
 	var b := Effects.num(ab.get("buffer", DEFAULT_CAST_BUFFER), {"caster": self, "rank": maxi(int(ranks.get(slot, 1)), 1)}, 0.0)
 	var wait: float = 0.0 if free else float(cooldowns.get(slot, 0.0))
+	if b <= 0.0 or wait > b:
+		return
 	if casting != null:
 		wait = maxf(wait, float(casting.time))
 	if not bool(ab.get("cancels_attacks", false)):
@@ -1112,8 +1117,12 @@ func _buffer_cast(ab: Dictionary, slot: String, aim: Vector2, tid: int, free: bo
 		if attack_committed():
 			wait = maxf(wait, windup_left)
 	wait = maxf(wait, _own_action_left())
-	if b > 0.0 and wait <= b:
-		_buffered = {"slot": slot, "aim": aim, "aim2": aim2, "tid": tid, "approach": approach, "until": world.time + b}
+	if sion != null:
+		wait = maxf(wait, sion.q_lock)
+		if slot == "r":
+			wait = maxf(wait, sion.e_lock)
+	# Keep the latest press through our own animation, but never queue a long cooldown.
+	_buffered = {"slot": slot, "aim": aim, "aim2": aim2, "tid": tid, "approach": approach, "until": world.time + wait + b}
 
 
 ## Seconds until an action of the champion's own that buffers casts is over: a dash or a "busy" status whose

@@ -778,7 +778,10 @@ func _on_scores_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		for b in _score_boxes:
 			if b[0].has_point(event.position):
-				world.send_command(str(b[1]), b[2])
+				if str(b[1]) == "mute":
+					world.toggle_mute(int(b[2][0]))
+				else:
+					world.send_command(str(b[1]), b[2])
 				scores.accept_event()
 				return
 
@@ -2167,6 +2170,7 @@ func _minimap_to_world(point: Vector2) -> Vector2:
 
 func _draw_scores(c: Scoreboard) -> void:
 	c.item_cells.clear()
+	c.tooltip_text = "Click M to mute that player's pings and emotes; X to unmute. Gameplay sounds remain audible."
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.05, 0.06, 0.08, 0.92))
 	_score_boxes = []
 	var y := 44.0
@@ -2194,6 +2198,13 @@ func _draw_scores(c: Scoreboard) -> void:
 				c.draw_string(font, Vector2(40, y + 20), ch.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ch.color.lightened(0.3))
 				long_name = 18.0
 			c.draw_string(font, Vector2(40, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
+			if ch != world.local_champion:
+				var mute_rect := Rect2(434, y - 22, 28, 26)
+				var muted := world.muted_peers.has(ch.peer)
+				c.draw_rect(mute_rect, Color("3c2530") if muted else Color("233643"))
+				c.draw_string(font, mute_rect.position + Vector2(0, 18), "X" if muted else "M",
+					HORIZONTAL_ALIGNMENT_CENTER, mute_rect.size.x, 14, Color("fff1ad"))
+				_score_boxes.append([mute_rect, "mute", [ch.peer]])
 			if ch.shutdown_gold > 0.0:
 				c.draw_string(font, Vector2(40, y + long_name + 16), "+%dg shutdown" % roundi(ch.shutdown_gold),
 					HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f0c45d"))

@@ -68,6 +68,8 @@ var lane := PackedVector2Array()
 var lane_cum := PackedFloat32Array()
 var plan: Array = []
 var think_t := 0.0
+var _team_order := {}
+var _social_at := 0.0
 
 var _lane_for := -1
 var _camp_id := -1            # jungle camp the jungler is clearing / walking to
@@ -218,11 +220,63 @@ func _think() -> void:
 		_:
 			_do_lane()
 	_use_summoners()
+	_follow_team_ping()
+	_social()
 	_ward()
 	if cfg.items == "basic":
 		_basic_items()
 	if not cfg.micro:
 		_apply()
+
+
+func receive_ping(kind: String, at: Vector2) -> void:
+	if kind in ["retreat", "hold", "assist", "all_in", "push", "on_my_way"] \
+			and me.global_position.distance_to(at) <= 2400.0:
+		_team_order = {"kind": kind, "pos": at, "until": world.time + 6.0}
+		think_t = minf(think_t, 0.05)
+
+
+func _follow_team_ping() -> void:
+	if _team_order.is_empty():
+		return
+	if world.time >= float(_team_order.until):
+		_team_order.clear()
+		return
+	if me.recall_timer > 0.0 or mode in ["heal", "recall"]:
+		return
+	match str(_team_order.kind):
+		"retreat":
+			mode = "retreat"
+			atk = null
+			stand = world.map.spawn_point(me.team)
+		"hold":
+			if mode not in ["fight", "trade", "retreat"]:
+				stand = _team_order.pos
+		_:
+			if mode not in ["fight", "trade", "retreat"] and me.hp / me.stats.max_hp > float(cfg.retreat_hp):
+				atk = null
+				stand = _team_order.pos
+
+
+func _social() -> void:
+	if world.time < _social_at:
+		return
+	var kind := ""
+	var at := me.global_position
+	if mode == "retreat":
+		kind = "retreat"
+	elif mode in ["fight", "trade"] and _valid(focus):
+		kind = "all_in" if mode == "fight" else "assist"
+		at = focus.global_position
+	elif mode == "altar":
+		kind = "assist"
+		at = stand
+	elif mode == "lane" and world.time < 30.0 and stand.is_finite():
+		kind = "on_my_way"
+		at = stand
+	if not kind.is_empty():
+		world.bot_ping(me, kind, at)
+		_social_at = world.time + 12.0 + randf() * 4.0
 
 
 ## Normal and Scripting bots drop their Stealth Ward into a nearby brush no allied ward watches
@@ -1367,7 +1421,7 @@ func _flying() -> Dictionary:
 	if _cache.has(key):
 		return _cache[key]
 	var out := {}
-	for n in world.proj_layer.get_children():
+	for n in world.bot_threat_nodes().projectiles:
 		if n is Projectile and not n.done and n.mode == "attack" and is_instance_valid(n.target):
 			var id: int = n.target.net_id
 			if not out.has(id):
@@ -1918,6 +1972,10 @@ func _can_hit(u) -> bool:
 ## Think-rate execution (brick / normal): attack or walk toward the chosen spot.
 func _apply() -> void:
 	me.amove = null
+	if me.attack_starting or me.recovery_lock > 0.0:
+		me.move_dir = Vector2.ZERO
+		me.move_goal = null
+		return
 	if _can_hit(atk):
 		var d := me.global_position.distance_to(atk.global_position)
 		var reach := me.attack_reach(atk)
@@ -1946,9 +2004,14 @@ func _micro() -> void:
 		# Standing still for an attack wind-up would walk us into the hit.
 		me.attack_target = null
 		return
+	if me.attack_starting or me.recovery_lock > 0.0:
+		me.move_dir = Vector2.ZERO
+		me.move_goal = null
+		return
 	if _can_hit(atk) and me.can_attack() and me.attack_cd <= 0.0 \
 			and me.global_position.distance_to(atk.global_position) <= me.attack_reach(atk):
 		if not me.attack_def.ranged or stand == Vector2.INF or stand.distance_to(me.global_position) < 12.0:
+			me.move_dir = Vector2.ZERO
 			me.attack_target = atk
 			me.move_goal = null
 			return
@@ -2012,7 +2075,7 @@ func _threats() -> Array:
 	var now := world.time
 	var mr: float = me.radius + 6.0
 	var me_p := me.global_position
-	for n in world.proj_layer.get_children():
+	for n in world.bot_threat_nodes().projectiles:
 		if not (n is Projectile) or n.done or n.mode != "ability" or n.team == me.team or n.target != null or n.affects == "allies":
 			continue
 		if not (n.effect.has("on_hit") or n.effect.has("on_end")) or n.global_position.distance_to(me_p) > 2000.0:
@@ -2058,7 +2121,7 @@ func _threats() -> Array:
 			if _noticed_ok(key):
 				_thr.append({"k": "proj", "p": e.global_position, "v": f.vel, "t0": 0.0, "t1": float(f.time), "r": e.radius + 10.0 + mr,
 					"danger": 0.3, "key": key})
-	for z in world.zone_layer.get_children():
+	for z in world.bot_threat_nodes().zones:
 		if not (z is Zone) or z.team == me.team or z.trap or z.affects == "allies":
 			continue
 		var left: float = z.duration - z.life
@@ -2190,7 +2253,7 @@ func _landing(rec: Dictionary, pr: Dictionary) -> Vector2:
 
 
 func _trap_exists(p: Vector2) -> bool:
-	for z in world.zone_layer.get_children():
+	for z in world.bot_threat_nodes().zones:
 		if z is Zone and z.trap and z.team != me.team and z.global_position.distance_to(p) < 60.0:
 			return true
 	return false

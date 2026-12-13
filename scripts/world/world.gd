@@ -134,6 +134,10 @@ var _cursor_sent := Vector2.INF
 var _champs_toggle := false        # target-champions-only switched on (its key, a tap of it, or the HUD button)
 var _champs_press_ms := 0
 var pings := PINGS.new()
+var muted_peers := {}
+var _bot_nodes_frame := -1
+var _bot_nodes := {}
+var _emote_times := {}
 var _charge_key := ""              # the ability key held down to charge it (released = fire)
 var _aim_send_t := 0.0
 var _aim_sent := Vector2.INF       # last cursor position streamed to the host while charging / tracking
@@ -424,6 +428,8 @@ func _assign_roles(players: Dictionary) -> Dictionary:
 				team_ids.append(pid)
 		for pid in team_ids:
 			var want := BotBrain.position_name(players[pid].get("position", "auto")) if bool(players[pid].get("bot", false)) else "auto"
+			if treeline != null and want in ["mid", "support"]:
+				want = "adc"
 			if want == "auto":
 				continue
 			var k := -1
@@ -913,13 +919,18 @@ func _send_team_ping(pid: int, team: int, args: Array) -> void:
 	var at: Vector2 = args[1]
 	var text: String = str(args[2]) if args.size() > 2 else ""
 	var who: String = champions[pid].player_name if champions.has(pid) else ""
+	var sender: Champion = champions.get(pid)
+	if sender != null and not sender.is_bot:
+		for ally: Champion in champions.values():
+			if ally.team == team and ally.is_bot and ally.brain != null and not ally.dead:
+				ally.brain.receive_ping(kind, at)
 	if team == local_team:
-		_receive_team_ping(kind, at, text, who)
+		_receive_team_ping(kind, at, text, who, pid)
 	if online:
 		for peer in multiplayer.get_peers():
 			var recipient: Champion = champions.get(peer)
 			if recipient != null and recipient.team == team:
-				_receive_team_ping.rpc_id(peer, kind, at, text, who)
+				_receive_team_ping.rpc_id(peer, kind, at, text, who, pid)
 
 
 ## A bot (host side) pings its team like a player would (rate limited the same way).
@@ -930,11 +941,37 @@ func bot_ping(c: Champion, kind: String, at: Vector2, text := "") -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _receive_team_ping(kind: String, at: Vector2, text := "", who := "") -> void:
-	if not ended and not closing:
+func _receive_team_ping(kind: String, at: Vector2, text := "", who := "", peer := 0) -> void:
+	if not ended and not closing and not muted_peers.has(peer):
 		pings.show_ping(kind, at, text)
+		_sfx("ping", null, -14.0)
 		if text != "" and hud != null:
 			hud.announce("%s: %s" % [who, text] if who != "" else text, World.PINGS.color(kind))
+
+
+func toggle_mute(peer: int) -> void:
+	if muted_peers.has(peer):
+		muted_peers.erase(peer)
+	else:
+		muted_peers[peer] = true
+	if hud != null:
+		hud.notice("Player unmuted" if not muted_peers.has(peer) else "Player pings and emotes muted")
+
+
+func bot_emote(c: Champion) -> void:
+	if c.dead or time < float(_emote_times.get(c.peer, 0.0)):
+		return
+	_emote_times[c.peer] = time + 12.0
+	fx("emote", {"peer": c.peer, "v": c.net_id, "team": c.team,
+		"pos": c.global_position + Vector2(0, c.bar_top() - 45), "dur": 1.5, "color": Color("ffe295")})
+
+
+func bot_threat_nodes() -> Dictionary:
+	var frame := Engine.get_physics_frames()
+	if frame != _bot_nodes_frame:
+		_bot_nodes_frame = frame
+		_bot_nodes = {"projectiles": proj_layer.get_children(), "zones": zone_layer.get_children()}
+	return _bot_nodes
 
 
 func _input(event: InputEvent) -> void:
@@ -1382,6 +1419,8 @@ func can_see(u: Unit, viewer_team: int) -> bool:
 
 ## Whether an effect at this spot should be shown to the local player (fog of war).
 func _fx_visible(kind: String, data: Dictionary) -> bool:
+	if kind == "emote" and muted_peers.has(int(data.get("peer", 0))):
+		return false
 	# "only_team": only that team sees it (e.g. a stealthed champion's blink). "always": everyone sees it,
 	# even through fog of war (Sniff's Bane circle).
 	if data.has("only_team") and int(data.only_team) != local_team:
@@ -1582,6 +1621,8 @@ func on_unit_died(u: Unit, killer) -> void:
 			economy.champion_killed(u, ck, helpers)
 			ck.on_kill(u)
 			ck.on_takedown(u, false)
+			if ck.is_bot:
+				bot_emote(ck)
 			if jungle != null:
 				jungle.transfer_buffs(u, ck)
 		for h in helpers:

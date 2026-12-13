@@ -218,7 +218,15 @@ func _think(delta: float) -> void:
 		return
 	while wp < lane.size() - 1:
 		var seg := lane[wp + 1] - lane[wp]
-		if global_position.distance_to(lane[wp]) < WAYPOINT_DISTANCE or (global_position - lane[wp]).dot(seg) > 0.0:
+		var reach := WAYPOINT_DISTANCE
+		for tower in world.structures:
+			if tower.team != team:
+				continue
+			var clearance: float = tower.pathing_radius() + pathing_radius()
+			var offset: float = tower.global_position.distance_to(lane[wp])
+			if offset < clearance:
+				reach = maxf(reach, clearance + offset + 8.0)
+		if global_position.distance_to(lane[wp]) < reach or (global_position - lane[wp]).dot(seg) > 0.0:
 			wp += 1
 		else:
 			break

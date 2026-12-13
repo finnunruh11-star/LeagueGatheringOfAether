@@ -524,11 +524,18 @@ func _bot_picker(row: Control, pid: int, p: Dictionary) -> void:
 	var values: Array = BotBrain.POSITIONS
 	var labels: Dictionary = BotBrain.POSITION_LABELS
 	var cur: String = BotBrain.position_name(p.get("position", ""))
+	if Game.settings.map == Treeline.MAP_ID:
+		values = ["auto", "top", "jungle", "adc"]
+		labels = labels.duplicate()
+		labels.top = "Top lane"
+		labels.adc = "Bottom lane"
+		if cur in ["mid", "support"]:
+			cur = "adc"
 	if not Game.is_host():
 		UiKit.label(row, labels[cur])
 		return
 	var o := OptionButton.new()
-	o.tooltip_text = "Bot position (on maps with those lanes)"
+	o.tooltip_text = "Choose where this bot plays"
 	for i in values.size():
 		o.add_item(labels[values[i]])
 		if values[i] == cur:
