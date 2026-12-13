@@ -40,6 +40,12 @@ static func draw_icon(ci: CanvasItem, r: Rect2, it: Dictionary, dim := false) ->
 	ci.draw_rect(r.grow(-1), Color("02080e"), false, 1.0)
 	ci.draw_rect(r, rarity_color(it).lerp(UiKit.GOLD, 0.2), false, 1.5)
 	ci.draw_line(r.position + Vector2(2, 2), Vector2(r.end.x - 2, r.position.y + 2), Color(1, 1, 1, 0.18), 1.0)
+	if it.get("active") != null:
+		ci.draw_rect(r.grow(-2), Color("f4e4a2"), false, 2.0)
+		var badge := Rect2(r.position + Vector2(2, 2), Vector2(11, 12))
+		ci.draw_rect(badge, Color("05101e"))
+		ci.draw_string(ThemeDB.fallback_font, badge.position + Vector2(0, 10), "A",
+			HORIZONTAL_ALIGNMENT_CENTER, badge.size.x, 10, Color("fff2bb"))
 
 
 ## The local player's champion: expression stats and cooldowns are shown as their current value for it.

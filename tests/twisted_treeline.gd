@@ -319,10 +319,10 @@ func test_objectives() -> void:
 
 
 func test_items() -> void:
-	check(Game.items.size() == 161 and Game.items.has(TreelineItems.WOOGLET) and Game.items.has(TreelineItems.PILLAGER),
-		"full map-scoped historical catalog and exclusives are available")
-	check(not Game.items.has("prismatic_item_anvil") and not Game.items.has("gustwalker_hatchling") \
-		and not Game.items.has("zhonyas_hourglass"), "modern Arena, jungle pets and replaced items are absent")
+	check(Game.items.has(TreelineItems.WOOGLET) and Game.items.has(TreelineItems.PILLAGER),
+		"Treeline exclusives remain available alongside the shared catalog")
+	check(Game.items.has("prismatic_item_anvil") and Game.items.has("gustwalker_hatchling") \
+		and Game.items.has("zhonyas_hourglass"), "normal-mode items are not replaced or removed on Treeline")
 	var me := world.local_champion
 	me.items.fill(null)
 	me.rune_state = null
@@ -334,13 +334,20 @@ func test_items() -> void:
 		"historical Wooglet stasis actually works")
 	check(Game.items[TreelineItems.MOONFLAIR].stats.tenacity == 0.35, "Moonflair uses original 35% tenacity")
 	var raw: Dictionary = Content.parse_json(Game.item_pack.files["_treeline922.json"], "fixture", PackedStringArray())
-	for id in Game.items:
+	for id in TreelineItems.COIN + TreelineItems.RELIC + TreelineItems.TRIBUTE + [
+			TreelineItems.WOOGLET, TreelineItems.MOONFLAIR, TreelineItems.PILLAGER]:
 		check(Game.items[id].cost == int(raw.items[id].cost), "historical price for " + id)
 		check(Game.items[id].from == raw.items[id].from, "historical recipe for " + id)
-		check(Game.items[id].rarity != "mythic" and Game.items[id].rarity != "prismatic", "no modern item tiers")
+		check(Game.items[id].rarity != "mythic" and Game.items[id].rarity != "prismatic", "historical exclusives retain their own tiers")
 	var errors := PackedStringArray()
-	check(Content.build_items(Game.item_pack, errors).has("prismatic_item_anvil") and errors.is_empty(),
-		"other maps retain their original catalog")
+	var shared := Content.build_items(Game.item_pack, errors)
+	for id in shared:
+		if id == TreelineItems.MOONFLAIR:
+			continue
+		check(Game.items.has(id) and Game.items[id].cost == shared[id].cost and Game.items[id].stats == shared[id].stats
+			and Game.items[id].from == shared[id].from and Game.items[id].passives == shared[id].passives,
+			"normal items retain their complete original definition: " + id)
+	check(errors.is_empty(), "shared catalog validates")
 
 
 func test_native_items() -> void:
@@ -399,7 +406,7 @@ func test_native_items() -> void:
 	TreelineItems.event(ally, "item_used", ally, {"cast_slot": "knights_vow", "item_target": me})
 	var incoming := {"amount": 100.0}
 	TreelineItems.event(me, "take_damage_pre", enemy, {"dmg_info": incoming, "dtype": "physical"})
-	check(is_equal_approx(incoming.amount, 88.0), "bound Knight's Vow redirects 12% of melee partner damage")
+	check(is_equal_approx(incoming.amount, 100.0), "normal Knight's Vow never also applies a historical damage redirect")
 	ally.items.fill(null)
 	ally._items_changed()
 	check(me.find_status("knights_vow_partner").is_empty(), "selling Knight's Vow releases its partner immediately")
@@ -407,8 +414,8 @@ func test_native_items() -> void:
 	me._items_changed()
 	me.recompute_stats()
 	me.hp = 50.0
-	check(is_equal_approx(me.heal(100.0, me), 130.0) and me.stats.heal_received == 0.0,
-		"old Spirit Visage increases healing without increasing shields")
+	check(me.heal(100.0, me) > 100.0 and me.stats.heal_received > 0.0,
+		"normal Spirit Visage retains its shared healing and shielding stat")
 	me.items.fill(null)
 	me._items_changed()
 	me.summoners = ["smite", "flash"]

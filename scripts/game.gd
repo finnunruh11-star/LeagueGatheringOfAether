@@ -455,7 +455,13 @@ func _rpc_content_ready() -> void:
 
 
 func _build_items(map_id := "") -> void:
-	items = TreelineItems.build(item_pack, content_errors) if map_id == Treeline.MAP_ID else Content.build_items(item_pack, content_errors)
+	items = Content.build_items(item_pack, content_errors)
+	if map_id == Treeline.MAP_ID:
+		var historical := TreelineItems.build(item_pack, content_errors)
+		for id in TreelineItems.COIN + TreelineItems.RELIC + TreelineItems.TRIBUTE + [
+				TreelineItems.WOOGLET, TreelineItems.MOONFLAIR, TreelineItems.PILLAGER]:
+			if historical.has(id):
+				items[id] = historical[id]
 	item_ids = items.keys()
 	item_ids.sort()
 	item_index.clear()
@@ -1028,8 +1034,6 @@ func start_match(require_lock := false) -> void:
 			p.runes = default_runes(p.character)
 		if not ChampionPresets.build_error(p.get("build")).is_empty():
 			p.build = Champion.recommended_build(characters[p.character], bool(p.get("bot", false)))
-		if map_id == Treeline.MAP_ID:
-			p.build = TreelineItems.plan(characters[p.character], p.get("build", []))
 		p.handicaps = LobbyHandicaps.canonical(p.get("handicaps", {}))
 	match_count += 1
 	var config := {

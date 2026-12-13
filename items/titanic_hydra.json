@@ -42,7 +42,8 @@
           "radius": 400,
           "angle": 100,
           "exclude_target": true,
-          "show": false,
+          "show": true,
+          "color": "#e3a64a",
           "if": "not t_structure",
           "effects": [
             {

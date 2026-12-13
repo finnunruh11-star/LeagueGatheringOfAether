@@ -26,7 +26,8 @@
           "at": "target",
           "radius": 350,
           "exclude_target": true,
-          "show": false,
+          "show": true,
+          "color": "#e05a4f",
           "effects": [
             {
               "type": "damage",

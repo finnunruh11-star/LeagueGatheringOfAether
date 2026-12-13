@@ -2646,10 +2646,6 @@ static func curated_builds(d: Dictionary) -> Dictionary:
 ## Bots `shuffle` the role build for variety; otherwise it's always the same (the shop's recommended build).
 static func recommended_build(d: Dictionary, shuffle := false, pick := 0) -> Array:
 	var curated := curated_builds(d)
-	if Game.items.has(TreelineItems.WOOGLET):
-		var names := curated.keys()
-		var selected: Array = curated[names[clampi(pick, 0, names.size() - 1)]] if not names.is_empty() else []
-		return TreelineItems.plan(d, selected)
 	if not curated.is_empty():
 		var names := curated.keys()
 		if shuffle:

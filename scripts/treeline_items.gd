@@ -225,11 +225,17 @@ static func _historical(id: String, d: Dictionary) -> void:
 
 
 static func _count(c: Champion, id: String) -> int:
+	if not Game.items.has(id) or not Game.items[id].has("historical_sell"):
+		return 0
 	var n := 0
 	for inst in c.items:
 		if inst != null and inst.id == id:
 			n += 1
 	return n
+
+
+static func _owns(c: Champion, id: String) -> bool:
+	return _count(c, id) > 0
 
 
 static func plan(d: Dictionary, selected: Array) -> Array:
@@ -264,12 +270,11 @@ static func plan(d: Dictionary, selected: Array) -> Array:
 
 
 static func extra_stats(c: Champion, st: Dictionary) -> void:
-	st.crit_damage += 0.25
-	if c.has_item("boots_of_mobility") and c.world.time - c.combat_t >= 5.0:
+	if _owns(c, "boots_of_mobility") and c.world.time - c.combat_t >= 5.0:
 		st.move_speed += 90.0
-	if c.has_item("jaurims_fist"):
+	if _owns(c, "jaurims_fist"):
 		st.max_hp += 5.0 * float(c.counters.get("jaurims_fist", 0.0))
-	if c.has_item("raptor_cloak"):
+	if _owns(c, "raptor_cloak"):
 		for tower: Tower in c.world.structures:
 			if not tower.is_nexus and not tower.is_inhibitor and c.global_position.distance_to(tower.global_position) <= 900.0:
 				st.move_speed_bonus += 0.2
@@ -291,13 +296,13 @@ static func extra_stats(c: Champion, st: Dictionary) -> void:
 	if _count(c, "liandrys_anguish") + _count(c, "haunting_guise") > 0:
 		st.damage_mult *= 1.0 + 0.02 * clampf(c.world.time - float(c.treeline_item_state.get("madness", c.world.time)), 0.0, 5.0) \
 			if c.world.time - c.combat_t < 3.0 else 1.0
-	if c.has_item("steraks_gage"):
+	if _owns(c, "steraks_gage"):
 		st.attack_damage += c.base_stats.attack_damage * 0.5
-	if c.has_item("athenes_unholy_grail"):
+	if _owns(c, "athenes_unholy_grail"):
 		st.ability_power += float(st.get("mana_regen_percent", 0.0)) * 20.0
-	if c.has_item("guinsoos_rageblade"):
+	if _owns(c, "guinsoos_rageblade"):
 		st.bonus_attack_speed += 0.08 * int(c.treeline_item_state.get("rage_stacks", 0))
-	if c.has_item("cinderhulk_stalker") or c.has_item("cinderhulk_skirmisher"):
+	if _owns(c, "cinderhulk_stalker") or _owns(c, "cinderhulk_skirmisher"):
 		st.max_hp += maxf(st.max_hp - c.base_stats.max_hp, 0.0) * 0.15
 	if c.world.time < float(c.treeline_item_state.get("shojin_awake", 0.0)):
 		st.bonus_attack_speed += 0.5
@@ -311,13 +316,15 @@ static func extra_stats(c: Champion, st: Dictionary) -> void:
 				st.move_speed_bonus += 0.75
 				break
 	var partner = c.world.entities.get(int(c.treeline_item_state.get("knights_vow", 0)))
-	if c.has_item("knights_vow") and partner is Champion and not partner.dead and c.global_position.distance_to(partner.global_position) <= 1000.0:
+	if _owns(c, "knights_vow") and partner is Champion and not partner.dead and c.global_position.distance_to(partner.global_position) <= 1000.0:
 		st.armor += 20.0
 		if c.move_goal is Vector2 and c.global_position.direction_to(c.move_goal).dot(c.global_position.direction_to(partner.global_position)) > 0.5:
 			st.move_speed_bonus += 0.15
 
 
 static func tick(c: Champion, delta: float) -> void:
+	if not c.items.any(func(inst): return inst != null and _owns(c, str(inst.id))):
+		return
 	var state := c.treeline_item_state
 	if _count(c, "rod_of_ages") > 0 and not state.has("rod_bought"):
 		state.rod_bought = c.world.time
@@ -329,7 +336,7 @@ static func tick(c: Champion, delta: float) -> void:
 	if c.world.time >= float(state.get("rage_until", 0.0)):
 		state.rage_stacks = 0
 		state.rage_hits = 0
-	if c.has_item("warmogs_armor") and c.stats.max_hp >= 3000.0 \
+	if _owns(c, "warmogs_armor") and c.stats.max_hp >= 3000.0 \
 			and c.world.time - float(state.get("warmog_hit", -100.0)) >= float(state.get("warmog_delay", 6.0)):
 		c.heal(c.stats.max_hp * 0.05 * delta, c)
 	var last: Vector2 = state.get("last_pos", c.global_position)
@@ -337,9 +344,9 @@ static func tick(c: Champion, delta: float) -> void:
 	state.last_pos = c.global_position
 	if distance < 500.0:
 		state.echo = minf(float(state.get("echo", 0.0)) + distance / 24.0, 100.0)
-		if c.has_item("rapid_firecannon"):
+		if _owns(c, "rapid_firecannon"):
 			c.energy = minf(c.energy + distance / 96.0, 100.0)
-	if c.has_item("duskblade_of_draktharr"):
+	if _owns(c, "duskblade_of_draktharr"):
 		if not c.world.can_see(c, 1 - c.team):
 			if not state.has("night_unseen"): state.night_unseen = c.world.time
 			if c.world.time - float(state.night_unseen) >= 1.0: state.night_ready = c.world.time + 5.0
@@ -362,7 +369,6 @@ static func tick(c: Champion, delta: float) -> void:
 				var burning := not enemy.find_status("zekes_burn").is_empty()
 				enemy.add_status({"type": "slow", "id": "zekes_storm", "amount": 0.4 if burning else 0.2, "time": 0.6}, c, "zekes_storm")
 				if burning: enemy.take_damage(20.0, c, "magic", {"proc": true, "item": "zekes_convergence"})
-	c.stats_dirty = true
 	var support := _support(c)
 	if not support.is_empty():
 		var tier: int = support.tier
@@ -389,15 +395,15 @@ static func tick(c: Champion, delta: float) -> void:
 						continue
 					if ally.global_position.direction_to(ally.move_goal).dot(ally.global_position.direction_to(c.global_position)) > 0.7:
 						ally.add_status({"type": "buff", "add": {"move_speed_bonus": 0.08}, "mult": {}, "time": 0.3}, c, "emperors_favor")
-	var pillager := c.has_item(PILLAGER) and int(c.world.treeline.altars[c.team].owner) == c.team
+	var pillager := _owns(c, PILLAGER) and int(c.world.treeline.altars[c.team].owner) == c.team
 	var cinder := _jungle(c).begins_with("cinderhulk") and c.world.time < float(state.get("jungle_combat", 0.0))
-	var burns := c.has_item("sunfire_aegis") or c.has_item("bamis_cinder") or pillager or cinder
+	var burns := _owns(c, "sunfire_aegis") or _owns(c, "bamis_cinder") or pillager or cinder
 	if burns:
 		state.burn_t = float(state.get("burn_t", 0.0)) + delta
 		if float(state.burn_t) >= 1.0:
 			state.burn_t = float(state.burn_t) - 1.0
 			for target: Unit in c.world.query(c.global_position, 325.0, c.team):
-				var base := float(25 + c.level) if c.has_item("sunfire_aegis") or pillager else (float(6 + c.level) if c.has_item("bamis_cinder") else 0.0)
+				var base := float(25 + c.level) if _owns(c, "sunfire_aegis") or pillager else (float(6 + c.level) if _owns(c, "bamis_cinder") else 0.0)
 				var amount := base * (1.5 if target is Minion or target is Monster else 1.0)
 				if cinder:
 					amount = maxf(amount, float(11 + c.level) * (4.0 if target is Minion or target is Monster else 1.0))
@@ -449,7 +455,7 @@ static func execute_damage(c: Champion, target: Unit) -> float:
 
 
 static func on_kill(c: Champion, target: Unit) -> void:
-	if c.has_item("trinity_force") or c.has_item("black_cleaver") or c.has_item("phage"):
+	if _owns(c, "trinity_force") or _owns(c, "black_cleaver") or _owns(c, "phage"):
 		c.add_status({"type": "buff", "id": "treeline_rage", "add": {"move_speed": 30.0 if bool(c.attack_def.ranged) else 60.0},
 			"mult": {}, "time": 2.0}, c, "treeline_rage")
 	var support := _support(c)
@@ -483,7 +489,7 @@ static func event(c: Champion, event_name: String, target, extra: Dictionary) ->
 	if bool(state.get("event_busy", false)):
 		return
 	state.event_busy = true
-	if event_name == "kill" and c.has_item("jaurims_fist"):
+	if event_name == "kill" and _owns(c, "jaurims_fist"):
 		c.counters.jaurims_fist = minf(float(c.counters.get("jaurims_fist", 0.0)) + 1.0, 30.0)
 		c.stats_dirty = true
 	if event_name == "take_damage_pre":
@@ -492,11 +498,11 @@ static func event(c: Champion, event_name: String, target, extra: Dictionary) ->
 		state.jungle_combat = c.world.time + 3.0
 	if event_name == "cast":
 		for owner: Champion in c.world.champions.values():
-			if owner.has_item("spellbinder") and owner.global_position.distance_to(c.global_position) <= 1200.0:
+			if _owns(owner, "spellbinder") and owner.global_position.distance_to(c.global_position) <= 1200.0:
 				owner.counters.spellbinder = minf(float(owner.counters.get("spellbinder", 0.0)) + 1.0, 100.0)
-		if str(extra.get("cast_slot", "")) == "r" and c.has_item("spear_of_shojin") and c.world.time >= float(state.get("shojin_cd", 0.0)):
+		if str(extra.get("cast_slot", "")) == "r" and _owns(c, "spear_of_shojin") and c.world.time >= float(state.get("shojin_cd", 0.0)):
 			state.shojin_ready = c.world.time + 10.0
-		if str(extra.get("cast_slot", "")) == "r" and c.has_item("zekes_convergence") and c.world.time >= float(state.get("zeke_cd", 0.0)):
+		if str(extra.get("cast_slot", "")) == "r" and _owns(c, "zekes_convergence") and c.world.time >= float(state.get("zeke_cd", 0.0)):
 			var partner = c.world.entities.get(int(state.get("zekes_convergence", 0)))
 			if partner is Champion and not partner.dead and c.global_position.distance_to(partner.global_position) <= 1000.0:
 				state.zeke_until = c.world.time + 10.0
@@ -515,13 +521,13 @@ static func event(c: Champion, event_name: String, target, extra: Dictionary) ->
 		state.echo = minf(float(state.get("echo", 0.0)) + 10.0, 100.0)
 	if event_name == "attack":
 		_onhit(c, target)
-		if c.has_item("phantom_dancer") and is_instance_valid(target) and target.is_champion:
+		if _owns(c, "phantom_dancer") and is_instance_valid(target) and target.is_champion:
 			c.add_status({"type": "buff", "id": "spectral_waltz", "add": {"ghost": 1.0, "move_speed_bonus": 0.07},
 				"mult": {}, "time": 2.0}, c, "spectral_waltz")
 		if bool(state.get("titanic_attack", false)) and is_instance_valid(target) and not target.dead:
 			state.titanic_attack = false
 			target.take_damage(40.0 + c.stats.max_hp * 0.1, c, "physical", {"proc": true, "item": "titanic_hydra"})
-		if c.has_item("guinsoos_rageblade"):
+		if _owns(c, "guinsoos_rageblade"):
 			var stacks := int(state.get("rage_stacks", 0))
 			state.rage_stacks = 6 if not bool(c.attack_def.ranged) and stacks >= 3 else mini(stacks + 1, 6)
 			state.rage_until = c.world.time + 5.0
@@ -530,7 +536,7 @@ static func event(c: Champion, event_name: String, target, extra: Dictionary) ->
 				if int(state.rage_hits) % 3 == 0 and is_instance_valid(target) and not target.dead:
 					_onhit(c, target)
 					c.trigger("attack", target, null, {"onhit": true, "is_proc": true})
-		if c.has_item("trinity_force") or c.has_item("phage"):
+		if _owns(c, "trinity_force") or _owns(c, "phage"):
 			c.add_status({"type": "buff", "id": "treeline_rage", "add": {"move_speed": 10.0 if bool(c.attack_def.ranged) else 20.0},
 				"mult": {}, "time": 2.0}, c, "treeline_rage")
 		if c.world.time < float(state.get("shojin_ready", 0.0)):
@@ -552,9 +558,9 @@ static func event(c: Champion, event_name: String, target, extra: Dictionary) ->
 	if event_name == "take_damage" and _count(c, "rod_of_ages") > 0 and is_instance_valid(target) and target.is_champion:
 		c.restore_mana(float(extra.get("dmg", 0.0)) * 0.15)
 	if event_name == "deal_damage" and is_instance_valid(target) and not target.dead and not extra.get("is_proc", false):
-		if c.has_item("athenes_unholy_grail") and target.is_champion:
+		if _owns(c, "athenes_unholy_grail") and target.is_champion:
 			state.blood = minf(float(state.get("blood", 0.0)) + float(extra.get("dmg_raw", extra.get("dmg", 0.0))) * 0.35, 100.0 + 150.0 * (c.level - 1) / 17.0)
-		if c.has_item("black_cleaver") and str(extra.get("dtype", "")) == "physical":
+		if _owns(c, "black_cleaver") and str(extra.get("dtype", "")) == "physical":
 			var shred: Dictionary = target.find_status("treeline_cleaver")
 			var stacks := mini(int(shred.get("stacks", 0)) + 1, 6)
 			target.add_status({"type": "buff", "id": "treeline_cleaver", "stacks": stacks, "add": {},
@@ -569,15 +575,15 @@ static func event(c: Champion, event_name: String, target, extra: Dictionary) ->
 				var impaired: bool = target.has_status("slow") or target.has_status("root") or target.has_status("stun")
 				target.add_status({"type": "dot", "id": "treeline_torment", "amount": target.stats.max_hp * (0.025 if impaired else 0.015), "interval": 1.0, "tick": 1.0, "proc": true,
 					"dtype": "magic", "time": 3.0, "name": "Liandry's Torment"}, c, "treeline_torment")
-			if (c.has_item("ludens_tempest") or _jungle(c).begins_with("runic_echoes")) and float(state.get("echo", 0.0)) >= 100.0:
+			if (_owns(c, "ludens_tempest") or _jungle(c).begins_with("runic_echoes")) and float(state.get("echo", 0.0)) >= 100.0:
 				state.echo = 0.0
 				var victims: Array[Unit] = [target]
 				for other: Unit in c.world.query(target.global_position, 450.0, c.team):
 					if other != target and victims.size() < 4:
 						victims.append(other)
 				for victim in victims:
-					var amount: float = (100.0 if c.has_item("ludens_tempest") else 60.0) + c.stats.ability_power * 0.1
-					if not c.has_item("ludens_tempest") and victim is Monster and victim.large:
+					var amount: float = (100.0 if _owns(c, "ludens_tempest") else 60.0) + c.stats.ability_power * 0.1
+					if not _owns(c, "ludens_tempest") and victim is Monster and victim.large:
 						amount *= 2.5
 						c.restore_mana((c.stats.max_mana - c.mana) * 0.25)
 					victim.take_damage(amount, c, "magic", {"proc": true, "item": "ludens_tempest"})
@@ -588,7 +594,7 @@ static func event(c: Champion, event_name: String, target, extra: Dictionary) ->
 			target.take_damage(cost * 2.0, c, "physical", {"proc": true, "item": "muramana"})
 	if event_name == "item_used" and str(extra.get("cast_slot", "")) in ["timeworn_frost_queens_claim", "twin_shadows"]:
 		c.world.treeline.hunting_ghosts(c)
-	if event_name == "item_used":
+	if event_name == "item_used" and _owns(c, str(extra.get("cast_slot", ""))):
 		match str(extra.get("cast_slot", "")):
 			"spellbinder":
 				state.spellburst_charges = float(c.counters.get("spellbinder", 0.0))
@@ -607,7 +613,7 @@ static func event(c: Champion, event_name: String, target, extra: Dictionary) ->
 					ally.add_status({"type": "buff", "id": str(extra.cast_slot) + "_partner", "add": {}, "mult": {}, "time": 1.0e9,
 						"name": "Bound Partner", "description": "Linked to %s through %s." % [c.player_name, str(extra.cast_slot).replace("_", " ")]},
 						c, str(extra.cast_slot) + "_partner")
-	if event_name in ["heal", "shield"] and c.has_item("athenes_unholy_grail") and target is Champion and target != c:
+	if event_name in ["heal", "shield"] and _owns(c, "athenes_unholy_grail") and target is Champion and target != c:
 		var amount := minf(float(state.get("blood", 0.0)), float(extra.get("amount", 0.0)))
 		state.blood = float(state.get("blood", 0.0)) - amount
 		target.heal(amount, c)
@@ -616,7 +622,7 @@ static func event(c: Champion, event_name: String, target, extra: Dictionary) ->
 
 static func _jungle(c: Champion) -> String:
 	for inst in c.items:
-		if inst != null and (inst.id in ["hunters_machete", "hunters_talisman", "stalkers_blade", "skirmishers_sabre"] \
+		if inst != null and _owns(c, str(inst.id)) and (inst.id in ["hunters_machete", "hunters_talisman", "stalkers_blade", "skirmishers_sabre"] \
 				or str(inst.id).ends_with("_stalker") or str(inst.id).ends_with("_skirmisher")):
 			return str(inst.id)
 	return ""
@@ -625,7 +631,7 @@ static func _jungle(c: Champion) -> String:
 static func _onhit(c: Champion, target) -> void:
 	if not is_instance_valid(target) or target.dead:
 		return
-	if c.has_item("guinsoos_rageblade"):
+	if _owns(c, "guinsoos_rageblade"):
 		target.take_damage(15.0, c, "magic", {"proc": true, "item": "guinsoos_rageblade"})
 	var jungle := _jungle(c)
 	if target is Monster and jungle != "" and jungle != "hunters_talisman":
@@ -634,7 +640,7 @@ static func _onhit(c: Champion, target) -> void:
 	if jungle.begins_with("bloodrazor"):
 		target.take_damage(minf(target.stats.max_hp * 0.04, 75.0) if target is Minion or target is Monster else target.stats.max_hp * 0.04,
 			c, "physical", {"proc": true, "item": jungle})
-	if c.has_item("wits_end"):
+	if _owns(c, "wits_end"):
 		var dealt: float = target.take_damage(15.0 + 65.0 * (c.level - 1) / 17.0, c, "magic", {"proc": true, "item": "wits_end"})
 		if c.hp < c.stats.max_hp * 0.5:
 			c.heal(dealt * (1.0 if not bool(c.attack_def.ranged) else 0.33), c)
@@ -642,7 +648,7 @@ static func _onhit(c: Champion, target) -> void:
 		target.add_status({"type": "dot", "id": "challenging_smite_burn", "amount": (48.0 + 4.5 * (c.level - 1)) / 2.5,
 			"interval": 0.5, "tick": 0.5, "time": 2.5, "dtype": "true", "proc": true}, c, "challenging_smite_burn_%d" % c.net_id)
 	for owner: Champion in c.world.champions.values():
-		if owner.has_item("zekes_convergence") and int(owner.treeline_item_state.get("zekes_convergence", 0)) == c.net_id \
+		if _owns(owner, "zekes_convergence") and int(owner.treeline_item_state.get("zekes_convergence", 0)) == c.net_id \
 				and c.world.time < float(owner.treeline_item_state.get("zeke_until", 0.0)) and owner.global_position.distance_to(c.global_position) <= 1000.0:
 			target.add_status({"type": "dot", "id": "zekes_burn", "amount": c.stats.attack_damage * 0.15, "interval": 0.5,
 				"tick": 0.5, "time": 2.0, "dtype": "magic", "proc": true}, c, "zekes_burn_%d" % owner.net_id)
@@ -673,14 +679,14 @@ static func _defend(c: Champion, attacker, extra: Dictionary) -> void:
 		state.jungle_combat = c.world.time + 3.0
 	if str(extra.get("dtype", "")) != "true" and attacker is Champion and attacker.team != c.team and str(extra.get("hit_item", "")) != "knights_vow":
 		for owner: Champion in c.world.champions.values():
-			if owner == c or owner.dead or not owner.has_item("knights_vow") or int(owner.treeline_item_state.get("knights_vow", 0)) != c.net_id \
+			if owner == c or owner.dead or not _owns(owner, "knights_vow") or int(owner.treeline_item_state.get("knights_vow", 0)) != c.net_id \
 					or owner.global_position.distance_to(c.global_position) > 1000.0:
 				continue
 			var redirected: float = float(info.amount) * (0.06 if bool(owner.attack_def.ranged) else 0.12)
 			info.amount -= redirected
 			owner.take_damage(redirected, attacker, "true", {"proc": true, "raw": true, "item": "knights_vow"})
 			break
-	if c.has_item("adaptive_helm") and str(extra.get("dtype")) == "magic":
+	if _owns(c, "adaptive_helm") and str(extra.get("dtype")) == "magic":
 		var key := "%s:%s:%s" % [attacker.net_id if is_instance_valid(attacker) else 0, extra.get("hit_ability", ""), extra.get("hit_item", "")]
 		var repeats: Dictionary = state.get("adaptive_hits", {})
 		if c.world.time < float(repeats.get(key, 0.0)):
@@ -693,17 +699,17 @@ static func _defend(c: Champion, attacker, extra: Dictionary) -> void:
 	var shield := 0.0
 	var duration := 2.0
 	var magic := false
-	if c.has_item("phantom_dancer") and c.hp - amount <= c.stats.max_hp * 0.3:
+	if _owns(c, "phantom_dancer") and c.hp - amount <= c.stats.max_hp * 0.3:
 		shield = 240.0 + 360.0 * (c.level - 1) / 17.0
 		state.lifeline_cd = c.world.time + 90.0
-	elif c.has_item("maw_of_malmortius") and str(extra.get("dtype")) == "magic" and c.hp - amount <= c.stats.max_hp * 0.3:
+	elif _owns(c, "maw_of_malmortius") and str(extra.get("dtype")) == "magic" and c.hp - amount <= c.stats.max_hp * 0.3:
 		shield = 350.0
 		duration = 5.0
 		magic = true
 		state.lifeline_cd = c.world.time + 90.0
 		c.add_status({"type": "buff", "id": "lifegrip", "add": {"attack_damage": 20.0, "omnivamp": 0.1, "lifesteal": 0.1},
 			"mult": {}, "time": 1.0e9}, c, "lifegrip")
-	elif c.has_item("steraks_gage"):
+	elif _owns(c, "steraks_gage"):
 		var damage: Array = state.get("sterak_damage", [])
 		damage = damage.filter(func(hit): return c.world.time - float(hit[0]) <= 5.0)
 		damage.append([c.world.time, amount])
@@ -727,16 +733,16 @@ static func shared_damage(world: World, victim: Unit, source, amount: float, hit
 	if not source is Champion or not victim.is_champion or source.team == victim.team or str(hit.get("item", "")) == "knights_vow":
 		return
 	for owner: Champion in world.champions.values():
-		if not owner.dead and owner.has_item("knights_vow") and int(owner.treeline_item_state.get("knights_vow", 0)) == source.net_id \
+		if not owner.dead and _owns(owner, "knights_vow") and int(owner.treeline_item_state.get("knights_vow", 0)) == source.net_id \
 				and owner.global_position.distance_to(source.global_position) <= 1000.0:
 			owner.heal(amount * (0.06 if bool(owner.attack_def.ranged) else 0.12), owner)
 
 
 static func items_changed(c: Champion) -> void:
-	if not c.has_item("jaurims_fist"):
+	if not _owns(c, "jaurims_fist"):
 		c.counters.erase("jaurims_fist")
 	for id in ["knights_vow", "zekes_convergence"]:
-		if c.has_item(id) or not c.treeline_item_state.has(id):
+		if _owns(c, id) or not c.treeline_item_state.has(id):
 			continue
 		var partner = c.world.entities.get(int(c.treeline_item_state[id]))
 		if partner is Champion:
