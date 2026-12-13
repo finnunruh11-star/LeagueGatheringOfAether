@@ -19,6 +19,8 @@ var t := 0.0
 var dur := 1.0
 var col := Color.WHITE
 var glow: Node2D
+var readout: Node2D
+var proc_name := ""
 var rng := RandomNumberGenerator.new()
 var parts: Array = []      # {p, v, s, col, life, age, g, shape}
 var _boomed := false
@@ -46,6 +48,11 @@ static func add_mat() -> CanvasItemMaterial:
 static func play(w: World, data: Dictionary) -> void:
 	if w == null or w.fx_layer == null:
 		return
+	if int(data.get("id", 0)) == 8010 and data.get("k", "") == "stacks":
+		for node in w.fx_layer.get_children():
+			if node is RuneFx and node.id == 8010 and node.k == "stacks" and node.d.get("s") == data.get("s"):
+				w.fx_layer.remove_child(node)
+				node.queue_free()
 	if int(data.get("id", 0)) == 8005:
 		for node in w.fx_layer.get_children():
 			if node is RuneFx and node.id == 8005 and node.k in ["stack", "exposed"] and node.d.get("s") == data.get("s"):
@@ -124,7 +131,14 @@ func setup(data: Dictionary) -> void:
 	glow.material = add_mat()
 	glow.draw.connect(_draw_glow)
 	add_child(glow)
-	if id == 8005 and k in ["stack", "exposed"]:
+	proc_name = Runes.keystone_name(id)
+	if (id == 8005 and k in ["stack", "exposed"]) or (id == 8010 and k == "stacks") \
+			or (k == "" and id not in [8005, 8010] and proc_name != ""):
+		readout = Node2D.new()
+		readout.z_index = 16
+		readout.draw.connect(_draw_readout)
+		add_child(readout)
+	if (id == 8005 and k in ["stack", "exposed"]) or (id == 8010 and k == "stacks"):
 		dur = float(d.get("dur", 4.0 if k == "stack" else 6.0))
 		return
 	if (id == 8473 and k == "plates") or (id == 8446 and k == "charge"):
@@ -212,7 +226,8 @@ func _head(nid, fallback: Vector2) -> Vector2:
 
 func _process(delta: float) -> void:
 	t += delta
-	if (id == 8005 and k in ["stack", "exposed"]) or (id == 8473 and k == "plates") or (id == 8446 and k == "charge"):
+	if (id == 8005 and k in ["stack", "exposed"]) or (id == 8010 and k == "stacks") \
+			or (id == 8473 and k == "plates") or (id == 8446 and k == "charge"):
 		var target := unit(d.get("t"))
 		var source := unit(d.get("s"))
 		if target == null or target.dead or (source != null and source.dead):
@@ -252,6 +267,8 @@ func _process(delta: float) -> void:
 		p.rot += delta * 8.0
 	queue_redraw()
 	glow.queue_redraw()
+	if readout != null:
+		readout.queue_redraw()
 
 
 func _draw() -> void:
@@ -283,6 +300,19 @@ func _draw() -> void:
 	_draw_parts(self, false)
 
 
+func _draw_readout() -> void:
+	if id == 8005:
+		_stack_badge(readout, d.get("t"), _tp(), "EXPOSED" if k == "exposed" else "PTA",
+			3 if k == "exposed" else int(d.get("stacks", 0)), 3, Color("ffe18a"), -46.0)
+	elif id == 8010:
+		_stack_badge(readout, d.get("s"), _sp(), "CONQ", int(d.get("stacks", 0)), 5, Color("ffcc65"), 46.0)
+	else:
+		var on_source := id in [8008, 8021, 9923, 8230, 8439]
+		var head := unit(d.get("s" if on_source else "t"))
+		if head != null:
+			_proc_label(readout, head, proc_name)
+
+
 func _draw_glow() -> void:
 	var f := clampf(t / dur, 0.0, 1.0)
 	var sp := _sp()
@@ -311,7 +341,9 @@ func _draw_glow() -> void:
 				_pta(g, f, tp)
 		8008: _rings(g, f, sp, Color(1.0, 0.6, 0.2), 3)
 		8021: _fleet(g, f, sp)
-		8010: _conqueror(g, f, sp)
+		8010:
+			if k != "stacks":
+				_conqueror(g, f, sp)
 		9923: _hail(g, f, sp, tp)
 		8214: _aery(g, f, sp, tp)
 		8229: _comet(g, f, tp)
@@ -502,6 +534,8 @@ func _pta_marks(n: CanvasItem, tp: Vector2, lit: bool) -> void:
 	var target := unit(d.get("t"))
 	var radius := maxf(target.radius + 12.0, 48.0) if target != null else 60.0
 	var stacks := 3 if k == "exposed" else int(d.get("stacks", 0))
+	var zoom: float = Game.world.camera.zoom.x if Game.world != null else 1.0
+	radius = maxf(radius, 54.0 / maxf(zoom, 0.25))
 	var fade := clampf((dur - t) / 0.35, 0.0, 1.0)
 	n.draw_set_transform(tp, 0.0, Vector2(1.0, 0.55))
 	for i in 3:
@@ -511,15 +545,45 @@ func _pta_marks(n: CanvasItem, tp: Vector2, lit: bool) -> void:
 			if filled:
 				n.draw_arc(Vector2.ZERO, radius, angle - 0.30, angle + 0.30, 12, Color(1.0, 0.70, 0.12, 0.35 * fade), 12.0, true)
 		else:
-			n.draw_arc(Vector2.ZERO, radius, angle - 0.34, angle + 0.34, 12, Color(0.10, 0.07, 0.02, 0.9 * fade), 12.0, true)
+			n.draw_arc(Vector2.ZERO, radius, angle - 0.34, angle + 0.34, 12, Color(0.10, 0.07, 0.02, 0.9 * fade), 12.0 / maxf(zoom, 0.25), true)
 			var color := Color(1.0, 0.80, 0.25, fade) if filled else Color(0.44, 0.36, 0.20, 0.75 * fade)
-			n.draw_arc(Vector2.ZERO, radius, angle - 0.30, angle + 0.30, 12, color, 6.0 if filled else 3.0, true)
+			n.draw_arc(Vector2.ZERO, radius, angle - 0.30, angle + 0.30, 12, color, (8.0 if filled else 4.0) / maxf(zoom, 0.25), true)
 	n.draw_set_transform(Vector2.ZERO)
 	if k == "exposed" and not lit:
 		var head := _head(d.get("t"), tp) + Vector2(0, -26)
 		for i in 3:
 			var direction := Vector2.from_angle(-PI * 0.5 + i * TAU / 3.0)
 			n.draw_line(head + direction * 7.0, head + direction * 21.0, Color(1.0, 0.82, 0.30, fade), 4.0, true)
+
+
+func _stack_badge(n: CanvasItem, nid, fallback: Vector2, title: String, stacks: int, maximum: int, color: Color, offset: float) -> void:
+	var u := unit(nid)
+	var anchor := u.global_position + Vector2(0, u.bar_top() - u.lift) if u != null else fallback
+	var zoom := maxf(Game.world.camera.zoom.x, 0.05) if Game.world != null else 1.0
+	n.draw_set_transform(anchor, 0.0, Vector2.ONE / zoom)
+	var rect := Rect2(offset - 44, -64, 88, 34)
+	n.draw_rect(rect, Color("07101bef"))
+	n.draw_rect(rect, color, false, 2.0)
+	n.draw_string(ThemeDB.fallback_font, rect.position + Vector2(5, 13), title,
+		HORIZONTAL_ALIGNMENT_LEFT, 55, 10, color)
+	n.draw_string(ThemeDB.fallback_font, rect.position + Vector2(57, 13), "%d/%d" % [stacks, maximum],
+		HORIZONTAL_ALIGNMENT_RIGHT, 26, 10, Color.WHITE)
+	for i in maximum:
+		var pip := Rect2(rect.position + Vector2(5 + i * (78.0 / maximum), 21), Vector2(78.0 / maximum - 3, 7))
+		n.draw_rect(pip, color if i < stacks else Color("354352"))
+	n.draw_set_transform(Vector2.ZERO)
+
+
+func _proc_label(n: CanvasItem, u: Unit, title: String) -> void:
+	if not u.visible or u.dead:
+		return
+	var zoom := maxf(Game.world.camera.zoom.x, 0.05)
+	var alpha := clampf((dur - t) / 0.25, 0.0, 1.0)
+	n.draw_set_transform(u.global_position + Vector2(0, u.bar_top() - u.lift), 0.0, Vector2.ONE / zoom)
+	n.draw_rect(Rect2(-70, -62, 140, 24), Color(0.02, 0.04, 0.08, alpha * 0.95))
+	n.draw_rect(Rect2(-70, -62, 140, 24), Color(col, alpha), false, 2.0)
+	n.draw_string(ThemeDB.fallback_font, Vector2(-66, -46), title, HORIZONTAL_ALIGNMENT_CENTER, 132, 11, Color(1, 1, 1, alpha))
+	n.draw_set_transform(Vector2.ZERO)
 
 
 func _pta(g: CanvasItem, f: float, tp: Vector2) -> void:

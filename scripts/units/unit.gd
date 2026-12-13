@@ -2329,7 +2329,8 @@ func _update_ghost_hp(delta: float) -> void:
 func _afterimages(delta: float) -> void:
 	var moved := 0.0 if _last_pos == Vector2.INF else global_position.distance_to(_last_pos)
 	_last_pos = global_position
-	if dead or is_structure or delta <= 0.0 or moved > 150.0 or moved / delta < 820.0 or not visible or modulate.a < 0.5:
+	var ghosted := "ghost" in summoner_visuals()
+	if dead or is_structure or delta <= 0.0 or moved > 150.0 or moved / delta < (180.0 if ghosted else 820.0) or not visible or modulate.a < 0.5:
 		return
 	# rules "afterimages": false (the kit draws its own motion trail), or a kit FX layer muting them on this unit
 	# for a moment (meta "no_afterimage_until" = World.time, e.g. a unit flung by a kit that draws its smoke trail).
@@ -2339,15 +2340,16 @@ func _afterimages(delta: float) -> void:
 	_afterimage_t -= delta
 	if _afterimage_t > 0.0:
 		return
-	_afterimage_t = 0.03
+	_afterimage_t = 0.10 if ghosted else 0.03
+	var trail_color := Color("65e4ff80") if ghosted else Color(color.lightened(0.35), 0.5)
 	if sprite != null:
-		_ghost(global_position + sprite.position, Color(color.lightened(0.35), 0.5), 0.28)
+		_ghost(global_position + sprite.position, trail_color, 0.28)
 		return
 	var dn := DrawNode.new()
 	var r := radius
 	dn.draw_func = func(n): n.draw_circle(Vector2.ZERO, r, Color.WHITE)
 	dn.position = global_position + _body_offset()
-	dn.modulate = Color(color.lightened(0.35), 0.5)
+	dn.modulate = trail_color
 	world.under_layer.add_child(dn)
 	var tw := dn.create_tween()
 	tw.tween_property(dn, "modulate:a", 0.0, 0.28)
@@ -2397,8 +2399,18 @@ func _ghost(at: Vector2, col: Color, life: float) -> void:
 func _update_status_fx() -> void:
 	var col := Color.TRANSPARENT
 	var falling := false
+	var spells := summoner_visuals()
 	if not dead:
-		if flags & F_DOT:
+		if "ignite" in spells:
+			col = Color("ff762b")
+		elif "ghost" in spells:
+			col = Color("65e4ff")
+		elif "exhaust" in spells:
+			col = Color("edc26e")
+			falling = true
+		elif "heal_speed" in spells:
+			col = Color("92ffb3")
+		elif flags & F_DOT:
 			col = Color(1.0, 0.45, 0.15)
 		elif flags & F_HOT:
 			col = Color(0.4, 1.0, 0.45)
@@ -2432,6 +2444,10 @@ func _update_status_fx() -> void:
 		status_fx.material = Vfx.add_material()
 		add_child(status_fx)
 	status_fx.emission_sphere_radius = radius * 0.8
+	var strong := "ignite" in spells or "ghost" in spells
+	status_fx.amount = 18 if strong else 10
+	status_fx.scale_amount_min = 4.0 if strong else 2.5
+	status_fx.scale_amount_max = 7.0 if strong else 4.0
 	status_fx.direction = Vector2.DOWN if falling else Vector2.UP
 	status_fx.gravity = Vector2(0, 60) if falling else Vector2(0, -60)
 	status_fx.color = col
@@ -3128,10 +3144,38 @@ func _draw_extra() -> void:
 
 func _draw_statuses() -> void:
 	var t := life
+	var spells := summoner_visuals()
+	if "ghost" in spells:
+		for i in 3:
+			var p := Vector2((i - 1) * 18, radius * 0.5 + sin(t * 8) * 3)
+			var points := PackedVector2Array([p + Vector2(-7, 7), p, p + Vector2(7, 7)])
+			draw_polyline(points, Color("073a50"), 7.0, true)
+			draw_polyline(points, Color("a5f4ff"), 3.5, true)
+	if "ignite" in spells:
+		for i in 5:
+			var p := Vector2((i - 2) * 13, radius * 0.55)
+			var height := 23.0 + sin(t * 12 + i * 1.7) * 8.0
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-8, 3), p + Vector2(-6, -height * 0.45),
+				p + Vector2(3, -height), p + Vector2(8, 3)]), Color("951d14"))
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-5, 1), p + Vector2(2, -height * 0.8),
+				p + Vector2(5, 1)]), Color("ff852b"))
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-3, 0), p + Vector2(0, -height * 0.45),
+				p + Vector2(3, 0)]), Color("fff2a0"))
+	if "exhaust" in spells:
+		var p := Vector2(0, -radius * 0.5)
+		draw_circle(p, 18, Color("251b0ed9"))
+		draw_polyline(PackedVector2Array([p + Vector2(-10, -12), p + Vector2(10, -12),
+			p + Vector2(-10, 12), p + Vector2(10, 12), p + Vector2(-10, -12)]), Color("ffe3a0"), 3.5, true)
+	if "heal_speed" in spells:
+		draw_arc(Vector2.ZERO, radius + 14 + sin(t * 9) * 5, 0, TAU, 36, Color("92ffb3"), 4.0, true)
+		draw_line(Vector2(-12, -radius * 0.6), Vector2(12, -radius * 0.6), Color("efffed"), 5.0, true)
+		draw_line(Vector2(0, -radius * 0.6 - 12), Vector2(0, -radius * 0.6 + 12), Color("efffed"), 5.0, true)
 	# Only "quiet" shields (shield_guard 0, e.g. Wynn's W aura): the kit's VFX layer draws them instead of this circle.
 	if shield > 0.0 and shield_guard > 0.0:
-		draw_circle(Vector2.ZERO, radius + 8.0, Color(0.7, 0.85, 1.0, 0.13))
-		draw_arc(Vector2.ZERO, radius + 8.0, 0, TAU, 40, Color(0.85, 0.93, 1.0, 0.85), 2.5, true)
+		var shield_color := Color("ffe295") if "barrier" in spells else Color(0.85, 0.93, 1.0)
+		draw_circle(Vector2.ZERO, radius + 8.0, Color(shield_color, 0.20))
+		draw_arc(Vector2.ZERO, radius + 8.0, 0, TAU, 40, Color("152b40"), 6.0, true)
+		draw_arc(Vector2.ZERO, radius + 8.0, 0, TAU, 40, Color(shield_color, 0.95), 3.5, true)
 		draw_arc(Vector2.ZERO, radius + 4.0, -2.4 + sin(t * 2.0) * 0.2, -1.6 + sin(t * 2.0) * 0.2, 10, Color(1, 1, 1, 0.8), 2.0)
 	if flags & F_INVULN:
 		draw_arc(Vector2.ZERO, radius + 12.0, t * 2.0, t * 2.0 + TAU, 40, Color(1, 0.85, 0.2, 0.9), 3.0, true)
@@ -3251,6 +3295,8 @@ func _draw_overlay(n: Node2D) -> void:
 	var w := bar_width()
 	var h := bar_height()
 	var top := bar_top()
+	if is_champion:
+		_draw_summoner_statuses(n, top + h + 9)
 	var total := maxf(stats.max_hp, hp + shield)
 	var x := -w * 0.5
 	var colorblind: bool = Game.prefs.colorblind_mode
@@ -3324,7 +3370,41 @@ func _draw_bond(n: CanvasItem, r: Rect2) -> void:
 		n.draw_rect(r.grow(1.5), Color(BOND_COLOR.lightened(0.3), pulse), false, 1.5)
 
 
+const SUMMONER_VISUALS := {
+	"ghost": ["GHOST", Color("83eaff")], "ignite": ["IGNITE", Color("ff9854")],
+	"exhaust": ["EXHAUST", Color("ffe3a0")], "barrier": ["BARRIER", Color("ffe295")],
+	"heal_speed": ["HEAL", Color("92ffb3")]}
+
 var remote_status_rows: Array = []
+
+
+func summoner_visuals() -> Array[String]:
+	var ids: Array[String] = []
+	for row: Dictionary in remote_status_rows if puppet else statuses:
+		var id := str(row.get("id", ""))
+		if not SUMMONER_VISUALS.has(id) or id in ids:
+			continue
+		if puppet:
+			var expiry := float(row.expires_at)
+			if expiry >= 0.0 and expiry <= world.time:
+				continue
+		elif float(row.get("time", -1.0)) == 0.0:
+			continue
+		ids.append(id)
+	return ids
+
+
+func _draw_summoner_statuses(n: CanvasItem, y: float) -> void:
+	var spells := summoner_visuals()
+	for i in spells.size():
+		var visual: Array = SUMMONER_VISUALS[spells[i]]
+		var row := i / 2
+		var columns := mini(2, spells.size() - row * 2)
+		var rect := Rect2(-columns * 34 + (i % 2) * 68, y + row * 23, 64, 20)
+		n.draw_rect(rect, Color("08121def"))
+		n.draw_rect(rect, visual[1], false, 1.5)
+		n.draw_string(ThemeDB.fallback_font, rect.position + Vector2(3, 14), visual[0],
+			HORIZONTAL_ALIGNMENT_CENTER, 58, 11, Color.WHITE)
 
 
 func status_rows() -> Array:

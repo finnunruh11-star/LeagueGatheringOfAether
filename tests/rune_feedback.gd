@@ -115,6 +115,36 @@ func _ready() -> void:
 		marker._process(4.1)
 	check(effects(8005, "stack").is_empty(), "expired target markers are removed")
 
+	select_rune(8010)
+	for count in range(1, 6):
+		target.take_damage(1.0, caster, "true", {"attack": true})
+		var conqueror := effects(8010, "stacks")
+		check(conqueror.size() == 1 and int(conqueror[0].d.stacks) == count,
+			"Conqueror replaces its persistent marker at stack %d" % count)
+		await frames(4)
+		if count in [2, 5]:
+			await shot("conqueror-%d" % count, "CONQUEROR  |  %d of 5 historical stacks" % count)
+	await frames(90)
+	check(caster.rune_state.conqueror_active() and effects(8010, "stacks").size() == 1,
+		"full-stack Conqueror remains visible after the short proc glow ends")
+	world.cam_zoom = 0.4
+	world.camera.zoom = Vector2.ONE * 0.4
+	await frames(2)
+	await shot("conqueror-zoomed", "CONQUEROR  |  Screen-readable full-stack marker at zoom 0.4")
+	var conqueror := effects(8010, "stacks")
+	if conqueror.size() == 1:
+		caster.hide()
+		conqueror[0]._process(0.0)
+		check(not conqueror[0].visible, "Conqueror markers follow their champion's fog visibility")
+		caster.show()
+		conqueror[0]._process(0.0)
+		check(conqueror[0].visible, "Conqueror markers return with their visible champion")
+		conqueror[0]._process(float(conqueror[0].dur) + 0.1)
+		check(effects(8010, "stacks").is_empty(), "Conqueror markers expire with their stack window")
+	world.cam_zoom = 1.0
+	world.camera.zoom = Vector2.ONE
+
+	await summoner_visuals()
 	select_rune(6362)
 	target.take_damage(1.0, caster, "true", {"attack": true})
 	world.time += 4.9
@@ -182,6 +212,68 @@ func find_rune_button(node: Node, label: String) -> Button:
 		if found != null:
 			return found
 	return null
+
+
+func summoner_visuals() -> void:
+	caster.rune_state = null
+	caster.summoners = ["ghost", "barrier"]
+	caster.sum_cd = [0.0, 0.0]
+	caster.use_summoner(0, caster.global_position, -1)
+	target.summoners = ["ignite", "exhaust"]
+	target.sum_cd = [0.0, 0.0]
+	target.use_summoner(0, caster.global_position, caster.net_id)
+	target.use_summoner(1, caster.global_position, caster.net_id)
+	caster.use_summoner(1, caster.global_position, -1)
+	check(caster.summoner_visuals().has("ghost") and caster.summoner_visuals().has("ignite")
+		and caster.summoner_visuals().has("exhaust") and caster.summoner_visuals().has("barrier"),
+		"actual summoner casts expose distinct persistent visual states")
+	check(caster.summoner_visuals().count("ignite") == 1, "Ignite's burn/reveal/grievous effects share one visual badge")
+	await frames(10)
+	await shot("summoner-effects", "GHOST / IGNITE / EXHAUST / BARRIER  |  Distinct persistent cues")
+	caster.command("move", [caster.global_position + Vector2(250, 100)])
+	await frames(20)
+	check(world.under_layer.get_children().any(func(node): return node is Sprite2D),
+		"ordinary Ghost movement leaves bounded afterimages without requiring dash speed")
+	world.cam_zoom = 0.4
+	world.camera.zoom = Vector2.ONE * 0.4
+	await frames(2)
+	await shot("summoner-effects-zoomed", "SUMMONER SPELLS  |  Labels keep their screen size at zoom 0.4")
+	caster.command("stop", [])
+	var client: Champion = world.spawn("champion", {"peer": 9303, "team": 0, "character": "sion",
+		"name": "Guest status preview", "pos": caster.global_position + Vector2(100, 120)})
+	client.puppet = true
+	world._rpc_status_rows([[client.net_id, caster.status_rows()]])
+	check(client.summoner_visuals().has("ghost") and client.summoner_visuals().has("ignite"),
+		"guest visual cues read replicated descriptors, not absent authoritative statuses")
+	for row in client.remote_status_rows:
+		row.expires_at = world.time - 1.0
+	check(client.summoner_visuals().is_empty(), "expired guest spell descriptors cannot leave stale visual cues")
+	world.champions.erase(9303)
+	world.despawn(client)
+	for id in ["ghost", "ignite", "exhaust", "barrier"]:
+		caster.remove_status_id(id)
+	check(caster.summoner_visuals().is_empty(), "spell markers disappear when their actual statuses end")
+	target.summoners = ["heal", "exhaust"]
+	target.sum_cd = [0.0, 0.0]
+	target.use_summoner(0, target.global_position, -1)
+	check(target.summoner_visuals().has("heal_speed"), "Heal's actual one-second haste drives its healing cue")
+	await frames(8)
+	await shot("heal-on-target", "HEAL  |  Distinct healing cross and green pulse")
+	target.remove_status_id("heal_speed")
+	caster.summoners = ["ignite", "ghost"]
+	caster.sum_cd = [0.0, 0.0]
+	caster.use_summoner(0, target.global_position, target.net_id)
+	world.cam_zoom = 1.0
+	world.camera.zoom = Vector2.ONE
+	await frames(8)
+	await shot("ignite-on-target", "IGNITE  |  Persistent flames without other spell effects")
+	world.cam_zoom = 0.4
+	world.camera.zoom = Vector2.ONE * 0.4
+	await frames(2)
+	await shot("ignite-on-target-zoomed", "IGNITE  |  Flame silhouette and readable label at zoom 0.4")
+	target.remove_status_id("ignite")
+	world.cam_zoom = 1.0
+	world.camera.zoom = Vector2.ONE
 
 
 func shot(name: String, title: String) -> void:

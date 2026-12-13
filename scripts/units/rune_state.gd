@@ -488,6 +488,9 @@ func dealt(t: Unit, amount: float, tags: Dictionary) -> void:
 			state.conqueror_end = now + (2.0 if ranged else 8.0)
 			if (attack or not tags.get("dot", false)) and count("conqueror", 1, 5) == 5 and ready(8010):
 				proc(8010, 0)
+			if int(state.get("conqueror", 0)) > 0:
+				c.world.fx("rune", {"id": 8010, "k": "stacks", "s": c.net_id, "t": c.net_id,
+					"pos": c.global_position, "stacks": int(state.conqueror), "dur": float(state.conqueror_end) - now})
 		if ready(8112) or ready(8231):
 			multi_hit(t, amount, "attack" if attack else slot)
 		if ready(6362) and not tags.get("dot", false):

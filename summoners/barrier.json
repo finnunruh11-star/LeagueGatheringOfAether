@@ -10,6 +10,7 @@
   "effects": [
     {
       "type": "shield",
+      "id": "barrier",
       "target": "self",
       "amount": "87 + 18 * min(level, 18.0)",
       "duration": 2
