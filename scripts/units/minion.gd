@@ -105,7 +105,7 @@ func last_hit_damage(c: Champion) -> float:
 func net_state() -> PackedFloat32Array:
 	var s := super.net_state()
 	for c: Champion in world.champions.values():
-		if c.team != team:
+		if c.team != team and not c.is_bot:
 			s.append_array([c.peer, c.minion_attack_damage(self)])
 	return s
 

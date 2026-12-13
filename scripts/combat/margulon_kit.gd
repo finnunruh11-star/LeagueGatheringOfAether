@@ -84,6 +84,10 @@ static func install(ch: Champion) -> void:
 		# triggers itself) and "attack_override" recovery_min.
 		ch.hooks["perform_attack"] = func(c: Champion, t: Unit, _el: float) -> bool: return _attack(c, t, false)
 		ch.hooks["attack_override"] = func(c: Champion, _t) -> Dictionary: return {"recovery_min": burst_time(c)}
+		ch.hooks["attack_preview"] = func(c: Champion, _t) -> Dictionary:
+			var cfg := _cfg(c)
+			return {"preview_burst": {"shots": maxi(int(_n(cfg, "shots", 4.0)), 1), "time": burst_time(c),
+				"damage": bullet_damage(c, c.stats.crit_chance >= 1.0), "onhit": _n(cfg, "onhit", 0.25)}}
 		any = true
 	# Rank stats themselves come from the generic rules.rank_stats / rank_stats_mult (ShadowKit). With
 	# rules.rank_stats_keep_conversions: true, the stat_conversions (and burst_attack.ap) of a stat that a
@@ -288,6 +292,12 @@ static func _bullet(ch: Champion, info: Dictionary, i: int) -> void:
 	_fx(w, {"k": "shot", "c": ch.net_id, "from": mz, "to": aim + chest, "i": i, "n": int(info.shots)})
 
 
+static func bullet_damage(ch: Champion, crit: bool) -> Dictionary:
+	var cfg := _cfg(ch)
+	return {"physical": _n(cfg, "ad", 0.33) * ch.stats.attack_damage * (ch.stats.crit_damage if crit else 1.0),
+		"magic": _n(cfg, "ap", 0.05) * ch.stats.ability_power * float(ch.get_meta("mg_ap_keep", 1.0))}
+
+
 static func _bullet_hit(ch: Champion, info: Dictionary, u: Unit, i: int) -> bool:
 	if not is_instance_valid(ch):
 		return true
@@ -296,7 +306,6 @@ static func _bullet_hit(ch: Champion, info: Dictionary, u: Unit, i: int) -> bool
 	if (u.is_structure or u.is_ward) and u != target:
 		return false
 	var cfg := _cfg(ch)
-	var ad: float = ch.stats.attack_damage
 	var ap: float = ch.stats.ability_power
 	var first := not bool(info.landed)
 	info.landed = true
@@ -310,10 +319,10 @@ static func _bullet_hit(ch: Champion, info: Dictionary, u: Unit, i: int) -> bool
 	else:
 		crit = ch.stats.crit_chance > 0.0 and randf() < ch.stats.crit_chance
 		hit.crit = crit
-		var phys: float = _n(cfg, "ad", 0.33) * ad * (float(ch.stats.crit_damage) if crit else 1.0)
-		u.take_damage(phys, ch, "physical", hit)
+		var amounts := bullet_damage(ch, crit)
+		u.take_damage(amounts.physical, ch, "physical", hit)
 		# rank_stats_keep_conversions: the AP ratio is divided back by any rank AP multiplier (passive unchanged).
-		var mag := _n(cfg, "ap", 0.05) * ap * float(ch.get_meta("mg_ap_keep", 1.0))
+		var mag: float = amounts.magic
 		var mhit := {"col": Color(0.7, 0.45, 1.0), "proc": true, "dir": hit.dir}
 		# W's bullets (fired by the lock at its target): `w_ap` x AP more, and the magic part also counts as an
 		# ability hit and damage over time ("w", dot) for items and runes; the physical part stays the on-hit attack.

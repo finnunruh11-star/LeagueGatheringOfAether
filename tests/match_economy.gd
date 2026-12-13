@@ -68,6 +68,7 @@ func _ready() -> void:
 	world.started = false
 	test_minion_gold()
 	test_preview()
+	await test_on_hit_preview()
 	test_experience()
 	test_plates()
 	test_bounties()
@@ -212,6 +213,228 @@ func test_preview() -> void:
 	close(before - m.hp, 15, "Sion zombie preview matches the actual guarded and shielded attack")
 	world.champions.erase(sion.peer)
 	world.despawn(sion)
+
+
+func preview_hit(c: Champion, m: Minion, expected: float, label: String, settle := 0.0) -> void:
+	var before := m.hp
+	var source_statuses := c.statuses.duplicate(true)
+	var target_statuses := m.statuses.duplicate(true)
+	var counts := c.trigger_counts.duplicate()
+	var cds := c.trigger_cds.duplicate()
+	var energy := c.energy
+	var predicted := m.last_hit_damage(c)
+	close(predicted, expected, label + " predicts damage")
+	close(m.last_hit_damage(c), predicted, label + " repeated preview is stable")
+	check(c.statuses == source_statuses and m.statuses == target_statuses,
+		label + " never consumes marks, charges or shields")
+	check(c.trigger_counts == counts and c.trigger_cds == cds and c.energy == energy,
+		label + " never advances counters, cooldowns or energy")
+	var delivery = c.hooks.get("attack_delivery")
+	c.hooks["attack_delivery"] = func(ch, victim, amount, crit, attack, pierce) -> bool:
+		if ch.def.get("rules", {}).has("burst_attack"):
+			var info := {"target": victim, "landed": false}
+			for i in int(ch.def.rules.burst_attack.get("shots", 4)):
+				MargulonKit._bullet_hit(ch, info, victim, i)
+		else:
+			ch.land_attack(victim, amount, crit, attack, pierce)
+		return true
+	c.perform_attack(m, 0.0)
+	if settle > 0.0:
+		world.time += settle
+		world._run_scheduled()
+	if delivery == null:
+		c.hooks.erase("attack_delivery")
+	else:
+		c.hooks["attack_delivery"] = delivery
+	close(before - m.hp, predicted, label + " matches an actual launched and landed attack")
+
+
+func test_on_hit_preview() -> void:
+	enemy.teleport(Vector2(7000, 10000))
+	var c: Champion = world.spawn("champion", {"peer": 9410, "team": 0, "character": "wynn",
+		"name": "On-hit preview", "pos": Vector2(3000, 10000)})
+	c.rune_state = null
+	c.stats.attack_damage = 100.0
+	c.stats.ability_power = 100.0
+	c.stats.crit_chance = 0.0
+	c.stats.damage_mult = 1.0
+	var m := minion()
+	m.stats.max_hp = 2000.0
+	m.hp = 2000.0
+	m.stats.armor = 0.0
+	m.stats.magic_resist = 0.0
+	c.items[0] = c.new_instance("sheen")
+	c._rebuild_triggers()
+	preview_hit(c, m, 100.0, "unarmed Sheen")
+	c.trigger("cast", c)
+	var bonus: float = c.base_stats.attack_damage
+	var client := minion()
+	client.puppet = true
+	client.apply_net_state(m.net_state())
+	close(client.last_hit_damage(c), 100.0 + bonus, "guest receives an armed Sheen preview")
+	var bot := world.spawn("champion", {"peer": 9414, "team": 0, "character": "g", "bot": true,
+		"name": "Preview bot", "pos": Vector2(3000, 10000)})
+	bot.is_bot = true
+	client.apply_net_state(m.net_state())
+	check(not client.attack_previews.has(bot.peer), "bot-only minion previews are omitted from replication")
+	world.champions.erase(bot.peer)
+	world.despawn(bot)
+	world.despawn(client)
+	preview_hit(c, m, 100.0 + bonus, "armed Sheen")
+	check(c.find_status("spellblade").is_empty(), "only the actual Sheen hit consumes its empowerment")
+	c.trigger("cast", c)
+	preview_hit(c, m, 100.0, "Sheen still on cooldown")
+	c.statuses.clear()
+	c.trigger_cds.clear()
+	c.items[0] = c.new_instance("nashors_tooth")
+	c._rebuild_triggers()
+	m.stats.armor = 100.0
+	m.stats.magic_resist = 100.0
+	m.add_status({"type": "shield", "time": 10.0, "amount": 60.0, "dtype": "all"}, enemy, "mixed_shield")
+	m.add_status({"type": "shield", "time": 10.0, "amount": 5.0, "dtype": "magic"}, enemy, "magic_shield")
+	preview_hit(c, m, 2.5, "Nashor mixed packets against shared and typed shields")
+	m.statuses.clear()
+	m.stats.armor = 0.0
+	m.stats.magic_resist = 0.0
+	c.items[0] = c.new_instance("kraken_slayer")
+	c.trigger_counts.clear()
+	c._rebuild_triggers()
+	preview_hit(c, m, 100.0, "Kraken first hit")
+	preview_hit(c, m, 100.0, "Kraken second hit")
+	preview_hit(c, m, 260.0, "Kraken third hit")
+	c.items[0] = c.new_instance("blade_of_the_ruined_king")
+	c.trigger_counts.clear()
+	c._rebuild_triggers()
+	m.hp = 400.0
+	var ranged: bool = c.attack_def.get("ranged", false)
+	preview_hit(c, m, 100.0 + 300.0 * (0.09 if ranged else 0.12), "BotRK uses HP left after base attack")
+	c.items[0] = c.new_instance("statikk_shiv")
+	c._rebuild_triggers()
+	m.hp = 1000.0
+	c.energy = 93.0
+	preview_hit(c, m, 100.0, "unready energized attack")
+	c.energy = 94.0
+	preview_hit(c, m, 250.0, "next hit reaches energized threshold")
+	c.items[0] = c.new_instance("titanic_hydra")
+	c._rebuild_triggers()
+	preview_hit(c, m, 100.0 + (4.0 + 0.015 * c.stats.max_hp) * (0.75 if ranged else 1.0),
+		"Titanic primary hit excludes its secondary cone")
+	c.items[0] = c.new_instance("darksteel_talons")
+	c._rebuild_triggers()
+	c.prismatic_owned = ["darksteel_talons"]
+	preview_hit(c, m, 100.0 + float(PrismaticItems.attack_hit_damage(c, "darksteel_talons").amount),
+		"prismatic Talons on-hit")
+	c.items[0] = c.new_instance("fulmination")
+	c._rebuild_triggers()
+	c.prismatic_owned = ["fulmination"]
+	c.energy = 94.0
+	m.hp = 1000.0
+	preview_hit(c, m, 172.0, "Fulmination uses remaining HP without spending energy")
+	c.items[0] = null
+	c.prismatic_owned.clear()
+	c._rebuild_triggers()
+	c.add_status({"type": "buff", "id": "preview_empower", "time": 10.0, "fired": 2,
+		"triggers": [{"on": "attack", "every": 3, "charges": 3, "effects": [
+			{"type": "damage", "amount": 50.0, "damage_type": "magic"}]}]}, c, "preview_empower")
+	preview_hit(c, m, 150.0, "next third status hit consumes its final charge only on actual attack")
+	check(c.find_status("preview_empower").is_empty(), "actual attack exhausts empowered status charges")
+	c.add_status({"type": "buff", "id": "preview_area", "time": 10.0,
+		"triggers": [{"on": "attack", "effects": [
+			{"type": "area", "at": "target", "radius": 200, "filter": "champions", "effects": [
+				{"type": "damage", "amount": 1000.0}]},
+			{"type": "area", "at": "target", "radius": 200, "effects": [
+				{"type": "damage", "amount": 20.0}]}]}]}, c, "preview_area")
+	m.area_damage_taken = 0.5
+	preview_hit(c, m, 110.0, "area on-hit obeys target filters and AoE mitigation")
+	c.statuses.clear()
+	b.stats.damage_mult = 2.0
+	c.add_status({"type": "buff", "id": "preview_ally", "time": 10.0,
+		"triggers": [{"on": "attack", "effects": [{"type": "damage", "amount": 15.0}]}]}, b, "preview_ally")
+	preview_hit(c, m, 130.0, "ally-granted on-hit reads the giver's damage multiplier")
+	b.stats.damage_mult = 1.0
+	c.statuses.clear()
+	m.hp = 1000.0
+	m.area_damage_taken = 1.0
+	c.items[0] = c.new_instance("guinsoos_rageblade")
+	c.items[1] = c.new_instance("nashors_tooth")
+	c.items[2] = c.new_instance("blade_of_the_ruined_king")
+	c._rebuild_triggers()
+	c.add_status({"type": "buff", "id": "guinsoos_rageblade_seething", "time": 3.0,
+		"add_stacks": 3, "max_stacks": 4, "per_add": {"bonus_attack_speed": 0.08}, "per_mult": {}}, c,
+		Effects._key({"id": "guinsoos_rageblade_seething"}, {"caster": c}))
+	for record in c.trig_by_event.attack:
+		if record.tr.has("every"):
+			c.trigger_counts[record.key] = 2
+	var remaining := 1000.0 - 100.0 - 30.0 - 35.0
+	remaining -= minf(remaining * (0.09 if ranged else 0.12), 60.0)
+	remaining -= 30.0 + 35.0
+	remaining -= minf(remaining * (0.09 if ranged else 0.12), 60.0)
+	preview_hit(c, m, 1000.0 - remaining, "Guinsoo echo runs after all original on-hit packets", 0.2)
+	c.items = [null, null, null, null, null, null]
+	c._rebuild_triggers()
+	c.rune_state = RuneState.new(c, {"major": [8005], "minor": [8317], "shards": []})
+	c.rune_state.state.demat_melee = 2
+	preview_hit(c, m, 105.0, "Minion Dematerializer's permanent damage bonus matches real mitigation")
+	world.champions.erase(c.peer)
+	world.despawn(c)
+	var lilly: Champion = world.spawn("champion", {"peer": 9411, "team": 0, "character": "lilly",
+		"name": "Card preview", "pos": Vector2(3000, 10000)})
+	lilly.rune_state = null
+	lilly.set_physics_process(false)
+	lilly.ranks.w = 1
+	lilly.stats.attack_damage = 100.0
+	lilly.stats.ability_power = 0.0
+	lilly.stats.crit_chance = 0.0
+	lilly.stats.damage_mult = 1.0
+	var state := LillyKit._state(lilly)
+	state.phase = "loaded"
+	state.card = "murder"
+	m.hp = 1000.0
+	m.stats.max_hp = 1000.0
+	var card: Dictionary = LillyKit.rules(lilly).cards.cards[state.card]
+	var card_damage := Effects.num(card.effects[0].amount, {"caster": lilly, "target": m,
+		"rank": 1, "_preview_hp": 900.0})
+	preview_hit(lilly, m, 100.0 + card_damage, "loaded Lilly card")
+	check(state.phase != "loaded", "actual Lilly attack, not its preview, consumes the card")
+	await get_tree().physics_frame
+	preview_hit(lilly, m, 100.0, "consumed Lilly card no longer contributes")
+	world.champions.erase(lilly.peer)
+	world.despawn(lilly)
+	var vigil: Champion = world.spawn("champion", {"peer": 9412, "team": 0, "character": "clorinde",
+		"name": "Vigil preview", "pos": Vector2(3000, 10000)})
+	vigil.rune_state = null
+	vigil.stats.crit_chance = 0.0
+	vigil.stats.ability_power = 0.0
+	vigil.stats.damage_mult = 1.0
+	Effects.run([vigil.def.abilities.e.effects[0]], {"caster": vigil, "target": vigil,
+		"char": vigil.char_id, "rank": 1, "src_slot": "e"})
+	vigil._refresh_attack()
+	m.hp = 1000.0
+	preview_hit(vigil, m, 6.0, "Night Vigil replaces, rather than adds to, the base attack")
+	preview_hit(vigil, m, 9.0, "Night Vigil shot is empowered while Bond of Life remains")
+	vigil.statuses.clear()
+	vigil._refresh_attack()
+	check(not vigil.attack_def.has("damage"), "expired Night Vigil restores the normal attack definition")
+	preview_hit(vigil, m, vigil.stats.attack_damage, "expired Night Vigil restores normal preview")
+	world.champions.erase(vigil.peer)
+	world.despawn(vigil)
+	var burst: Champion = world.spawn("champion", {"peer": 9413, "team": 0, "character": "margulon",
+		"name": "Burst preview", "pos": Vector2(3000, 10000)})
+	burst.rune_state = null
+	burst.stats.crit_chance = 0.0
+	burst.stats.attack_damage = 100.0
+	burst.stats.ability_power = 100.0
+	burst.stats.damage_mult = 1.0
+	burst.items[0] = burst.new_instance("nashors_tooth")
+	burst._rebuild_triggers()
+	m.hp = 1000.0
+	var config: Dictionary = burst.def.rules.burst_attack
+	var packet := MargulonKit.bullet_damage(burst, false)
+	var expected: float = int(config.get("shots", 4)) * (float(packet.physical) + float(packet.magic)
+		+ 35.0 * float(config.get("onhit", 0.25)))
+	preview_hit(burst, m, expected, "Margulon's complete burst includes scaled on-hits on each bullet")
+	world.champions.erase(burst.peer)
+	world.despawn(burst)
 
 
 func test_experience() -> void:
@@ -495,6 +718,18 @@ func screenshots() -> void:
 		await RenderingServer.frame_post_draw
 		var image := get_viewport().get_texture().get_image()
 		check(image.save_png(dir.path_join("minion-preview-%d.png" % roundi(crit * 100))) == OK, "save minion preview")
+	a.stats.crit_chance = 0.0
+	a.items[0] = a.new_instance("sheen")
+	a._rebuild_triggers()
+	for armed in [false, true]:
+		if armed:
+			a.trigger("cast", a)
+		caption.text = "%s SHEEN: %.0f damage vs %.0f HP" % ["ARMED" if armed else "UNARMED", m.last_hit_damage(a), m.hp]
+		for i in 8:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		check(get_viewport().get_texture().get_image().save_png(dir.path_join("minion-preview-sheen-%s.png" % armed)) == OK,
+			"save empowered attack preview")
 	var t: Tower = world.spawn("tower", {"team": 1, "pos": Vector2(3300, 10050), "lane": 1, "order": 0})
 	t.set_physics_process(false)
 	t.hp = 3000.0

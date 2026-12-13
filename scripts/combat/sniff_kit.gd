@@ -57,6 +57,7 @@ static func install(ch: Champion) -> void:
 	ch.hooks["ability_cost"] = func(c: Champion, ab: Dictionary, cost: float) -> float: return ability_cost(c, ab, cost)
 	ch.hooks["heal_mult"] = func(c: Champion, ctx: Dictionary) -> float: return heal_mult(c, ctx)
 	ch.hooks["attack_override"] = func(c: Champion, t) -> Dictionary: return attack_override(c, t)
+	ch.hooks["attack_preview"] = ch.hooks["attack_override"]
 	ch.hooks["tip_extra"] = func(c: Champion, slot: String, expanded: bool) -> String: return tip_extra(c, slot, expanded)
 	ch.hooks["bar_mark"] = func(c: Champion, u: Unit) -> float: return bar_mark(c, u)
 	# Red and Black Sniff use the "red" / "black" sprite forms (host and clients: the color is a synced counter).

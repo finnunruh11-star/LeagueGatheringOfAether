@@ -37,34 +37,43 @@ const FORMULA_WORDS := [
 class Env extends RefCounted:
 	var ctx: Dictionary = {}
 
+	func _status(u: Unit, id: String, source = null) -> Dictionary:
+		if ctx.has("_preview_statuses") and ctx._preview_statuses.has(u):
+			for s: Dictionary in ctx._preview_statuses[u]:
+				if (s.get("id", "") == id or s.type == id) and (source == null or s.get("source") == source):
+					return s
+			return {}
+		return u.find_status(id, source)
+
 	func _u(k: String) -> Unit:
 		var u = ctx.get(k)
 		return u if is_instance_valid(u) and u is Unit else null
 
 	func has(id: String) -> bool:
 		var c := _u("caster")
-		return c != null and not c.find_status(id).is_empty()
+		return c != null and not _status(c, id).is_empty()
 
 	func t_has(id: String) -> bool:
 		var t := _u("target")
-		return t != null and (not t.find_status(id, _u("caster")).is_empty() or t.has_status(id))
+		return t != null and (not _status(t, id, _u("caster")).is_empty() \
+			or (not ctx.has("_preview_statuses") and t.has_status(id)))
 
 	func t_has_any(id: String) -> bool:
 		var t := _u("target")
-		return t != null and not t.find_status(id).is_empty()
+		return t != null and not _status(t, id).is_empty()
 
 	func stacks(id: String) -> float:
 		var c := _u("caster")
 		if c == null:
 			return 0.0
-		var s := c.find_status(id)
+		var s := _status(c, id)
 		return float(s.get("stacks", 1)) if not s.is_empty() else 0.0
 
 	func t_stacks(id: String) -> float:
 		var t := _u("target")
 		if t == null:
 			return 0.0
-		var s := t.find_status(id, _u("caster"))
+		var s := _status(t, id, _u("caster"))
 		return float(s.get("stacks", 1)) if not s.is_empty() else 0.0
 
 	func counter(id: String) -> float:
@@ -630,9 +639,9 @@ static func _values(ctx: Dictionary) -> Array:
 		vals[4] = 1.0
 		vals[8] = 1.0
 	if tv:
-		vals[9] = t.hp
+		vals[9] = float(ctx.get("_preview_hp", t.hp))
 		vals[10] = t.stats.max_hp
-		vals[11] = t.stats.max_hp - t.hp
+		vals[11] = t.stats.max_hp - float(vals[9])
 		vals[12] = t.stats.armor
 		vals[35] = t.stats.magic_resist
 		vals[36] = t.mana
@@ -1337,42 +1346,11 @@ static func _area_now(e: Dictionary, ctx: Dictionary, center: Vector2, radius: f
 		else:
 			w.fx("blast", {"pos": center, "radius": radius, "color": col, "angle": angle, "dir": dir, "vfx": str(e.get("vfx", "")),
 				"team": int(ctx.get("team", 0))})
-	var cone := deg_to_rad(angle) * 0.5
-	var filter := str(e.get("filter", ""))
-	var skip = ctx.get("target") if bool(e.get("exclude_target", false)) else null
-	var caster = ctx.get("caster")
 	var targets := []
 	for u in w.query(center, radius, int(ctx.get("team", 0)), str(e.get("affects", "enemies")), bool(e.get("hits_structures", false)),
 			bool(e.get("wards", false))):
-		if u == skip or (bool(e.get("exclude_self", false)) and u == caster):
+		if not area_matches(u, e, ctx, center):
 			continue
-		# "inner_radius": only units at least this far from the center (a ring, e.g. the edge of Ava's E).
-		if e.has("inner_radius") and u.global_position.distance_to(center) < num(e.inner_radius, ctx, 0.0):
-			continue
-		if e.has("outer_cut") and u.global_position.distance_to(center) >= num(e.outer_cut, ctx, INF):
-			continue
-		if angle < 359.0:
-			var to: Vector2 = u.global_position - center
-			if to.length() > u.radius and absf(dir.angle_to(to)) > cone:
-				continue
-		if cross and not _in_cross(u, center, dir, e, ctx):
-			continue
-		match filter:
-			"champions":
-				if not u.is_champion:
-					continue
-			"minions":
-				if not u is Minion:
-					continue
-			"large_minions":
-				if not u is Minion or u.minion_type not in ["siege", "super"]:
-					continue
-			"non_champions":
-				if u.is_champion:
-					continue
-			"summons":
-				if not u is Summon:
-					continue
 		targets.append(u)
 	var max_t := int(num(e.get("max_targets"), ctx, 0.0))
 	match str(e.get("sort", "")):
@@ -1394,6 +1372,30 @@ static func _area_now(e: Dictionary, ctx: Dictionary, center: Vector2, radius: f
 		targets.resize(max_t)
 	for u in targets:
 		run(e.get("effects"), sub(ctx, {"target": u, "pos": center, "origin": center, "aoe": true}))
+
+
+static func area_matches(u: Unit, e: Dictionary, ctx: Dictionary, center: Vector2) -> bool:
+	if (e.get("exclude_target", false) and u == ctx.get("target")) \
+			or (e.get("exclude_self", false) and u == ctx.get("caster")):
+		return false
+	var distance := u.global_position.distance_to(center)
+	if e.has("inner_radius") and distance < num(e.inner_radius, ctx):
+		return false
+	if e.has("outer_cut") and distance >= num(e.outer_cut, ctx, INF):
+		return false
+	var angle := num(e.get("angle"), ctx, 360.0)
+	var dir: Vector2 = ctx.get("dir", Vector2.RIGHT)
+	if angle < 359.0 and distance > u.radius and absf(dir.angle_to(u.global_position - center)) > deg_to_rad(angle) * 0.5:
+		return false
+	if e.get("shape", "") == "cross" and not _in_cross(u, center, dir, e, ctx):
+		return false
+	match str(e.get("filter", "")):
+		"champions": return u.is_champion
+		"minions": return u is Minion
+		"large_minions": return u is Minion and u.minion_type in ["siege", "super"]
+		"non_champions": return not u.is_champion
+		"summons": return u is Summon
+	return true
 
 
 ## "shape": "cross" areas: `arms` (4) arms from the center, turned `rotation` degrees from the aim (45 = an X),

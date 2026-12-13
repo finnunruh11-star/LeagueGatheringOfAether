@@ -238,11 +238,11 @@ func progress() -> float:
 func pre_damage(t: Unit, info: Dictionary, tags: Dictionary) -> void:
 	if t.team == c.team:
 		return
+	if t is Minion:
+		info.amount *= minion_damage_multiplier(t, tags)
+		return
 	if has(8224) and tags.get("ability") == "r": info.amount *= 1.09 if tags.get("aoe", false) else 1.14
 	if has(8339) and c.world.time < 600.0 and (t.is_champion or t is Monster): info.amount *= 0.90
-	if t is Minion:
-		var uses: int = state.get("demat_" + t.minion_type, 0)
-		if uses > 0: info.amount *= 1.03 + 0.01 * uses
 	if not t.is_champion:
 		return
 	if has(8014) and t.hp < t.stats.max_hp * 0.4: info.amount *= 1.10
@@ -255,6 +255,16 @@ func pre_damage(t: Unit, info: Dictionary, tags: Dictionary) -> void:
 	if has(8369) and c.world.time < float(state.get("first_end", 0.0)):
 		c.add_gold(float(info.amount) * 0.08 * (0.35 if c.attack_def.ranged else 0.50))
 		info.amount *= 1.08
+
+
+func minion_damage_multiplier(t: Minion, tags: Dictionary) -> float:
+	var mult := 1.0
+	if has(8224) and tags.get("ability") == "r":
+		mult *= 1.09 if tags.get("aoe", false) else 1.14
+	var uses: int = state.get("demat_" + t.minion_type, 0)
+	if uses > 0:
+		mult *= 1.03 + 0.01 * uses
+	return mult
 
 
 func conqueror_active() -> bool:

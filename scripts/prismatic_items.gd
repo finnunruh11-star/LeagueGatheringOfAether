@@ -150,6 +150,20 @@ static func event(c: Champion, event_name: String, target, extra: Dictionary) ->
 	c.prismatic_busy = was_busy
 
 
+static func attack_hit_damage(c: Champion, id: String) -> Dictionary:
+	match id:
+		"darksteel_talons":
+			return {"amount": (15.0 + 15.0 * (c.level - 1) / 17.0 + 0.2 * maxf(0.0, c.stats.armor - c.base_stats.armor))
+				* (0.5 if c.attack_def.get("ranged", false) else 1.0), "dtype": "true"}
+		"reverberation":
+			return {"amount": 10.0 + 0.015 * maxf(0.0, c.stats.max_hp - c.base_stats.max_hp), "dtype": "magic"}
+	return {}
+
+
+static func fulmination_damage(health: float, champion: bool) -> float:
+	return minf(health * 0.08, INF if champion else 200.0)
+
+
 static func _event(c: Champion, id: String, event_name: String, target, extra: Dictionary) -> void:
 	var s := state(c, id)
 	var enemy: bool = is_instance_valid(target) and target is Unit and target.team != c.team and not target.is_structure
@@ -183,7 +197,7 @@ static func _event(c: Champion, id: String, event_name: String, target, extra: D
 		heal_pair(c, float(target.stats.max_hp) * 0.12, 1200.0)
 	if event_name == "energized" and enemy:
 		if id == "fulmination":
-			damage(c, target, minf(target.hp * 0.08, INF if target.is_champion else 200.0), "magic", id)
+			damage(c, target, fulmination_damage(target.hp, target.is_champion), "magic", id)
 			if int(s.get("previous", 0)) != target.net_id: c.energy = 100.0
 			s.previous = target.net_id
 		if id == "hexbolt_companion": bolt(c, target)
@@ -192,8 +206,11 @@ static func _event(c: Champion, id: String, event_name: String, target, extra: D
 			ItemFx.emit(c, id, "attack", target)
 		match id:
 			"darksteel_talons":
-				damage(c, target, (15.0 + 15.0 * (c.level - 1) / 17.0 + 0.2 * maxf(0.0, c.stats.armor - c.base_stats.armor)) * (0.5 if c.attack_def.get("ranged", false) else 1.0), "true", id)
-			"reverberation": damage(c, target, 10.0 + 0.015 * maxf(0.0, c.stats.max_hp - c.base_stats.max_hp), "magic", id)
+				var hit := attack_hit_damage(c, id)
+				damage(c, target, hit.amount, hit.dtype, id)
+			"reverberation":
+				var hit := attack_hit_damage(c, id)
+				damage(c, target, hit.amount, hit.dtype, id)
 			"mirage_blade":
 				for key in c.SLOTS:
 					if Content._moves_caster(c.def.abilities.get(key, {}).get("effects", [])) or (c.sion != null and key == "r"):

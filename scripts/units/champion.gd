@@ -1586,6 +1586,10 @@ func trigger(event: String, target = null, pos = null, extra := {}, only := "") 
 
 ## Buffs/marks can carry their own "triggers" while they last (e.g. "your next 3 attacks
 ## stun", Ardent Censer). They run as the status' giver, aimed at the event's target.
+static func status_trigger_key(s: Dictionary, index: int) -> String:
+	return "s:%s:%d:%d" % [s.key, int(s.get("trig_sig", 0)), index]
+
+
 func _status_triggers(event: String, target, pos, extra: Dictionary) -> bool:
 	var fired := false
 	for s in statuses.duplicate():
@@ -1596,7 +1600,7 @@ func _status_triggers(event: String, target, pos, extra: Dictionary) -> bool:
 			var tr = trs[j]
 			if not (tr is Dictionary) or str(tr.get("on", "")) != event:
 				continue
-			var key := "s:%s:%d:%d" % [s.key, int(s.get("trig_sig", 0)), j]
+			var key := status_trigger_key(s, j)
 			if trigger_cds.get(key, 0.0) > 0.0:
 				continue
 			if extra.get("is_proc", false) and event in PROC_GUARDED and not tr.get("procs", false):
@@ -2999,55 +3003,9 @@ func attack_damage_against(t) -> float:
 	return dmg
 
 
-## Conservative, side-effect-free preview: no random crits or item/rune trigger execution.
+## Read-only next-hit evaluation, including guaranteed on-hits but never random crits.
 func minion_attack_damage(t: Minion) -> float:
-	if t.dead or t.flags & (F_INVULN | F_STASIS) or t.has_status("invulnerable") or t.has_status("stasis"):
-		return 0.0
-	var a: Dictionary = attack_def
-	var ctx := attack_ctx(t, a)
-	var amount := attack_damage_against(t)
-	if a.has("damage"):
-		amount = maxf(Effects.num(a.damage, ctx, amount), 0.0)
-	amount *= float(a.get("damage_mult", 1.0))
-	if bool(a.get("aoe", false)):
-		amount *= t.area_damage_taken
-	if stats.crit_chance >= 1.0:
-		amount *= stats.crit_damage
-	var dtype := attack_damage_type(t, a)
-	amount = _preview_minion_damage(t, amount, dtype)
-	var bonus := 0.0
-	if sion != null and sion.form == SionKit.ZOMBIE:
-		bonus = _preview_minion_damage(t, minf(t.stats.max_hp * 0.1, 75.0), "physical")
-	for status in t.statuses:
-		if status.type != "shield":
-			continue
-		var protection := float(status.amount)
-		var shield_type := str(status.get("dtype", "all"))
-		if shield_type in ["all", dtype]:
-			var absorbed := minf(protection, amount)
-			amount -= absorbed
-			protection -= absorbed
-		if shield_type in ["all", "physical"]:
-			bonus = maxf(bonus - protection, 0.0)
-	return amount + bonus
-
-
-func _preview_minion_damage(t: Minion, amount: float, dtype: String) -> float:
-	var guard := t.find_status("guard")
-	if dtype != "true" and not guard.is_empty():
-		amount = maxf(amount - float(guard.get("flat", 0.0)), 0.0)
-	amount *= float(stats.get("damage_mult", 1.0)) * float(t.stats.get("damage_taken_mult", 1.0))
-	if not t.find_status("press_the_attack").is_empty():
-		amount *= 1.12
-	var mitigation := 1.0
-	if dtype == "physical":
-		mitigation = t._mitigation(t.stats.armor, self, true)
-	elif dtype == "magic":
-		mitigation = t._mitigation(t.stats.magic_resist, self, false)
-	amount *= mitigation
-	if dtype != "true" and not guard.is_empty():
-		amount *= float(guard.get("cut", 1.0))
-	return maxf(amount, 0.0)
+	return MinionAttackPreview.new(self, t).damage()
 
 
 func attack_damage_type(t, ad: Dictionary) -> String:
