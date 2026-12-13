@@ -35,11 +35,28 @@ func _ready() -> void:
 	test_items()
 	test_native_items()
 	test_level_cap()
+	test_respawn_and_roles()
 	if shots != "":
 		await capture()
 	world.shutdown()
 	print("[twisted_treeline] ", "FAIL" if failed else "PASS")
 	get_tree().quit(1 if failed else 0)
+
+
+func test_respawn_and_roles() -> void:
+	var old_time := world.time
+	world.time = 0.0
+	for sample in [[1, 6.0], [6, 16.0], [7, 21.0], [8, 27.5], [18, 52.5]]:
+		check(is_equal_approx(world.respawn_time(sample[0]), sample[1]), "historical level death timer " + str(sample[0]))
+	world.time = 930.0
+	check(is_equal_approx(world.respawn_time(18), 52.5 * 1.00425), "death timer grows after first completed half-minute")
+	world.time = 6000.0
+	check(is_equal_approx(world.respawn_time(18), 52.5 * 1.5), "historical time factor caps at fifty percent")
+	world.time = old_time
+	var roles := world._assign_roles({-702: {"team": 0, "bot": true, "position": "adc"},
+		-701: {"team": 0, "bot": true, "position": "top"}, -703: {"team": 0, "bot": true, "position": "jungle"}})
+	check(roles[-701].lane == 0 and roles[-702].lane == 1 and roles[-703].lane == -1,
+		"Treeline honors explicit top, bottom and jungle assignments")
 
 
 func test_terrain() -> void:

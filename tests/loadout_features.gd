@@ -4,6 +4,12 @@ var failed := false
 var shots := ""
 var world: World
 
+class LocalSight extends FogOfWar:
+	func point_visible(p: Vector2, _team: int) -> bool:
+		return p.x < 100.0
+	func sees(u: Unit, team: int) -> bool:
+		return u.team == team or u.global_position.x < 100.0
+
 
 func check(value: bool, message: String) -> void:
 	if not value:
@@ -32,6 +38,7 @@ func _ready() -> void:
 	test_items()
 	test_statuses()
 	test_terrain()
+	await test_clarity()
 	await capture_world()
 	world.shutdown()
 	main_scene.queue_free()
@@ -69,6 +76,13 @@ func _ready() -> void:
 				"defense shards are visible without scrolling")
 	editor._change_tree("primary", "Domination")
 	await get_tree().process_frame
+	check(editor._row("Domination", 3, []).size() == 5,
+		"all five Hunter runes are visible without enabling a hidden legacy option")
+	editor._hovered = Runes.row("Domination", 3).filter(func(choice): return choice[0] == 8134)[0]
+	editor._expanded_info = true
+	editor._show_description()
+	check(editor.description.text.contains("Patch") and editor.description.text.contains("Ingenious Hunter"),
+		"Shift detail view shows the hovered rune's historical values and patch")
 	editor._select("major", 0, 6362)
 	editor.show_legacy = true
 	editor._refresh()
@@ -91,6 +105,8 @@ func _ready() -> void:
 		var settings := SettingsMenu.new()
 		add_child(settings)
 		await screenshot("settings")
+		settings.find_children("*", "TabContainer", true, false)[0].current_tab = 4
+		await screenshot("audio-options")
 	print("[loadout_features] ", "FAIL" if failed else "PASS", " (", Game.characters.size(), " champions)")
 	get_tree().quit(1 if failed else 0)
 
@@ -231,6 +247,81 @@ func test_terrain() -> void:
 		"destroyed turret base still physically blocks terrain movement")
 
 
+func test_clarity() -> void:
+	var c := world.local_champion
+	var old_zoom := world.camera.zoom
+	for zoom in [1.0, 0.4]:
+		world.camera.zoom = Vector2.ONE * zoom
+		c._process(0.0)
+		check(is_equal_approx(c.overlay.scale.x * zoom, 1.0), "health bars keep their screen size at zoom " + str(zoom))
+		check(is_equal_approx(c.overlay.position.y + c.bar_top() * c.overlay.scale.y, c.bar_top() - c.lift),
+			"zoom compensation keeps the health bar anchored above its unit")
+	world.camera.zoom = old_zoom
+	world.hud.inspected_unit = c
+	world.hud._update_inspection()
+	check(world.hud.inspect_portrait.texture != null and is_equal_approx(world.hud.inspect_hp.value, c.hp),
+		"inspection HUD shows a portrait and live health bar")
+	check(is_equal_approx(world.hud.inspect_mana.value, c.mana), "inspection HUD shows live mana")
+	var old_animation := c.anim_act
+	var old_windup := c.anim_windup
+	var old_span := c.anim_span
+	c.anim_act = Unit.ANIM_ATTACK
+	c.anim_windup = 0.08
+	c.anim_span = 0.12
+	check(c._action_frame({"frames": 20, "fps": 10.0, "hit": -1}, 0.21) == -1.0,
+		"unmarked attack animation finishes within a fast attack's action span")
+	c.anim_act = old_animation
+	c.anim_windup = old_windup
+	c.anim_span = old_span
+	var real_fog := world.fog
+	var local_sight := LocalSight.new()
+	world.fog = local_sight
+	check(not world._fx_visible("blast", {"s": c.net_id, "p": Vector2(200, 0)}),
+		"allied casts outside sight do not reveal their remote impact")
+	check(world._fx_visible("blast", {"p": Vector2(50, 0)}), "cast inside sight remains visible")
+	check(world._fx_visible("sight", {"team": world.local_team, "p": Vector2(200, 0)}),
+		"friendly vision effects still update sight through fog")
+	var ring := Fx.new()
+	ring.setup("ring", {"pos": Vector2(50, 0)})
+	world.fx_layer.add_child(ring)
+	ring._process(0.0)
+	check(ring.visible, "persistent procedural effect starts visible inside sight")
+	ring.d.pos = Vector2(200, 0)
+	ring._process(0.0)
+	check(not ring.visible, "persistent procedural effect disappears after leaving sight")
+	ring.queue_free()
+	world.muted_peers[-888] = true
+	check(not world._fx_visible("emote", {"peer": -888, "s": c.net_id, "p": Vector2(50, 0)}),
+		"muted emotes are suppressed even when their champion is visible")
+	world.muted_peers.erase(-888)
+	var enemy: Unit = world.spawn("champion", {"character": "sion", "peer": -888, "team": 1 - c.team, "pos": Vector2(200, 0)})
+	check(not world._fx_visible("emote", {"s": enemy.net_id, "p": Vector2(50, 0), "peer": -888}),
+		"emote above a hidden champion cannot leak through a visible offset")
+	world.fog = real_fog
+	local_sight.free()
+	world.champions.erase(-888)
+	world.despawn(enemy)
+	var old_prefs := Game.prefs.duplicate(true)
+	Game.prefs.master_volume = 0.5
+	Game.prefs.sfx_volume = 0.25
+	Game.prefs.ping_volume = 0.75
+	Game.prefs.audio_muted = true
+	Game.apply_audio_settings()
+	check(AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")), "audio mute applies to Master")
+	check(is_equal_approx(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("SFX")), linear_to_db(0.25)),
+		"sound effects volume applies to its own bus")
+	check(is_equal_approx(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Pings")), linear_to_db(0.75)),
+		"ping volume is independent")
+	Game.prefs = old_prefs
+	Game.apply_audio_settings()
+	var settings := SettingsMenu.new()
+	add_child(settings)
+	check(settings.find_children("*", "TabContainer", true, false)[0].get_tab_count() == 6,
+		"settings are split into six usable tabs including Audio")
+	settings.queue_free()
+	await get_tree().process_frame
+
+
 func capture_world() -> void:
 	var c := world.local_champion
 	world.hud.center_label.hide()
@@ -243,11 +334,31 @@ func capture_world() -> void:
 			break
 	world.hud.inspected_unit = c
 	c.recompute_stats()
+	var preview: Minion
 	if not shots.is_empty():
+		var index := 0
+		for kind in ["melee", "ranged", "siege"]:
+			var m: Minion = world.spawn("minion", {"team": 1 - c.team, "type": kind, "lane": 0,
+				"pos": world.map.nearest_open(c.global_position + Vector2(-100 + index * 100, -160))})
+			m.hp = m.stats.max_hp * 0.6
+			preview = m
+			index += 1
+		world.fog._collect(world.local_team)
+		world.fog._compute(world.local_team)
 		for i in 4:
 			await get_tree().process_frame
 		Input.warp_mouse(c.overlay.get_global_transform_with_canvas() * c.status_rect(0).get_center())
 	await screenshot("classic-turrets-and-status")
+	var old_camera_zoom := world.cam_zoom
+	world.cam_zoom = 0.4
+	world.camera.zoom = Vector2.ONE * world.cam_zoom
+	await screenshot("zoomed-out-health")
+	world.cam_zoom = old_camera_zoom
+	world.camera.zoom = Vector2.ONE * world.cam_zoom
+	if preview != null:
+		world.hud.inspected_unit = preview
+		await screenshot("minion-attack-preview")
+		world.hud.inspected_unit = c
 	check(world.hud.bar.get_global_rect().end.x + 8 <= world.hud.minimap.get_global_rect().position.x,
 		"HUD does not overlap minimap at native resolution")
 	if shots.is_empty():

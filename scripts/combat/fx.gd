@@ -29,7 +29,10 @@ func _process(delta: float) -> void:
 		var u = Game.world.entities.get(int(d.follow))
 		if is_instance_valid(u) and u is Node2D:
 			d.pos = u.global_position
-	queue_redraw()
+	if is_instance_valid(Game.world):
+		visible = Game.world._fx_visible(kind, d)
+	if visible:
+		queue_redraw()
 
 
 func _enemy_telegraph() -> bool:

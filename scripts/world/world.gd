@@ -1434,14 +1434,19 @@ func _fx_visible(kind: String, data: Dictionary) -> bool:
 		return true
 	if fog == null or not fog.enabled or ended or kind in ["kill", "announce", "notice", "gold", "buy", "rankup", "click"]:
 		return true
-	if data.has("team") and int(data.team) == local_team:
+	if kind == "sight" and int(data.get("team", -1)) == local_team:
 		return true
+	var attached := false
+	var attached_visible := false
 	for k in ["s", "v"]:
 		var id = data.get(k)
 		if (id is int or id is float) and int(id) != 0:
 			var e = entities.get(int(id))
-			if e is Unit and e.team == local_team:
-				return true
+			if e is Unit:
+				attached = true
+				attached_visible = attached_visible or can_see(e, local_team)
+	if kind == "emote" and attached and not attached_visible:
+		return false
 	var any := false
 	for k in ["p", "pos", "from", "to"]:
 		var v = data.get(k)
@@ -1449,7 +1454,7 @@ func _fx_visible(kind: String, data: Dictionary) -> bool:
 			any = true
 			if fog.point_visible(v, local_team):
 				return true
-	return not any
+	return not any and (attached_visible or not attached)
 
 
 ## Stealthed units are revealed when an enemy champion is very close; stealthed wards only by
@@ -1467,6 +1472,13 @@ func _revealed(u: Unit, viewer_team: int) -> bool:
 
 
 func respawn_time(level: int) -> float:
+	if treeline != null:
+		var lv := clampi(level, 1, 18)
+		var base := 4.0 + 2.0 * lv if lv <= 6 else (21.0 if lv == 7 else 7.5 + 2.5 * lv)
+		var factor := minf(maxf(floorf((time - 900.0) / 30.0), 0.0), 30.0) * 0.00425
+		factor += minf(maxf(floorf((time - 1800.0) / 30.0), 0.0), 30.0) * 0.003
+		factor += maxf(floorf((time - 2700.0) / 30.0), 0.0) * 0.0145
+		return base * (1.0 + minf(factor, 0.5))
 	return 3.0 if map.lane_count() == 0 else 4.0 + 1.25 * level
 
 

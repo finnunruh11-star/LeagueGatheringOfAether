@@ -3290,8 +3290,8 @@ func _draw_overlay(n: Node2D) -> void:
 			var preview_color := Color("fff2a0") if lethal else Color("f0b866")
 			n.draw_rect(Rect2(mark, top, maxf(hw - w * after, 0.0), h), preview_color)
 			if world.hud != null and world.hud.inspected_unit == self:
-				n.draw_string(ThemeDB.fallback_font, Vector2(x, top + h + 14), "-%d HP / attack" % roundi(damage),
-					HORIZONTAL_ALIGNMENT_CENTER, w, 12, preview_color)
+				n.draw_string(ThemeDB.fallback_font, Vector2(-70, top + h + 14), "-%d HP / attack" % roundi(damage),
+					HORIZONTAL_ALIGNMENT_CENTER, 140, 11, preview_color)
 	if is_instance_valid(lc) and lc != self and lc.hooks.has("bar_mark"):
 		var mv := float(lc.hooks.bar_mark.call(lc, self))
 		if mv > 0.0:

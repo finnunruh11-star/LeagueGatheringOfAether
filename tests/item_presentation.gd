@@ -123,6 +123,8 @@ func test_icons() -> void:
 func test_effects() -> void:
 	var target: Champion = world.spawn("champion", {"peer": 9850, "team": 1, "character": "g",
 		"pos": champion.global_position + Vector2(180, 0)})
+	world.fog._collect(world.local_team)
+	world.fog._compute(world.local_team)
 	for id in PrismaticItems.MYTHICS_1124 + PrismaticItems.CATALOG.keys():
 		var before := target.hp
 		ItemFx.emit(champion, id, "fixture", target)
