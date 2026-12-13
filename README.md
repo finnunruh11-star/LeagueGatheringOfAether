@@ -37,7 +37,9 @@ Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
 - Champion select now has portrait-based team cards, highlighted picks and explicit
   **Lock in**. Everyone locks in before the host starts. Random-card maps retain their draft.
 - **Runes** opens primary/secondary path icons and selectable rows, with selected-state
-  highlighting, descriptions and a separate **Legacy runes** toggle.
+  highlighting and all current/historical choices, including all five Hunter runes.
+  Hover for a summary; hold **Shift** for detailed values and patch information.
+  Rune panels scroll independently; the three stat-shard rows remain visible.
 - Every loaded champion has at least **three rune pages and three six-item builds**.
   Class-specific plans cover bruisers, marksmen, mages, assassins, tanks and supports;
   authored champion builds remain available (including Link's AD/AP and Sion's siege).
@@ -66,9 +68,30 @@ Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
   buffs and permanent objectives are included; visible non-owner status details
   replicate to guests. Right-click inspects units while keeping attack/move behavior;
   right-click an allied Herald to ride it.
+- Health/status bars keep their screen size when zooming out, with heavier 1000-HP
+  divisions. Minion attack previews fill the actual HP removed, not a lethal threshold.
+  Inspection includes a portrait and live HP/mana bars. The bottom HUD shows enemy
+  visibility and the gold still needed for the next planned item; **funded** means
+  enough gold, not that inventory, location or purchase restrictions are satisfied.
+- **Settings** has Display, Accessibility, Gameplay, Camera, Audio and Keys tabs.
+  Audio separates Master, champion/sound effects, team pings and announcements.
+  **Tab** exposes M/X buttons to mute/unmute each player's pings and emotes locally;
+  combat sounds remain audible. Bots send rate-limited tactical pings, emote after
+  kills and respond to nearby human team pings without adding personality presets.
+- Available abilities buffer through the champion's own action/recovery animation;
+  long cooldowns are not queued. Melee bot execution preserves committed attacks,
+  and cannon minions skip inaccessible allied-turret lane waypoints. Shared bot
+  threat lists are cached once per physics frame; historical item processing runs
+  only for owned Treeline-exclusive items, without redundant stat rebuilds.
+  Three-minute native bot runs were checked; occasional rendering/cold-start
+  spikes remain, so this is not a claim that all stutter has been eliminated.
+- Affordable item prices are brighter; active items have a gold inset and **A**
+  badge. Tiamat/Ravenous cleave circles and Titanic's cone show their gameplay area.
+  Positional spell effects require local sight; persistent procedural effects recheck
+  fog visibility. Leaving a match while dead immediately clears the grayscale layer.
 
 Focused feature checks:
-`godot_console --headless --fixed-fps 60 --path . res://tests/loadout_features.tscn --quit-after 2400`
+`godot_console --headless --max-fps 120 --path . res://tests/loadout_features.tscn --quit-after 3600`
 and
 `godot_console --headless --fixed-fps 60 --path . res://tests/rift_objectives.tscn --quit-after 2400`.
 
@@ -604,18 +627,28 @@ The map now reconstructs its final **9.22** version, before removal:
   attacks with resistance corrosion, web pulls and warned line slams.
   Living allies receive three minutes of **Crest of Crushing Wrath**: ghosting,
   empowered nearby minions and enemy-minion fear. The crest is lost on death.
-- **Historical shop:** 161 map-available items with official 9.22 prices, recipes,
-  sell values and base stats; no Mythics, Prismatics or modern jungle pets.
-  Wooglet's Witchcap, Moonflair Spellblade, Lord Van Damm's Pillager and all nine
-  Timeworn support items have functional actives/passives/quests and original artwork.
-  Old quick-charge mana items, jungle enchantments, Smite charges and major changed
-  common-item passives are map-scoped. Autobuy/bot plans translate unavailable items.
+- **Shared shop (intentional customization):** the normal item catalog, including
+  Mythics and Prismatics, plus Wooglet's Witchcap, original legendary Moonflair
+  Spellblade, Lord Van Damm's Pillager and all nine Timeworn support items.
+  Shared items keep their normal stats/effects and are not processed a second time
+  by the historical item helper; champion builds no longer substitute old items.
+  Corrupting Potion uses its high-health **5.22 launch** version in every mode:
+  150 HP/50 mana over 12 seconds and 15-30 level-scaled burn damage.
 - **Map rules:** 850 starting gold, waves at 0:45, ordinary camps at 1:05 and
   75-second full-clear respawns; historical XP progression, 40% CDR cap (45% with
   Cosmic Insight), turret stats/backdoor defenses and global turret rewards.
   Custom last-hit-assist/shared-minion-gold rules are disabled here.
   Arcane Sweeper replaces ward trinkets. Bots can capture safe, unlocked altars.
+  Bot positions offer **Top / Jungle / Bottom**; old Mid/Support choices map to Bottom.
   No Dragon, Baron, Herald, grubs, river shrines or plants belonged to this map.
+- **Death timers:** the [archived 2019 League curve](https://wiki.leagueoflegends.com/en-us/Death?oldid=2856248)
+  replaces the overly short generic timer on Treeline only: 6-16 seconds at levels
+  1-6, 21 at level 7, and 27.5-52.5 at levels 8-18, with the historical late-game
+  increase capped at 50%. The source does not independently establish a
+  Treeline-exclusive formula, so this is not claimed as an exact TT-only match.
+- **Brush reference limitation:** existing brush polygons remain unchanged.
+  Available minimaps/overview images do not establish exact pre-removal brush
+  boundaries; a verified 1:1 reconstruction is still outstanding.
 
 The champion level cap is **18** here (including practice level-ups), without
 changing the other maps' level cap. Per-level monster health/AD comes from the
