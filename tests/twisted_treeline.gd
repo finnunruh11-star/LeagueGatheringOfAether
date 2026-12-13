@@ -62,7 +62,8 @@ func test_respawn_and_roles() -> void:
 func test_terrain() -> void:
 	var map := world.map
 	for point in [Vector2(2960, 2840), Vector2(6000, 1440), Vector2(6000, 2800),
-			Vector2(6000, 3920), Vector2(4440, 4240), Vector2(3600, 4240)]:
+			Vector2(6000, 3920), Vector2(4440, 4240), Vector2(3600, 4240),
+			Vector2(1400, 2800), Vector2(3280, 1560), Vector2(4750, 3340)]:
 		check(map.blocked_at(point), "reference wall/island is solid at " + str(point))
 	for point in [Vector2(6000, 800), Vector2(6000, 2080), Vector2(6000, 3240),
 			Vector2(6000, 4600), Vector2(5360, 4120), Vector2(4840, 2440)]:
@@ -84,14 +85,38 @@ func test_terrain() -> void:
 		for camp in map.camps:
 			check(not map.blocked_at(camp.pos, 160.0), "entire camp clearing is outside terrain")
 			for sample in 16:
-				check(not map.blocked_at(camp.pos + Vector2.from_angle(TAU * sample / 16.0) * 160.0),
-					"camp clearing perimeter is outside terrain")
+				var point: Vector2 = camp.pos + Vector2.from_angle(TAU * sample / 16.0) * 160.0
+				check(not map.blocked_at(point),
+					"%s camp clearing perimeter is outside terrain at %s" % [camp.kind, point])
 			check(not map.find_path(map.spawns[team], camp.pos).is_empty(), "both bases can reach every jungle camp")
 	check(map.rivers.is_empty() and map.plants.is_empty(), "no river or special plants")
 	for i in map.polys.size():
 		check(not Geometry2D.triangulate_polygon(map.polys[i]).is_empty(), "wall polygon triangulates for collision and minimap: %d" % i)
 	for brush in map.brushes:
 		check(not map.blocked_at(GameMap._box(brush).get_center()), "brush is accessible rather than inside terrain")
+		for i in brush.size():
+			for sample in 9:
+				check(not map.blocked_at(brush[i].lerp(brush[(i + 1) % brush.size()], sample / 8.0)),
+					"reference brush contour stays outside collision terrain")
+	for point in [Vector2(3830, 1660), Vector2(4270, 1810), Vector2(5410, 2390),
+			Vector2(4080, 3290), Vector2(5120, 3300), Vector2(3410, 3710),
+			Vector2(4020, 3990), Vector2(6000, 4360)]:
+		check(map.brush_at(point) > 0 and map.brush_at(map.mirror_point(point)) > 0,
+			"image-guided brush placement is present on both teams' sides: " + str(point))
+	for point in [Vector2(3520, 1400), Vector2(3720, 4780), Vector2(6000, 4850),
+			Vector2(3540, 3000), world.treeline.relic_pos]:
+		check(map.brush_at(point) == 0, "old guessed brush does not hide the reference's open ground: " + str(point))
+	check(map.brush_at(Vector2(3830, 1660)) != map.brush_at(Vector2(4270, 1810)),
+		"the two upper-camp brush clumps are separate visibility zones")
+	check(map.brush_at(world.treeline.altars[0].pos) == 0
+		and map.brush_at(Vector2(6000, 4360)) > 0,
+		"altar pad stays visible while the southern island brush actually hides units")
+	for team in 2:
+		for point in [Vector2(980, 1720), Vector2(980, 4020), world.treeline.altars[0].pos,
+				Vector2(4020, 3990)]:
+			var destination: Vector2 = point if team == 0 else map.mirror_point(point)
+			check(not map.find_path(map.spawns[team], destination).is_empty(),
+				"fountain crescent preserves both exits and jungle access")
 
 
 func test_structures() -> void:
@@ -495,7 +520,30 @@ func capture() -> void:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	check(get_viewport().get_texture().get_image().save_png(shots.path_join("twisted-treeline-overview.png")) == OK, "save native map overview")
+	names.draw_func = func(canvas):
+		var transform := get_viewport().get_canvas_transform()
+		for polygon in world.map.polys:
+			var outline: PackedVector2Array = transform * polygon
+			outline.append(outline[0])
+			canvas.draw_polyline(outline, Color("a5b2c8"), 2.0, true)
+		for polygon in world.map.brushes:
+			var outline: PackedVector2Array = transform * polygon
+			canvas.draw_colored_polygon(outline, Color("61e5a466"))
+			outline.append(outline[0])
+			canvas.draw_polyline(outline, Color("61e5a4"), 2.0, true)
+	names.queue_redraw()
+	for i in 3: await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	check(get_viewport().get_texture().get_image().save_png(shots.path_join("treeline-reference-contours.png")) == OK,
+		"save actual collision and brush contours over native artwork")
 	labels.queue_free()
+	world.cam_zoom = 0.6
+	world.camera.zoom = Vector2.ONE * world.cam_zoom
+	world.camera.position = Vector2(1520, 2800)
+	for i in 8: await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	check(get_viewport().get_texture().get_image().save_png(shots.path_join("treeline-fountain-crescent.png")) == OK,
+		"save reference fountain wall with both open exits")
 	world.cam_zoom = 0.8
 	world.camera.zoom = Vector2.ONE * world.cam_zoom
 	world.camera.position = Vector2(4200, 2760)
