@@ -34,6 +34,7 @@ func _ready() -> void:
 func _host(port: int) -> void:
 	if not _check(Game.host(port).is_empty(), "host opened"):
 		return
+	print("[suggestions] hosting")
 	_open_lobby()
 	var loader = Game.CharacterSuggestions
 	_check(loader.inspect(ID, {"character.json": "[]".to_utf8_buffer()}).has("error"), "reject invalid JSON")
@@ -95,7 +96,8 @@ func _guest(port: int, late: bool) -> void:
 	if not late:
 		await _wait_for(func(): return Game.suggestion_status.contains("available"), "guest notified of approval")
 		_lobby._pick(ID)
-	await _wait_for(func(): return Game.in_match, "match started with synchronized roster")
+	if await _wait_for(func(): return Game.in_match, "match started with synchronized roster"):
+		await _wait_for(func(): return not Game.in_match, "host finished the synchronized session")
 
 
 func _open_lobby() -> void:

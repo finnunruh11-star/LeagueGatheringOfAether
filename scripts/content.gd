@@ -1330,7 +1330,7 @@ static func _sheet(def: Dictionary, file: String):
 		rec.file_size = def.pack.deferred[file].size
 		rec.preview_stamp = def.id + file + str(rec.file_size) + str(FileAccess.get_modified_time(rec.path))
 	else:
-		rec.preview_stamp = def.id + file + str(bytes.hash())
+		rec.preview_stamp = def.id + file + str(hash(bytes))
 	if rec.size.x > 0 and rec.size.y > 0:
 		rec.tex = ImageTexture.new()
 	else:
