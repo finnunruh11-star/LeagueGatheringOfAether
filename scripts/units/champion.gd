@@ -1565,8 +1565,10 @@ func trigger(event: String, target = null, pos = null, extra := {}, only := "") 
 			ctx.i = trigger_counts[r.key]
 			if int(trigger_counts[r.key]) % maxi(int(Effects.num(tr.every, ctx, 1.0)), 1) != 0:
 				continue
-		if tr.has("chance") and randf() > Effects.num(tr.chance, ctx, 1.0):
-			continue
+		if tr.has("chance"):
+			var chance := Effects.num(tr.chance, ctx, 1.0)
+			if chance <= 0.0 or randf() > chance:
+				continue
 		trigger_cds[r.key] = Effects.num(tr.get("cooldown", 0.0), ctx, 0.0) * (100.0 / (100.0 + stats.item_haste) if is_item else 1.0)
 		if r.src == "guardian_angel" and has_page_rune(8324):
 			trigger_cds[r.key] *= 0.85
@@ -1624,6 +1626,10 @@ func _status_triggers(event: String, target, pos, extra: Dictionary) -> bool:
 			s.fired = int(s.get("fired", 0)) + 1
 			if tr.has("every") and int(s.fired) % maxi(int(Effects.num(tr.every, ctx, 1.0)), 1) != 0:
 				continue
+			if tr.has("chance"):
+				var chance := Effects.num(tr.chance, ctx, 1.0)
+				if chance <= 0.0 or randf() > chance:
+					continue
 			trigger_cds[key] = Effects.num(tr.get("cooldown", 0.0), ctx, 0.0)
 			_trigger_depth += 1
 			Effects.run(tr.get("effects"), ctx)

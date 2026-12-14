@@ -49,6 +49,7 @@ var sight_rows := 1
 ## Temporary walls (the "wall" effect, Nad's W): id -> {center, axis, half (half length, half thickness), cells}.
 ## They block pathing like terrain while they stand; their collision bodies belong to the wall entity.
 var temp_walls := {}
+var path_revision := 0
 var _temp_cells := {}          # pathing cell -> number of temporary walls covering it
 var _temp_next := 1
 ## For has_los, which is asked thousands of times while a long path is straightened:
@@ -478,12 +479,28 @@ func is_wall(p: Vector2) -> bool:
 
 
 func wall_distance(from: Vector2, dir: Vector2, length: float) -> float:
-	var count := maxi(ceili(length / 4.0), 1)
-	for i in range(count + 1):
-		var distance := length * i / count
-		if is_wall(from + dir * distance):
-			return distance
-	return INF
+	if blocked_at(from):
+		return 0.0
+	var to := from + dir * length
+	var distance := _boundary_distance(from, to, PackedVector2Array([
+		Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)]))
+	for r in walls:
+		distance = minf(distance, _boundary_distance(from, to, PackedVector2Array([
+			r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])))
+	for poly in polys:
+		distance = minf(distance, _boundary_distance(from, to, poly))
+	for wall in temp_walls.values():
+		distance = minf(distance, _boundary_distance(from, to, rect_poly(wall.center, wall.axis, wall.half)))
+	return distance
+
+
+static func _boundary_distance(from: Vector2, to: Vector2, poly: PackedVector2Array) -> float:
+	var distance := INF
+	for i in poly.size():
+		var hit = Geometry2D.segment_intersects_segment(from, to, poly[i], poly[(i + 1) % poly.size()])
+		if hit is Vector2:
+			distance = minf(distance, from.distance_to(hit))
+	return distance
 
 
 ## Adds a temporary wall to the pathing grid: a rectangle around `center` running along the unit vector
@@ -505,6 +522,7 @@ func add_temp_wall(center: Vector2, axis: Vector2, half: Vector2) -> int:
 				_block(c, true)
 			cells.append(c)
 	temp_walls[id] = {"center": center, "axis": axis, "half": half, "cells": cells}
+	path_revision += 1
 	return id
 
 
@@ -513,6 +531,7 @@ func remove_temp_wall(id: int) -> void:
 	if w == null:
 		return
 	temp_walls.erase(id)
+	path_revision += 1
 	for c in w.cells:
 		_temp_cells[c] -= 1
 		if _temp_cells[c] <= 0:
@@ -637,10 +656,14 @@ func _find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
 		return PackedVector2Array([to])
 	var fc := _nearest_open_cell(cell_of(from))
 	var tc := cell_of(to)
+	if astar.is_point_solid(fc) or astar.is_point_solid(tc):
+		return PackedVector2Array()
 	var pts := astar.get_point_path(fc, tc, true)
 	if pts.is_empty():
-		return PackedVector2Array([to])
-	pts[pts.size() - 1] = to
+		return PackedVector2Array()
+	# A partial path ends at the reachable frontier, not across the blocking terrain.
+	if pts[pts.size() - 1].is_equal_approx(astar.get_point_position(tc)):
+		pts[pts.size() - 1] = to
 	var out := PackedVector2Array()
 	var cur := from
 	var i := 0
@@ -648,6 +671,8 @@ func _find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
 		var j := pts.size() - 1
 		while j > i and not has_los(cur, pts[j]):
 			j -= 1
+		if not has_los(cur, pts[j]):
+			break
 		out.append(pts[j])
 		cur = pts[j]
 		i = j + 1

@@ -137,6 +137,7 @@ var forced = null
 var path := PackedVector2Array()
 var path_goal := Vector2.INF
 var path_timer := 0.0
+var _path_revision := -1
 var facing := 1.0
 var face_angle := 0.0       # where the unit looks (radians); picks the row of directional sprites
 var anim := ANIM_IDLE
@@ -211,6 +212,7 @@ var _oneshot := ""          # spawn / hurt / fidget / enter@<set> / exit@<set>
 var _shown_set := ""
 var _idle_t := 0.0
 var _fidget_at := 9.0
+static var _visual_rng := RandomNumberGenerator.new()
 var _move_phase := 0.0
 var _was_dead := false
 var _vis_pos := Vector2.INF
@@ -274,7 +276,7 @@ func _ready() -> void:
 			_fade.texture_filter = sprite.texture_filter
 			_fade.visible = false
 			add_child(_fade)
-		_fidget_at = randf_range(7.0, 12.0)
+		_fidget_at = _visual_rng.randf_range(7.0, 12.0)
 		if sprite_info.clips.has("spawn"):
 			_oneshot = "spawn"
 	overlay = DrawNode.new()
@@ -427,6 +429,11 @@ func _act(delta: float) -> void:
 ## Moves along a path toward goal. Returns true when arrived.
 func _move_toward(goal: Vector2, delta: float, chasing: bool) -> bool:
 	path_timer -= delta
+	if _path_revision != world.map.path_revision:
+		_path_revision = world.map.path_revision
+		if stats.get("phase_walls", 0.0) <= 0.0 and not path.is_empty() and (not world.map.has_los(global_position, path[0])
+				or not path[-1].is_equal_approx(world.map.nearest_open(goal))):
+			path.clear()
 	if path.is_empty() or path_goal.distance_to(goal) > (50.0 if chasing else 4.0) or (chasing and path_timer <= 0.0):
 		# Stat "phase_walls" above 0: walk straight through terrain (Sniff's Black 9 out of combat).
 		path = PackedVector2Array([world.map.clamp_inside(goal)]) if stats.get("phase_walls", 0.0) > 0.0 else world.map.find_path(global_position, goal)
@@ -981,6 +988,11 @@ func on_kill(_victim) -> void:
 
 # ------------------------------------------------------------ health/CC ---
 
+## Pure target-specific adjustment, shared with read-only attack estimates.
+func damage_before_mitigation(amount: float, _source, _hit: Dictionary, _statuses: Array) -> float:
+	return amount
+
+
 ## Deals damage after resistances, shields and item/passive hooks. `hit` describes the hit:
 ## vfx/col/dir (visuals) and flags attack, crit, ability (slot), item, dot, aoe, proc, onhit, raw.
 func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -> float:
@@ -991,6 +1003,7 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			trigger("blocked", source, null, _hit_vars(hit, amount, dtype))
 		return 0.0
 	var src = source if is_instance_valid(source) and source != self else null
+	amount = damage_before_mitigation(amount, src, hit, statuses)
 	# Hitting a stealthed enemy briefly reveals it (as a flashing outline) to the attacker's team.
 	if src != null and flags & F_STEALTH and not is_ward and src.team != team and src.team <= 1:
 		add_status({"type": "reveal", "time": 1.0, "team": src.team}, src, "hit_reveal_%d" % src.team)
@@ -2549,8 +2562,8 @@ func _update_sprite(delta: float) -> void:
 		_idle_t += ad
 		if _idle_t >= _fidget_at and _clips("fidget") != null:
 			_oneshot = "fidget"
-			_fidget_i = randi()
-			_fidget_at = randf_range(7.0, 12.0)
+			_fidget_i = _visual_rng.randi()
+			_fidget_at = _visual_rng.randf_range(7.0, 12.0)
 	else:
 		_idle_t = 0.0
 	_present(pick[1], frame, delta)
@@ -2865,7 +2878,7 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 	sprite.rotation = turn
 	sprite.position = ((info.offset + shift * info.scale) * stats.size).rotated(turn) + _body_offset()
 	if _stop > 0.0:
-		sprite.position += Vector2(randf_range(-2.0, 2.0), randf_range(-1.0, 1.0))
+		sprite.position += Vector2(_visual_rng.randf_range(-2.0, 2.0), _visual_rng.randf_range(-1.0, 1.0))
 	sprite.scale = Vector2.ONE * info.scale * stats.size * _squash_scale()
 	sprite.modulate = _flash_col() if flash > 0.0 else _tint()
 	_yaw_shown = 0.0

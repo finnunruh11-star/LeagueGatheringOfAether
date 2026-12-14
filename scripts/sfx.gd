@@ -3,9 +3,12 @@ extends RefCounted
 ## Tiny synthesized retro sound effects (no audio files needed).
 
 const RATE := 22050
+const SOUNDS := ["ssk_howl", "boom", "hit", "zap", "pop", "cast", "death", "level", "coin", "buy",
+	"error", "swish", "clang", "ping", "chime", "ice", "whoosh", "pling", "slow_in", "slow_out"]
 
 static var _cache := {}
 static var _last_played := {}
+static var _noise_rng := RandomNumberGenerator.new()
 
 
 static func stream(sound: String) -> AudioStreamWAV:
@@ -125,7 +128,7 @@ static func _noise(dur: float, decay: float, lowpass: float) -> PackedFloat32Arr
 	out.resize(n)
 	var prev := 0.0
 	for i in n:
-		prev = lerpf(prev, randf_range(-1.0, 1.0), lowpass)
+		prev = lerpf(prev, _noise_rng.randf_range(-1.0, 1.0), lowpass)
 		out[i] = prev * exp(-decay * float(i) / RATE * 4.0) * 1.4
 	return out
 

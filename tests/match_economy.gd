@@ -375,6 +375,43 @@ func test_on_hit_preview() -> void:
 	c.rune_state = RuneState.new(c, {"major": [8005], "minor": [8317], "shards": []})
 	c.rune_state.state.demat_melee = 2
 	preview_hit(c, m, 105.0, "Minion Dematerializer's permanent damage bonus matches real mitigation")
+	m.statuses.clear()
+	m.add_status({"type": "buff", "id": "baron_aura", "time": 180.0}, enemy, "preview_baron")
+	world.time = 1200.0
+	preview_hit(c, m, 52.5, "Baron champion reduction includes Dematerializer bonus")
+	world.time = 2400.0
+	preview_hit(c, m, 31.5, "Baron reduction scales with match time")
+	c.rune_state = null
+	c.items[0] = c.new_instance("darksteel_talons")
+	c._rebuild_triggers()
+	c.prismatic_owned = ["darksteel_talons"]
+	world.time = 1200.0
+	var talons: float = PrismaticItems.attack_hit_damage(c, "darksteel_talons").amount
+	preview_hit(c, m, 50.0 + talons * 0.5 * 0.85, "Baron proc reduction applies separately to on-hits")
+	m.minion_type = "siege"
+	preview_hit(c, m, 100.0 + talons * 0.85, "Baron siege minions retain only their proc reduction")
+	c.items[0] = null
+	c.prismatic_owned.clear()
+	c._rebuild_triggers()
+	m.statuses.clear()
+	m.minion_type = "melee"
+	c.add_status({"type": "buff", "id": "preview_random", "time": 10.0,
+		"triggers": [{"on": "attack", "chance": 0.0, "effects": [{"type": "damage", "amount": 900.0}]}]},
+		c, "preview_random")
+	preview_hit(c, m, 100.0, "zero-chance on-hits never create a lethal preview")
+	c.statuses.clear()
+	var nearby_packet := m.net_state()
+	var far := m.global_position + Vector2(Minion.PREVIEW_RANGE + 500.0, 0.0)
+	c.global_position = far
+	close(m.last_hit_damage(c), 0.0, "distant minions show no local damage preview")
+	var remote: Minion = minion()
+	remote.puppet = true
+	remote.apply_net_state(nearby_packet)
+	remote.apply_net_state(m.net_state())
+	check(not remote.attack_previews.has(c.peer), "a distant snapshot clears stale peer previews")
+	c.global_position = m.global_position
+	close(m.last_hit_damage(c), 100.0, "returning nearby restores current attack preview")
+	world.despawn(remote)
 	world.champions.erase(c.peer)
 	world.despawn(c)
 	var lilly: Champion = world.spawn("champion", {"peer": 9411, "team": 0, "character": "lilly",

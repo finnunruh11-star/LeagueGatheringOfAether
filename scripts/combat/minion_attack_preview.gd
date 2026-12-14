@@ -142,7 +142,7 @@ func _event(event: String, extra := {}, exclude := "", source: Champion = null) 
 		ctx.merge(extra, true)
 		if extra.get("dmg_info") is Dictionary:
 			ctx.dmg = float(extra.dmg_info.amount)
-		if tr.has("if") and _number(tr["if"], ctx, 1.0) == 0.0:
+		if not _eligible(tr, ctx):
 			continue
 		if tr.has("every"):
 			actor_counts[record.key] = int(actor_counts.get(record.key, 0)) + 1
@@ -283,6 +283,7 @@ func _hit(amount: float, dtype: String, hit := {}) -> void:
 	if health <= 0.0 or amount <= 0.0:
 		return
 	var actor: Unit = hit.get("source", champion)
+	amount = target.damage_before_mitigation(amount, actor, hit, statuses[target])
 	var aoe := bool(hit.get("aoe", false))
 	var slot := str(hit.get("ability", ""))
 	var guard := _target_status("guard")

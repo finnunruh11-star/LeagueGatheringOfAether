@@ -25,8 +25,8 @@ const ActionAim := preload("res://scripts/action_aim.gd")
 
 
 class BaronMinion extends Minion:
-	func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -> float:
-		if not bool(hit.get("raw", false)) and not find_status("baron_aura").is_empty():
+	func damage_before_mitigation(amount: float, source, hit: Dictionary, active_statuses: Array) -> float:
+		if not bool(hit.get("raw", false)) and active_statuses.any(func(s): return s.get("id", "") == "baron_aura"):
 			if is_instance_valid(source) and source is Unit and source.team != team:
 				var credit := Unit._credit_of(source)
 				if credit is Champion and minion_type in ["melee", "ranged"]:
@@ -35,7 +35,7 @@ class BaronMinion extends Minion:
 					amount *= 0.15
 			if bool(hit.get("aoe", false)) or bool(hit.get("dot", false)) or bool(hit.get("proc", false)):
 				amount *= 0.85
-		return super.take_damage(amount, source, dtype, hit)
+		return amount
 
 
 var config := {}

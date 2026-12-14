@@ -14,6 +14,7 @@ const HELP_RANGE := 1000.0        # allied champions this close call for help ag
 const AGGRO_MEMORY := 2.0         # seconds a champion's attack or targeted spell keeps calling for help
 const RETARGET_EVERY := 0.25
 const STANDARD_HEALTH_MULTIPLIER := 1.15
+const PREVIEW_RANGE := 1800.0
 
 const BODY_ART := [
 	{
@@ -99,13 +100,20 @@ func assist_candidate() -> Champion:
 
 
 func last_hit_damage(c: Champion) -> float:
+	if not preview_relevant(c):
+		return 0.0
 	return float(attack_previews.get(c.peer, 0.0)) if puppet else c.minion_attack_damage(self)
+
+
+func preview_relevant(c: Champion) -> bool:
+	var reach := maxf(PREVIEW_RANGE, float(c.stats.attack_range) + c.radius + radius + 200.0)
+	return not dead and not c.dead and c.team != team and global_position.distance_squared_to(c.global_position) <= reach * reach
 
 
 func net_state() -> PackedFloat32Array:
 	var s := super.net_state()
 	for c: Champion in world.champions.values():
-		if c.team != team and not c.is_bot:
+		if not c.is_bot and preview_relevant(c):
 			s.append_array([c.peer, c.minion_attack_damage(self)])
 	return s
 

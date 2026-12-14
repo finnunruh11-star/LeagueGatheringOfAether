@@ -143,6 +143,10 @@ func _fly(delta: float) -> void:
 			_finish()
 			return
 		var to: Vector2 = target.global_position - global_position
+		var step := minf(speed * delta, maxf(to.length() - target.radius, 0.0))
+		if not through_walls and world.map.wall_distance(global_position, to.normalized(), step) < INF:
+			_finish()
+			return
 		if to.length() <= speed * delta + target.radius:
 			global_position = target.global_position
 			if _intercepted(target):
@@ -154,46 +158,50 @@ func _fly(delta: float) -> void:
 		global_position += dir * speed * delta
 		rotation = dir.angle()
 		return
+	var return_reached := false
+	var step_length := speed * delta
 	if returning:
 		var c = ctx.get("caster")
 		if not is_instance_valid(c) or c.dead:
 			_finish()
 			return
 		var back: Vector2 = c.global_position - global_position
-		if back.length() <= speed * delta + c.radius:
-			_finish()
-			return
+		return_reached = back.length() <= step_length + c.radius
+		step_length = minf(step_length, maxf(back.length() - c.radius, 0.0))
 		dir = back.normalized()
-	var step_length := speed * delta
 	if not returning:
 		step_length = minf(step_length, maxf(0.0, max_dist - traveled))
-	var step := dir * step_length
-	global_position += step
+	var from := global_position
+	var wall := INF if through_walls else world.map.wall_distance(from, dir, step_length)
+	var end := from + dir * minf(step_length, wall)
+	global_position = end
 	traveled += step_length
 	rotation = dir.angle()
-	if not through_walls and world.map.is_wall(global_position):
+	if not (returning and not return_hits):
+		for entry: Dictionary in _sweep_contacts(from, end, hit_radius if hit_radius >= 0.0 else radius):
+			var u: Unit = entry.unit
+			if u == ctx.get("caster") or float(entry.distance) >= wall:
+				continue
+			global_position = from + dir * float(entry.distance)
+			if _intercepted(u):
+				hit_ids[u.net_id] = true
+				return
+			hit_ids[u.net_id] = true
+			_hit(u)
+			if done:
+				return
+			if pierce == 0 or (stop_on_champion and u.is_champion):
+				if bool(effect.get("returns", false)) and not returning:
+					_turn_back()
+				else:
+					_finish()
+				return
+			if pierce > 0:
+				pierce -= 1
+	global_position = end
+	if wall < INF or return_reached:
 		_finish()
 		return
-	if returning and not return_hits:
-		return
-	for u in world.query(global_position, hit_radius if hit_radius >= 0.0 else radius, team, affects, hits_structures):
-		if u == ctx.get("caster") or hit_ids.has(u.net_id):
-			continue
-		if _intercepted(u):
-			hit_ids[u.net_id] = true
-			return
-		hit_ids[u.net_id] = true
-		_hit(u)
-		if done:
-			return
-		if pierce == 0 or (stop_on_champion and u.is_champion):
-			if bool(effect.get("returns", false)) and not returning:
-				_turn_back()
-			else:
-				_finish()
-			return
-		if pierce > 0:
-			pierce -= 1
 	if not returning and traveled >= max_dist:
 		if bool(effect.get("returns", false)):
 			_turn_back()
@@ -291,21 +299,9 @@ func _swept_step(delta: float) -> void:
 	var from := global_position
 	var wall := INF if through_walls else world.map.wall_distance(from, dir, step)
 	var end := from + dir * minf(step, wall)
-	var contacts := []
-	for u: Unit in world.query_line(from, end, sweep_radius, team, affects, hits_structures, hits_structures):
-		if hit_ids.has(u.net_id) or (u.is_ward and not u.visible_to(team)):
-			continue
-		var offset := u.global_position - from
-		var along := offset.dot(dir)
-		var perpendicular := offset.cross(dir)
-		var r := sweep_radius + u.radius
-		var contact := maxf(along - sqrt(maxf(r * r - perpendicular * perpendicular, 0.0)), 0.0)
-		if contact < wall:
-			contacts.append({"unit": u, "distance": contact})
-	contacts.sort_custom(func(a, b): return a.distance < b.distance)
-	for entry: Dictionary in contacts:
+	for entry: Dictionary in _sweep_contacts(from, end, sweep_radius, hits_structures):
 		var u: Unit = entry.unit
-		if not u.targetable():
+		if not u.targetable() or float(entry.distance) >= wall:
 			continue
 		hit_ids[u.net_id] = true
 		global_position = from + dir * float(entry.distance)
@@ -323,6 +319,27 @@ func _swept_step(delta: float) -> void:
 		swept_wall.call(end)
 	if wall < INF or traveled >= max_dist:
 		_finish()
+
+
+func _sweep_contacts(from: Vector2, to: Vector2, width: float, wards := false) -> Array:
+	var contacts := []
+	var direction := (to - from).normalized()
+	var length := from.distance_to(to)
+	for u: Unit in world.query_line(from, to, width, team, affects, hits_structures, wards):
+		if hit_ids.has(u.net_id) or (wards and u.is_ward and not u.visible_to(team)):
+			continue
+		var offset := u.global_position - from
+		var along := offset.dot(direction)
+		var perpendicular := offset.cross(direction)
+		var r := width + u.radius
+		if absf(perpendicular) > r:
+			continue
+		var half := sqrt(maxf(r * r - perpendicular * perpendicular, 0.0))
+		if along + half < 0.0 or along - half > length:
+			continue
+		contacts.append({"unit": u, "distance": maxf(along - half, 0.0)})
+	contacts.sort_custom(func(a, b): return a.distance < b.distance or (a.distance == b.distance and a.unit.net_id < b.unit.net_id))
+	return contacts
 
 
 func _hit(u) -> void:

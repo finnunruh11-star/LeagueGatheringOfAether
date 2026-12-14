@@ -138,11 +138,7 @@ func setup(w: World) -> void:
 func add_sight(team: int, pos: Vector2, r: float, dur: float) -> void:
 	if team < 0 or team > 1 or r <= 0.0 or dur <= 0.0 or map == null:
 		return
-	sights[team].append([Vector4(pos.x, pos.y, r, map.brush_at(pos)), _now() + dur])
-
-
-static func _now() -> float:
-	return Time.get_ticks_msec() / 1000.0
+	sights[team].append([Vector4(pos.x, pos.y, r, map.brush_at(pos)), world.time + dur])
 
 
 ## The team's "sight" spots that are still running (drops the expired ones).
@@ -150,7 +146,7 @@ func _sights(team: int) -> Array:
 	var out: Array = []
 	if sights[team].is_empty():
 		return out
-	var now := _now()
+	var now := world.time
 	sights[team] = sights[team].filter(func(e): return float(e[1]) > now)
 	for e in sights[team]:
 		out.append(e[0])
