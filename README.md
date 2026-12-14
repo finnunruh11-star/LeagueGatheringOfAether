@@ -84,6 +84,10 @@ Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
   visibility and the gold still needed for the next planned item; **funded** means
   enough gold, not that inventory, location or purchase restrictions are satisfied.
 - **Settings** has Display, Accessibility, Gameplay, Camera, Audio and Keys tabs.
+  Display offers Windowed, Borderless fullscreen and Exclusive fullscreen, VSync,
+  and an FPS limit of Unlimited, 30, 60, 120, 144 or 240. Defaults are windowed,
+  VSync on and unlimited FPS. F11/Alt+Enter toggles the last fullscreen mode
+  (initially borderless); older fullscreen preferences migrate to borderless.
   Audio separates Master, champion/sound effects, team pings and announcements.
   **Tab** exposes M/X buttons to mute/unmute each player's pings and emotes locally;
   combat sounds remain audible. Bots send rate-limited tactical pings, emote after
@@ -103,12 +107,62 @@ Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
 Focused feature checks:
 `godot_console --headless --max-fps 120 --path . res://tests/loadout_features.tscn --quit-after 3600`
 and
-`godot_console --headless --fixed-fps 60 --path . res://tests/rift_objectives.tscn --quit-after 2400`.
+`godot_console --headless --max-fps 120 --path . res://tests/rift_objectives.tscn --quit-after 3600`.
 
 Focused checks:
 `godot_console --headless --path . res://tests/rune_feedback.tscn -- --compact=0`,
 `godot_console --headless --path . res://tests/bot_configuration.tscn -- --compact=0`,
 and `godot_console --headless --path . -- --auto=practice --map=arena --char=sion --selftest=sion --compact=0`.
+
+### Engine audit: completed work and deliberate limitations
+
+Items marked deferred keep the existing implementation. They were not replaced with
+untested shortcuts that could change movement feel, combat timing or smoothness.
+
+| # | Area | Result |
+|---|---|---|
+| 1 | Fast projectiles | Fixed: swept circle contacts in travel order, piercing/return/reflection preserved, exact wall contacts. Homing basic attacks retain their separate delivery rules. |
+| 2 | Unreachable / temporary terrain | Fixed: partial paths stop at a reachable frontier; no forced blocked segment or empty-path direct steering. Active routes notice temporary-wall changes. An order already completed at an unreachable frontier needs a new click after terrain changes. |
+| 3 | Last-hit damage | Fixed missing Baron reductions and chance filtering; Dematerializer was already implemented. Existing deterministic items, shields, penetration and empowered attacks remain included. Random outcomes, burns, independent follow-ups and unimplemented custom-kit previews are not guaranteed. |
+| 4 | Client movement prediction | Deferred: host-authoritative movement retained. Prediction needs real latency/loss and reconciliation tests before risking rubber-banding. |
+| 5 | First-use rendering | Selected roster, minion bodies and common effects/sounds warm behind the loading barrier. This is not exhaustive warming of every future spell/material. |
+| 6 | Decode / upload memory | Prospective 512 MB concurrent decode estimate and 2 ms upload scheduling; selected audio preloaded. Oversized single images and driver work cannot be preempted; final VRAM is unchanged. |
+| 7 | Full world replication | Deferred: retain the 20 Hz full snapshot format. Delta baselines/resynchronization need real loss tests. |
+| 8 | Distant minion previews | Fixed: nearby living human opponents only, with authoritative updates and stale-remote clearing. No unsafe frame cache. |
+| 9 | Combat-query indexing | Deferred: linear queries remain. A stale same-frame index could miss units that just moved. |
+| 10 | Fog rendering / source cap | Deferred: continuous mask rendering and the GPU source cap remain. A source-selection overhaul needs crowded CPU/GPU visibility comparisons. |
+| 11 | HUD / effects churn | Earlier retained minimap terrain and reused status emitters remain. Further HUD dirty-state throttling is deferred rather than delaying live cues. |
+| 12 | Cosmetic network priority | Deferred: reliable FX delivery unchanged; channel changes need ordering/loss tests. |
+| 13 | Reconnection | Deferred: existing-champion reassignment is not implemented. Needs identity, ownership and disconnect/rejoin coverage. |
+| 14 | Callback scheduler | Deferred: no new cancellation/ownership abstraction. Existing callbacks must still guard their own captured entities. |
+| 15 | Temporary vision clock | Fixed: sight lifetime follows simulation time, not wall-clock time. |
+| 16 | Early custom-content validation | Full formula/schema preflight remains deferred. The network regression did uncover and fix memory-backed sprite hashing, which previously broke approved custom packs. |
+| 17 | Strict / network regressions | Added one runner requiring an expected PASS, clean error log and successful exit. Includes a three-process host/guest/late-join content/lobby test; not a latency, combat-replication or reconnection test. |
+| 18 | Worst-case performance coverage | Opt-in native profiling separates preparation from gameplay, retaining averages, worst frames and over-budget counts. No brittle shared-machine performance threshold or claim that all stutter is gone. |
+
+Run the current-roster checks in PowerShell:
+
+```powershell
+.\tests\run_regressions.ps1
+.\tests\run_regressions.ps1 -Native -Fixture match_loading,display_settings
+.\tests\run_regressions.ps1 -Network
+```
+
+The default suite contains 13 fixtures; the optional network mode launches and cleans up
+only its own three processes. Logs default to `.godot/regression-logs`; `-LogDirectory`
+selects another folder. Godot can exit zero with script errors, so exit status alone is
+never a pass. The absent historical Shadowsniper pack is not covered by the default suite.
+Use `-Godot` if the Godot console executable has a different name.
+
+`--perf=15` reports native timing every 15 seconds. Tables before
+`match: gameplay timing begins (loading excluded)` include preparation; subsequent
+tables measure gameplay. Compare equivalent native rosters/maps, not headless drawing.
+The checked five-bot Treeline run had zero over-budget simulation ticks in five
+15-second gameplay windows (worst 7.44 ms). Drawing averaged 3.49-4.63 ms; the first
+window still had one 64.02 ms frame, while the next four had no frames over 16.7 ms.
+Preparation itself still had 16 over-budget frames, including a 91.62 ms worst frame.
+These are observations on a shared Windows/NVIDIA machine, not universal guarantees
+or a controlled percentage-speedup claim.
 
 ## Beginner guides
 
@@ -141,7 +195,16 @@ straight away. Whatever is written after it goes to the game: `Play.bat --perf`,
   There is no timeout that silently starts an unfinished match. Errors stay visible; the host can return
   everyone to the lobby, or a guest can leave. Disconnected players become bots without blocking the others.
   Cancelling stops pending preparation, and old-match progress cannot release a new match.
-  All peers need **protocol 25**.
+  Native clients also draw temporary, non-simulating copies of the selected champions,
+  both teams' minion bodies and common effects behind the loading screen. These copies
+  never receive entity IDs, enter combat registries or send network events, and are
+  removed before readiness. Selected WAV/OGG audio is decoded here too; common
+  procedural sound and sprite-fidget randomness is separate from gameplay randomness.
+  Headless servers skip GPU warmup. All peers need **protocol 26**.
+  Decoding admits the next sheet only when the concurrent decoded-image estimate stays
+  within 512 MB; one oversized sheet is allowed alone so it cannot deadlock. Texture
+  uploads use a 2 ms per-frame scheduling budget. This does not reduce final texture
+  quality or resident VRAM, and one upload/driver compilation can still exceed that budget.
 - **Compact character textures** (Settings > Display, on by default): the game keeps a copy of every sheet in
   the graphics card's own compressed format (BPTC). Such a copy takes a quarter of the video memory, loads
   several times faster than the image file and looks a touch softer up close. Existing copies are used
@@ -269,7 +332,7 @@ units are gray. The HUD health bar and ground rings use the same palette.
 | Tab (jungle timers) | the scoreboard lists every jungle camp's respawn time on maps with a jungle; click one to ping its timer to your team ("Dragon spawns at 12:30"), which also shows in the kill feed |
 | G / V / H | hold G for the tactical ping wheel, V for an immediate retreat ping, hold H for the vision wheel. Flick toward an option and release, or tap for Attention / Enemy Vision. Aim at the battlefield or minimap; only teammates see the markers. Artwork is temporary. |
 | Esc | menu (Resume / **Settings** / leave) |
-| F11 or Alt+Enter | fullscreen on/off anywhere (also Settings > Display; saved). Fullscreen keeps the cursor on the game screen for edge panning; Alt+Tab releases it. |
+| F11 or Alt+Enter | toggle windowed / last chosen borderless or exclusive fullscreen (also Settings > Display; saved). Fullscreen keeps the cursor on the game screen for edge panning; Alt+Tab releases it. |
 | F1 / F2 / F3 / F4 | Practice only: level up / +1000 gold / reset cooldowns & mana / max ability ranks |
 | Minimap | left-click and drag to look around without changing camera lock; right-click to move there |
 
@@ -414,7 +477,13 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   counters, Energize, short attached echoes, Lilly's loaded cards, Night Vigil and Margulon's
   full burst are evaluated without consuming anything. Mixed damage packets share shields and
   use the health remaining after earlier packets (including current-health on-hits). Bots'
-  unused previews are not replicated; human players receive authoritative predictions.
+  unused previews are not replicated; living human opponents receive authoritative
+  predictions within max(1800, attack range + both unit radii + 200) world units.
+  Distant predictions are cleared and return when the player comes back; there is no
+  stale damage cache or reduced nearby refresh rate. Baron-enhanced minion reductions
+  use the same pure modifier in the real hit and preview, including proc/AoE penalties.
+  Minion Dematerializer is already available and its absorbed-type damage bonus applies.
+  Chance-based effects below 100% are not promised as guaranteed damage.
   Ongoing burns and independent follow-up projectiles/summons are not part of this next-attack
   readout. Custom scripted attack replacements can provide a read-only `attack_preview` hook;
   the consuming `attack_override` hook is never called by the indicator.
@@ -442,7 +511,7 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
   as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
   this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
-  All multiplayer peers need the current update (protocol 25).
+  All multiplayer peers need the current update (protocol 26).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
@@ -608,7 +677,7 @@ with copy caps and no recursive mirrored-stat scaling.
 
 Source mechanics: [Arena selections](https://wiki.leagueoflegends.com/en-us/Arena#Selection_screens_&_rerolling)
 and [Prismatic item list](https://wiki.leagueoflegends.com/en-us/Prismatic_Item).
-Focused regression: `godot_console --headless --path . --fixed-fps 60 res://tests/prismatic_shop.tscn --quit-after 1800`.
+Focused regression: `godot_console --headless --path . --max-fps 120 res://tests/prismatic_shop.tscn --quit-after 3600`.
 
 ## Maps
 **Twisted Treeline** is available in the normal map selector. Its 12,000 x 5,600
@@ -703,7 +772,7 @@ Sources: [Treeline](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline),
 and [official 9.22 item facts](https://ddragon.leagueoflegends.com/cdn/9.22.1/data/en_US/item.json).
 Regenerate the fact-only catalog with
 `node tools/build_treeline_items.js <downloaded-9.22-item-json>`.
-All multiplayer peers need the current update (**protocol 25**).
+All multiplayer peers need the current update (**protocol 26**).
 Focused verification: `godot_console --headless --path . tests\twisted_treeline.tscn --max-fps 120 --quit-after 3600`.
 
 `maps/*.json`: size, walls, spawn, nexus, lanes (lists of points from blue to red),
