@@ -47,7 +47,16 @@ func _ready() -> void:
 	var body := _tab(tabs, "Display")
 
 	_section(body, "Display")
-	_check(body, "Fullscreen (F11 or Alt+Enter toggles it anywhere)", "fullscreen", func(_on): Game.apply_window_mode())
+	_option(body, "Window mode", "window_mode", [
+		["windowed", "Windowed"], ["borderless", "Borderless fullscreen"],
+		["exclusive", "Exclusive fullscreen"]], func(mode): Game.set_window_mode(mode))
+	Game.display_settings_changed.connect(_refresh_window_mode)
+	var display_hint := UiKit.label(body, "F11 or Alt+Enter toggles windowed / the last fullscreen mode.")
+	display_hint.modulate = Color(1, 1, 1, 0.6)
+	_check(body, "VSync", "vsync", func(_on): Game.apply_display_settings())
+	_option(body, "FPS limit", "fps_limit", [
+		[0, "Unlimited"], [30, "30 FPS"], [60, "60 FPS"], [120, "120 FPS"],
+		[144, "144 FPS"], [240, "240 FPS"]], func(_limit): Game.apply_display_settings())
 	_check(body, "Compact character textures - a quarter of the video memory and quicker to load, a touch softer (from the next match)",
 		"compact_textures")
 
@@ -196,15 +205,21 @@ func _option(parent: Node, text: String, pref: String, options: Array, cb := Cal
 	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for i in options.size():
 		o.add_item(options[i][1])
-		if str(Game.prefs[pref]) == options[i][0]:
+		if Game.prefs[pref] == options[i][0]:
 			o.select(i)
 	o.item_selected.connect(func(i):
 		Game.prefs[pref] = options[i][0]
-		Game.save_settings()
 		if cb.is_valid():
-			cb.call(options[i][0]))
+			cb.call(options[i][0])
+		Game.save_settings())
 	row.add_child(o)
 	_controls[pref] = o
+
+
+func _refresh_window_mode() -> void:
+	var option: OptionButton = _controls.get("window_mode")
+	if option != null:
+		option.select(Game.WINDOW_MODES.find(str(Game.prefs.window_mode)))
 
 
 func _on_move_mode(mode: String) -> void:

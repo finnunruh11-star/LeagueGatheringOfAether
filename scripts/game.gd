@@ -14,6 +14,7 @@ signal back_to_lobby
 signal left_game(reason: String)
 signal suggestions_changed
 signal suggestion_status_changed(text: String)
+signal display_settings_changed
 
 const CharacterSuggestions = preload("res://scripts/character_suggestions.gd")
 const Mayhem = preload("res://scripts/mayhem.gd")
@@ -25,6 +26,8 @@ const SUGGESTION_INTERVAL_MS := 3000
 const TEAM_NAMES := ["Blue", "Red", "Neutral"]
 const TEAM_COLORS := [Color("4d8dff"), Color("ff5a4d"), Color("bbbbbb")]
 const SETTINGS_PATH := "user://settings.cfg"
+const WINDOW_MODES := ["windowed", "borderless", "exclusive"]
+const FPS_LIMITS := [0, 30, 60, 120, 144, 240]
 const TEST_HARNESSES := ["selftest", "itemtest", "inputtest", "actiontest", "aitest"]   # scripts/<name>.gd, run with --<name>
 
 var player_name := "Player"
@@ -71,7 +74,11 @@ var prefs := {
 	"sfx_volume": 1.0,
 	"ping_volume": 1.0,
 	"announcement_volume": 1.0,
-	"fullscreen": false,        # borderless fullscreen window (F11 or Alt+Enter toggles it)
+	"fullscreen": false,        # legacy compatibility; mirrors window_mode
+	"window_mode": "windowed",
+	"fullscreen_mode": "borderless", # mode restored by F11 or Alt+Enter
+	"vsync": true,
+	"fps_limit": 0,             # 0 = unlimited
 	"compact_textures": true,   # character sprite sheets take a quarter of the video memory (see Content.compact)
 	"target_champs_mode": "hold", # target-champions-only key: "hold", "toggle", or "always" on
 	"autobuy": false,
@@ -120,7 +127,7 @@ func _ready() -> void:
 		get_window().focus_entered.connect(_sync_fullscreen_mouse)
 		get_window().focus_exited.connect(_sync_fullscreen_mouse)
 		get_window().size_changed.connect(_sync_fullscreen_mouse)
-	apply_window_mode.call_deferred()
+	apply_display_settings.call_deferred()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
@@ -165,24 +172,47 @@ func _input(event: InputEvent) -> void:
 
 
 func set_fullscreen(on: bool) -> void:
-	prefs.fullscreen = on
+	set_window_mode(str(prefs.fullscreen_mode) if on else "windowed")
+
+
+func set_window_mode(mode: String) -> void:
+	if not mode in WINDOW_MODES:
+		return
+	prefs.window_mode = mode
+	prefs.fullscreen = mode != "windowed"
+	if prefs.fullscreen:
+		prefs.fullscreen_mode = mode
 	apply_window_mode()
 	save_settings()
+	display_settings_changed.emit()
 
 
-## Applies the saved window mode (borderless fullscreen or a normal window).
+func apply_display_settings() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	apply_window_mode()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bool(prefs.vsync) else DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = int(prefs.fps_limit)
+
+
+## Applies the saved window mode.
 func apply_window_mode() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if bool(prefs.fullscreen) else DisplayServer.WINDOW_MODE_WINDOWED
+	var want := DisplayServer.WINDOW_MODE_WINDOWED
+	if prefs.window_mode == "borderless":
+		want = DisplayServer.WINDOW_MODE_FULLSCREEN
+	elif prefs.window_mode == "exclusive":
+		want = DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 	var now := DisplayServer.window_get_mode()
-	var full_now := now == DisplayServer.WINDOW_MODE_FULLSCREEN or now == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
-	if full_now != bool(prefs.fullscreen):
+	if now != want:
 		DisplayServer.window_set_mode(want)
 	_sync_fullscreen_mouse()
 
 
 func _sync_fullscreen_mouse() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	var mode := DisplayServer.window_get_mode()
 	var fullscreen := mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 	Input.mouse_mode = Input.MOUSE_MODE_CONFINED if fullscreen and get_window().has_focus() else Input.MOUSE_MODE_VISIBLE
@@ -1193,9 +1223,9 @@ func apply_audio_settings() -> void:
 var _saved_keys := {}
 
 
-func load_settings() -> void:
+func load_settings(path: String = SETTINGS_PATH) -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SETTINGS_PATH) == OK:
+	if cfg.load(path) == OK:
 		player_name = str(cfg.get_value("player", "name", player_name))
 		last_ip = str(cfg.get_value("net", "ip", last_ip))
 		port = int(cfg.get_value("net", "port", port))
@@ -1204,6 +1234,7 @@ func load_settings() -> void:
 			var v = cfg.get_value("prefs", k, prefs[k])
 			if typeof(v) == typeof(prefs[k]) or (prefs[k] is float and v is int):
 				prefs[k] = v
+		_load_display_preferences(cfg)
 		if cfg.has_section("keys"):
 			for k in cfg.get_section_keys("keys"):
 				_saved_keys[k] = str(cfg.get_value("keys", k, ""))
@@ -1211,7 +1242,21 @@ func load_settings() -> void:
 		prefs.camera_locked = true
 
 
-func save_settings() -> void:
+func _load_display_preferences(cfg: ConfigFile) -> void:
+	var mode = cfg.get_value("prefs", "window_mode", "")
+	if not mode is String or not mode in WINDOW_MODES:
+		mode = "borderless" if bool(prefs.fullscreen) else "windowed"
+	prefs.window_mode = mode
+	prefs.fullscreen = mode != "windowed"
+	if not prefs.fullscreen_mode in ["borderless", "exclusive"]:
+		prefs.fullscreen_mode = "borderless"
+	if prefs.fullscreen:
+		prefs.fullscreen_mode = mode
+	if not prefs.fps_limit in FPS_LIMITS:
+		prefs.fps_limit = 0
+
+
+func save_settings(path: String = SETTINGS_PATH) -> void:
 	if cmdline.has("auto"):
 		return
 	var cfg := ConfigFile.new()
@@ -1224,4 +1269,4 @@ func save_settings() -> void:
 	var keys := Controls.bindings()
 	for k in keys:
 		cfg.set_value("keys", k, keys[k])
-	cfg.save(SETTINGS_PATH)
+	cfg.save(path)
