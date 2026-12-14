@@ -1298,8 +1298,8 @@ const SHEET_QUEUED := 1
 const SHEET_DECODING := 2   # with the worker threads right now
 const SHEET_LOADED := 3
 const SHEET_FAILED := 4
-const SHEET_BUSY_PIXELS := 256 * 1000 * 1000   # decoded or being decoded at once (about 1 GB of memory)
-const SHEET_UPLOAD_USEC := 8000                # time per frame spent handing images to the graphics card
+const SHEET_BUSY_PIXELS := 128 * 1000 * 1000   # about 512 MB of concurrent decoded images
+const SHEET_UPLOAD_USEC := 2000
 
 static var _sheet_queue: Array = []
 static var _sheet_busy: Array = []   # with the worker threads, or decoded and waiting for their turn below
@@ -1562,6 +1562,9 @@ static func pump(budget_usec := SHEET_UPLOAD_USEC) -> void:
 	var threads := maxi(OS.get_processor_count() / 2, 2)
 	while not _sheet_queue.is_empty() and _sheet_busy.size() < threads \
 			and (_sheet_busy_pixels < SHEET_BUSY_PIXELS or _sheet_busy.is_empty()):
+		var next: Dictionary = _sheet_queue[0]
+		if not _sheet_busy.is_empty() and _sheet_busy_pixels + int(next.size.x) * int(next.size.y) > SHEET_BUSY_PIXELS:
+			break
 		var rec: Dictionary = _sheet_queue.pop_front()
 		rec.state = SHEET_DECODING
 		rec.want_compact = compact()

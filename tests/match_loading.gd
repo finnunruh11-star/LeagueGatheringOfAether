@@ -48,10 +48,27 @@ func _ready() -> void:
 	await get_tree().process_frame
 	check(cancelled.closing and not Game.in_match and Game.world == null,
 		"cancelling active preparation stops its worker and does not mark a later match ready")
+	if DisplayServer.get_name() != "headless":
+		Game.start_match()
+		deadline = Time.get_ticks_msec() + 30000
+		while str(Game.loading_players[1].stage) != "Warming champion, minion and effect rendering" \
+				and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		check(str(Game.loading_players[1].stage) == "Warming champion, minion and effect rendering",
+			"native cancellation test reaches render warmup")
+		Game.return_to_lobby()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		check(not Game.in_match and Game.world == null,
+			"cancelling render warmup cannot release readiness or leave a live world")
 	Game.start_match()
 	var world := await TestMatch.ready(self)
 	if world == null: return
 	check(world.loaded and Game.loading_players[1].progress == 1.0, "practice starts only after local preparation reaches ready")
+	check(DisplayServer.get_name() == "headless" or world.render_warmed,
+		"native rendering is warmed before the loading barrier releases")
+	check(world.champions.size() == world.config.players.size(),
+		"render-only warmup champions never enter the live match registry")
 	check(ResourceLoader.has_cached("res://assets/structures/treeline_sentinel.svg"),
 		"selected Treeline turret artwork is prepared before the match starts")
 	check(Game.characters.sion.sheets.values().all(func(rec): return int(rec.state) == Content.SHEET_LOADED),

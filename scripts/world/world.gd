@@ -74,6 +74,7 @@ var _pending_fx: Array = []
 var _sent_hotbar_buffs := {}
 var _frame := 0
 var loaded := false
+var render_warmed := false
 var _sounds := {}
 ## Host: what bots can "see" being cast - recent ability/item casts and telegraphed areas/beams
 ## (read by BotBrain to dodge). Short-lived; old entries are dropped as new ones arrive.
@@ -233,6 +234,8 @@ func start(cfg: Dictionary) -> void:
 		Perf.note_after_frame("match: first frame drawn")
 	if not await _load_match_assets(cast):
 		return
+	if not await _warm_match_rendering(cast):
+		return
 	if not _loading_alive(): return
 	Game.report_loading(int(cfg.id), 0.98, "Rendering battlefield")
 	await get_tree().process_frame
@@ -300,6 +303,12 @@ func _load_match_assets(cast: Array) -> bool:
 					if Content.texture(def, key) == null:
 						Game.report_loading(int(config.id), 0.9, "Loading failed", "Could not decode %s/%s." % [cid, key])
 						return false
+				if str(key).get_extension().to_lower() in ["wav", "ogg"]:
+					var sound = _load_sound(str(cid), str(key))
+					if sound == null:
+						Game.report_loading(int(config.id), 0.9, "Loading failed", "Could not decode %s/%s." % [cid, key])
+						return false
+					_sounds["%s/%s" % [cid, key]] = sound
 				done += 1
 				if done % 16 == 0:
 					await get_tree().process_frame
@@ -318,6 +327,59 @@ func _load_match_assets(cast: Array) -> bool:
 	if not Tower.prepare_art(str(config.map)):
 		Game.report_loading(int(config.id), 0.95, "Loading failed", "Could not prepare turret artwork.")
 		return false
+	return true
+
+
+func _warm_match_rendering(cast: Array) -> bool:
+	if DisplayServer.get_name() == "headless":
+		return true
+	Game.report_loading(int(config.id), 0.96, "Warming champion, minion and effect rendering")
+	var warm := Node2D.new()
+	unit_layer.add_child(warm)
+	for cid in cast:
+		var c := Champion.new()
+		c.world = self
+		c.puppet = true
+		c.setup({"peer": 0, "team": local_team, "character": cid, "name": "", "pos": camera.global_position})
+		warm.add_child(c)
+		await get_tree().process_frame
+		if not _loading_alive():
+			warm.queue_free()
+			return false
+		c.queue_free()
+	for team in 2:
+		for kind in Minion.TYPES:
+			var m := Minion.new()
+			m.world = self
+			m.puppet = true
+			m.setup({"team": team, "type": kind, "pos": camera.global_position})
+			warm.add_child(m)
+			await get_tree().process_frame
+			if not _loading_alive():
+				warm.queue_free()
+				return false
+			m.queue_free()
+	for effect in Vfx.LIB:
+		Vfx.play(warm, effect, camera.global_position)
+		await get_tree().process_frame
+		if not _loading_alive():
+			warm.queue_free()
+			return false
+	Vfx.flash(warm, camera.global_position, Color.WHITE, 32)
+	Vfx.flash(warm, camera.global_position, Color.WHITE, 48, 0.25, Vfx.ring())
+	Vfx.particles(warm, camera.global_position, Color.WHITE, 2, 20, 0.2, 2, Vector2.ZERO, Vector2.UP, 180, true)
+	for sound in Sfx.SOUNDS:
+		Sfx.stream(sound)
+	await get_tree().process_frame
+	if not _loading_alive():
+		warm.queue_free()
+		return false
+	await RenderingServer.frame_post_draw
+	if not _loading_alive():
+		warm.queue_free()
+		return false
+	warm.queue_free()
+	render_warmed = true
 	return true
 
 
@@ -406,6 +468,7 @@ func begin() -> void:
 		_rpc_begin.rpc()
 	if Perf.on:
 		Perf.step("match: spawned %d structures and %d champions" % [structures.size(), champions.size()], pt, Perf.take_decode())
+		Perf.match_started()
 
 
 ## Lanes for everyone: bots with a lobby position take that role first, everyone else fills the
@@ -461,6 +524,8 @@ func _assign_roles(players: Dictionary) -> Dictionary:
 @rpc("authority", "call_remote", "reliable")
 func _rpc_begin() -> void:
 	started = true
+	if Perf.on:
+		Perf.match_started()
 
 
 # ------------------------------------------------------------- entities ---
