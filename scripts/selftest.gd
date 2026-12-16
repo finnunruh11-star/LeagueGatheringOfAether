@@ -343,6 +343,10 @@ func _test_sion() -> void:
 		"0.25 s after the release nothing works, W included (12.8 bug)") and ok
 	await get_tree().create_timer(0.3).timeout
 	ok = _check(c.sion.q_lock == 0.0 and c.can_attack(), "the Q lockout ends after 0.25 s") and ok
+	ok = _check(not c.sion.shield().is_empty(), "W buffered during the Q lock casts after the lock ends") and ok
+	c.remove_status_id(SionKit.FURNACE, c)
+	c._close_recast("w")
+	c.mana = c.stats.max_mana
 	# --- Q held ~0.6 s: step 2
 	var before := t.total_taken
 	c.cooldowns.q = 0.0
@@ -586,12 +590,26 @@ func _test_sion() -> void:
 	var deaths := c.deaths
 	var kills := foe.kills
 	c.die(foe)
+	ok = _check(is_equal_approx(t2.total_taken, 140.0), "Dying with W active detonates the shield") and ok
 	ok = _check(c.dead and c.sion.form == SionKit.RISING and c.deaths == deaths + 1 and foe.kills == kills + 1
 		and c.sion.sprite_form() == "", "Sion's initial death awards exactly one kill") and ok
 	await get_tree().create_timer(1.65).timeout
 	ok = _check(not c.dead and c.sion.form == SionKit.ZOMBIE and is_equal_approx(c.stats.attack_speed, 1.75)
 		and is_equal_approx(c.stats.lifesteal, 1.0) and c.sion.sprite_form() == "zombie",
 		"Sion rises at the corpse with empowered attacks") and ok
+	tower.base_stats.armor = 0.0
+	tower.recompute_stats()
+	var tower_before := tower.hp
+	c.land_attack(tower, 50.0)
+	ok = _check(is_equal_approx(tower_before - tower.hp, 50.0),
+		"Zombie attacks deal full pre-12.9 damage to turrets") and ok
+	c.hp = c.stats.max_hp - 200.0
+	var hp_before := c.hp
+	var dummy_before := t2.total_taken
+	c.land_attack(t2, 50.0)
+	ok = _check(is_equal_approx(t2.total_taken - dummy_before, 125.0)
+		and is_equal_approx(c.hp - hp_before, 50.0),
+		"Zombie attacks add capped max-health damage without lifestealing from that bonus") and ok
 	ok = _check(c.cast("e", at, 0) and not c.cast("q", at, 0), "Death Surge shares one use across all ability slots") and ok
 	await get_tree().physics_frame
 	var bonus0 := float(c.find_status(SionKit.SURGE).get("add", {}).get("move_speed_bonus", 0.0))
@@ -718,6 +736,7 @@ func _test_zeri() -> void:
 		else:
 			push_error("[zeri] " + label)
 			passed = false
+	print("[zeri] ", "passed" if passed else "failed")
 	get_tree().quit(0 if passed else 1)
 
 
@@ -2794,8 +2813,9 @@ func _test_link_engine() -> void:
 
 	# Curated builds and characters bots don't pick.
 	var bd := {"rules": {"builds": {"A": ["boots", "no_such_item", "plated_steelcaps"], "B": ["sorcerers_shoes"]}}}
-	checks["builds: the first curated build is recommended (unknown items skipped)"] = Champion.recommended_build(bd) == ["boots", "plated_steelcaps"]
-	checks["builds: pick the second one"] = Champion.recommended_build(bd, false, 1) == ["sorcerers_shoes"]
+	var builds := Champion.curated_builds(bd)
+	checks["builds: invalid curated builds are rejected"] = not builds.has("A") and builds.has("B")
+	checks["builds: a valid curated build can be selected"] = Champion.recommended_build(bd, false, builds.keys().find("B")) == ["sorcerers_shoes"]
 	checks["bot_pick: random bots never get Link"] = Game.characters.has("link") and not Game.bot_character_ids().has("link") \
 		and Game.bot_character_ids().size() == Game.characters.size() - 1
 

@@ -21,10 +21,35 @@ func _ready() -> void:
 	test_projectiles()
 	test_sight_clock()
 	test_audio_rng()
+	test_lazy_audio()
 	test_summoners()
+	await test_status_source_lifetime()
 	world.shutdown()
 	print("[engine_reliability] ", "FAIL" if failed else "PASS")
 	get_tree().quit(1 if failed else 0)
+
+
+func test_lazy_audio() -> void:
+	var pack: Dictionary = Game.characters.clorinde.pack
+	var file := "sfx/cock.wav"
+	check(pack.get("deferred", {}).has(file), "unselected character audio starts deferred")
+	var sound = world._load_sound("clorinde", file)
+	check(sound != null and absf(sound.get_length() - 0.16) < 0.01,
+		"deferred character audio loads the complete clip")
+
+
+func test_status_source_lifetime() -> void:
+	var c := world.local_champion
+	var source: Champion = world.spawn("champion", {"peer": 9719, "team": 1 - c.team, "character": "sion",
+		"pos": c.global_position + Vector2(400, 0)})
+	c.add_status({"type": "buff", "id": "source_lifetime_test", "time": 10.0, "add": {}, "mult": {}}, source)
+	world.champions.erase(source.peer)
+	world.despawn(source)
+	await get_tree().process_frame
+	var matches := c.status_rows().filter(func(row): return row.id == "source_lifetime_test")
+	check(matches.size() == 1 and matches[0].kind == "debuff" and matches[0].icon_character == "sion",
+		"status remains readable after its source is freed")
+	c.remove_status_id("source_lifetime_test")
 
 
 func test_summoners() -> void:

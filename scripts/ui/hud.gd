@@ -1476,6 +1476,15 @@ func _draw_bar(c: Control) -> void:
 		c.draw_rect(Rect2(mb.position, Vector2(mb.size.x * clampf(ch.mana / ch.stats.max_mana, 0.0, 1.0), mb.size.y)), Color(0.3, 0.55, 1.0))
 		c.draw_rect(mb.grow(1), Color("01060b"), false, 1.0)
 		c.draw_string(font, mb.position + Vector2(0, 11), "%d / %d" % [int(ch.mana), int(ch.stats.max_mana)], HORIZONTAL_ALIGNMENT_CENTER, mb.size.x, 11)
+	elif ch.def.get("rules") is Dictionary and ch.def.rules.get("resource_bar") is Dictionary:
+		var rb: Dictionary = ch.def.rules.resource_bar
+		var rv := float(ch.counters.get(str(rb.get("counter", "")), 0.0))
+		var rmax := maxf(float(rb.get("max", 100.0)), 1.0)
+		c.draw_rect(mb, Color(0.12, 0.12, 0.14))
+		c.draw_rect(Rect2(mb.position, Vector2(mb.size.x * clampf(rv / rmax, 0.0, 1.0), mb.size.y)), Content.parse_color(rb.get("color"), Color(0.95, 0.9, 0.75)))
+		var text := "%s %d / %d" % [str(rb.get("label", "")), int(rv), int(rmax)]
+		c.draw_string_outline(font, mb.position + Vector2(0, 11), text, HORIZONTAL_ALIGNMENT_CENTER, mb.size.x, 11, 3, Color.BLACK)
+		c.draw_string(font, mb.position + Vector2(0, 11), text, HORIZONTAL_ALIGNMENT_CENTER, mb.size.x, 11)
 	else:
 		c.draw_rect(mb, Color(0.12, 0.12, 0.14))
 		c.draw_string(font, mb.position + Vector2(0, 11), "no mana", HORIZONTAL_ALIGNMENT_CENTER, mb.size.x, 11, Color(0.6, 0.6, 0.65))

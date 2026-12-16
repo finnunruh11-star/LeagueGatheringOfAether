@@ -226,6 +226,8 @@ var kick := Vector2.ZERO
 var pose_hold := 0.0        # cosmetic hit-stop: the sprite's animation clock stands still this many seconds
 var hp_ghost := 0.0
 var stat_conversions: Array = []   # [{from, to, ratio}]: part of one stat added to another (Null's passive)
+var size_from_stats: Dictionary = {}
+var size_scales_range := false
 var _ghost_hold := 0.0
 var _prev_hp := 0.0
 var _last_pos := Vector2.INF
@@ -579,6 +581,13 @@ func has_status(t: String) -> bool:
 
 
 func crowd_control_immune() -> bool:
+	return false
+
+
+func cc_immune_to(kind: String) -> bool:
+	for s in statuses:
+		if s.type == "cc_immunity" and kind in s.get("types", []):
+			return true
 	return false
 
 
@@ -1329,6 +1338,8 @@ func add_status(s: Dictionary, source = null, key := "") -> void:
 		if is_instance_valid(source) and source.team != team:
 			trigger("blocked", source, null, {"cc": s.type})
 		return
+	if s.type in CC_TYPES and is_instance_valid(source) and source.team != team and cc_immune_to(s.type):
+		return
 	# Unstoppable (e.g. G.'s R): enemy stuns, roots, silences and taunts don't land (slows still do).
 	if s.type in CC_TYPES and s.type != "slow" and has_status("unstoppable") and is_instance_valid(source) and source.team != team:
 		return
@@ -1337,6 +1348,9 @@ func add_status(s: Dictionary, source = null, key := "") -> void:
 			and not bool(hooks.incoming_status.call(self, s, source)):
 		return
 	s["source"] = source if is_instance_valid(source) else null
+	if is_instance_valid(source) and source is Champion:
+		s["_source_team"] = source.team
+		s["_source_character"] = source.char_id
 	if s.get("id", "") == "puppeteer_berserk":
 		cancel_attack_windup(true)
 		attack_target = null
@@ -1533,6 +1547,8 @@ func recompute_stats() -> void:
 	for cv in stat_conversions:   # "final": true converts the stat after multipliers (Rabadon's AP counts)
 		if bool(cv.get("final", false)):
 			st[cv.to] = float(st.get(cv.to, 0.0)) + float(st.get(cv.from, 0.0)) * float(cv.ratio)
+	for k in size_from_stats:
+		st.size = float(st.get("size", 1.0)) + float(st.get(k, 0.0)) * float(size_from_stats[k])
 	_finish_attack_speed(st)
 	slow = minf(slow + slow_add, 0.99)
 	slow *= 1.0 - clampf(st.slow_resist, 0.0, 1.0)
@@ -1550,6 +1566,8 @@ func recompute_stats() -> void:
 	st.move_speed = maxf(ms, 0.0)
 	st.max_hp = maxf(st.max_hp, 1.0)
 	st.size = clampf(st.size, 0.2, 6.0)
+	if size_scales_range:
+		st.attack_range = float(st.attack_range) * st.size
 	stats = st
 	if st.max_hp > old_max and not dead:
 		hp += st.max_hp - old_max
@@ -1646,7 +1664,7 @@ func _compute_flags() -> int:
 ## `src`: who pushes it (a kit's "incoming_status" hook may refuse enemy knockbacks, e.g. Link's parry);
 ## `slot`: the ability slot it comes from ("r" for an ultimate), passed on to that hook.
 func knockback(vec: Vector2, dur: float, force := false, src = null, slot := "") -> void:
-	if dead or puppet or is_structure or has_status("unstoppable") or crowd_control_immune():
+	if dead or puppet or is_structure or has_status("unstoppable") or crowd_control_immune() or cc_immune_to("displacement"):
 		return
 	if has_status("pin") and not force:
 		return
@@ -1698,7 +1716,7 @@ func _forced_process(delta: float) -> void:
 		var hr: float = radius + 10.0
 		if e.has("hit_radius"):
 			hr = Effects.num(e.hit_radius, f.ctx, hr)
-		for u in world.query(global_position, hr, team, str(e.get("affects", "enemies")), false):
+		for u in world.query(global_position, hr, team, str(e.get("affects", "enemies")), bool(e.get("hits_structures", false))):
 			if u == self or f.hit.has(u.net_id):
 				continue
 			f.hit[u.net_id] = true
@@ -3445,7 +3463,12 @@ func status_rows() -> Array:
 			id = str(s.type)
 		var kind := str(s.type)
 		var source = s.get("source")
-		if kind == "buff" and source is Champion and source.team != team:
+		var source_team := int(s.get("_source_team", team))
+		var source_character := str(s.get("_source_character", ""))
+		if is_instance_valid(source) and source is Champion:
+			source_team = source.team
+			source_character = source.char_id
+		if kind == "buff" and source_team != team:
 			kind = "debuff"
 		var name := str(s.get("name", s.get("label", id.replace("_", " ").capitalize())))
 		if Game.items.has(id):
@@ -3463,7 +3486,7 @@ func status_rows() -> Array:
 			desc += "\n" + "\n".join(details)
 		out.append({"id": id, "name": name, "kind": kind, "description": desc,
 			"expires_at": -1.0 if s.get("persistent", false) or remaining < 0.0 else world.time + remaining,
-			"stacks": int(s.get("stacks", 0)), "icon_character": source.char_id if source is Champion else "",
+			"stacks": int(s.get("stacks", 0)), "icon_character": source_character,
 			"icon_key": s.get("icon", "") if s.get("icon") is String else ""})
 		if id == "kinkou_weakpoint":
 			out[-1].weakpoint_angle = float(s.angle)

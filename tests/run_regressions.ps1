@@ -4,7 +4,7 @@ param(
         'engine_reliability', 'match_economy', 'match_loading', 'display_settings',
         'rift_objectives', 'twisted_treeline', 'rune_feedback', 'loadout_features',
         'prismatic_shop', 'clorinde_rework', 'custom_character_support',
-        'bot_configuration', 'item_presentation'
+        'bot_configuration', 'item_presentation', 'shadowsniper_rework'
     ),
     [switch]$Native,
     [switch]$Network,
@@ -82,7 +82,8 @@ foreach ($name in $Fixture) {
     }
     $suffix = if ($Native) { '_native' } else { '' }
     $log = Join-Path $LogDirectory "$name$suffix.log"
-    $arguments = @('--path', $root, "res://tests/$name.tscn", '--max-fps', '120', '--quit-after', '3600')
+    $frameBudget = if ($name -eq 'shadowsniper_rework') { '18000' } else { '3600' }
+    $arguments = @('--path', $root, "res://tests/$name.tscn", '--max-fps', '120', '--quit-after', $frameBudget)
     if (-not $Native) {
         $arguments = @('--headless') + $arguments
     }

@@ -946,7 +946,9 @@ func _load_sound(cid: String, file: String):
 	var def = Game.characters.get(cid)
 	if def == null or not def.pack.files.has(file):
 		return null
-	var bytes: PackedByteArray = def.pack.files[file]
+	var bytes := Content.file_bytes(def.pack, file)
+	if bytes.is_empty():
+		return null
 	match file.get_extension().to_lower():
 		"ogg":
 			return AudioStreamOggVorbis.load_from_buffer(bytes)

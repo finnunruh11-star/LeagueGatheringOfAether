@@ -3,20 +3,21 @@
 A small top-down MOBA for playing with friends, built around **custom characters**:
 drop a folder with a JSON file (and optional sprites) into `characters/` and it's playable.
 
-The G., Wynn, Hackan, Margulon and Lilly packs from
+The finished custom packs from
 [CusOba-Characters](https://github.com/finnunruh11-star/CusOba-Characters) require the
 matching gameplay kits included in this game version. Updating only their character
 folders in an older game is not enough: pull this game too, then run **Play.bat**.
 Keep each pack directly under `characters/` (for example `characters/margulon/character.json`).
-**Play.bat installs the matching G., Wynn, Hackan, Margulon, Lilly, Link and Sion
-packs automatically, except Sion, whose updated pack is bundled with this branch.**
+**Play.bat installs the matching finished custom packs automatically.** Sion's
+updated pack is bundled with this game; Clorinde and Sir Bonk remain bundled too.
 Both players only need to pull this same game version and run it.
 The first launch after a pack update needs internet; subsequent launches work offline.
 Archive extraction supports older Windows .NET Framework installations, without
 requiring a PowerShell upgrade.
-Clorinde, Sir Bonk and the locally updated Sion stay at the versions bundled with the game. Existing versions of
-replaced packs are preserved under `.godot/character-backups/`; other packs are untouched.
-With those five packs installed, the focused integration check is
+Existing versions of replaced packs are preserved under `.godot/character-backups/`;
+other packs are untouched. Publish the matching character-repository revision before
+publishing this game update, so the first-launch download is available.
+With the packs installed, the focused integration check is
 `godot --headless --path . res://tests/custom_character_support.tscn`.
 
 Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
@@ -148,7 +149,7 @@ Run the current-roster checks in PowerShell:
 .\tests\run_regressions.ps1 -Network
 ```
 
-The default suite contains 13 fixtures; the optional network mode launches and cleans up
+The default suite contains 14 fixtures; the optional network mode launches and cleans up
 only its own three processes. Logs default to `.godot/regression-logs`; `-LogDirectory`
 selects another folder. Godot can exit zero with script errors, so exit status alone is
 never a pass. The absent historical Shadowsniper pack is not covered by the default suite.

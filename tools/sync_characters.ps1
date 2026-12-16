@@ -2,8 +2,10 @@ param([Parameter(Mandatory = $true)][string]$Root)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Root = (Resolve-Path -LiteralPath $Root).Path
-$revision = 'a0bee213c7849bd70a58d99dd651de8d767773ec'
-$packs = 'g', 'wynn', 'hackan', 'margulon', 'lilly', 'link'
+$revision = '2f7ed431a400f7798d533503c885a7ca1895bc60'
+$packs = 'ava', 'darkrai', 'ember', 'g', 'gizmo', 'hackan', 'honk_lord', 'leg',
+    'lilly', 'link', 'margulon', 'maul', 'mender', 'nad', 'null', 'prism_gauge',
+    'shadowsniper', 'sniff', 'wynn', 'zeri'
 # Sion is bundled with local timing changes; never replace it with the archived snapshot.
 if (-not (Test-Path -LiteralPath (Join-Path $Root 'characters\sion\character.json'))) {
     throw 'Bundled Sion is missing. Restore characters\sion from this game version before launching.'

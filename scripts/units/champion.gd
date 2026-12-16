@@ -237,6 +237,11 @@ func setup(d: Dictionary) -> void:
 			if cv is Dictionary and cv.has("from") and cv.has("to"):
 				stat_conversions.append({"from": str(cv.from), "to": str(cv.to), "ratio": float(cv.get("ratio", 1.0)),
 					"final": bool(cv.get("final", false))})
+	if rr is Dictionary and rr.get("size_from_stats") is Dictionary:
+		for k in rr.size_from_stats:
+			size_from_stats[str(k)] = float(rr.size_from_stats[k])
+	size_scales_range = rr is Dictionary and bool(rr.get("size_scales_range", false))
+	stats_dirty = true
 	if rr is Dictionary:
 		gold_gain = float(rr.get("gold_gain", 0.0))
 		item_stat_mult = float(rr.get("item_stats", 1.0))
@@ -2133,6 +2138,9 @@ func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
 		casting = null
 		return false
 	var ab = summoner_ability(i)
+	if sion != null and (sion.action in [SionKit.SMASH, SionKit.STARTUP] or sion.e_lock > 0.0) \
+			and Content._moves_caster(ab.get("effects", [])):
+		return false
 	if sion != null and (sion.action != SionKit.IDLE or sion.q_lock > 0.0 or sion.e_lock > 0.0) \
 			and Effects.num(ab.cast_time, {"caster": self}, 0.0) > 0.0:
 		return false
@@ -2969,7 +2977,7 @@ func can_attack() -> bool:
 
 
 func crowd_control_immune() -> bool:
-	return sion != null and sion.action in [SionKit.CHARGE, SionKit.LEAP]
+	return (sion != null and sion.action in [SionKit.CHARGE, SionKit.LEAP]) or float(stats.get("cc_immune", 0.0)) > 0.0
 
 
 func land_attack(t, dmg: float, crit := false, a = null, pierce := false, shot_dir := Vector2.ZERO) -> void:
@@ -3154,6 +3162,8 @@ func _level_up() -> void:
 	if level <= SKILL_POINT_LEVELS:
 		skill_points += 1
 	var growth := 0.65 + 0.035 * level
+	if def.get("rules") is Dictionary and bool(def.rules.get("linear_growth", false)):
+		growth = 1.0
 	if char_id not in ["zeri", "sion"] or level <= 18:
 		for k in def.per_level:
 			base_stats[k] = float(base_stats.get(k, 0.0)) + def.per_level[k] * growth
