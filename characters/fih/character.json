@@ -1,0 +1,128 @@
+{
+  "name": "Fih",
+  "title": "Keeper of the Quiet Tide",
+  "description": "A ranged sustain support who makes a safe harbor for her team. Slow the enemy, glide to an ally in trouble, and save High Tide to keep your jellyfish in play while your attacks heal the team.",
+  "color": "#4fcdda",
+  "portrait": "portrait.png",
+  "sprite": {
+    "directions": 8, "scale": 1.22, "offset": [0, 0], "top": 72,
+    "filter": "linear", "turn_rate": 1260, "blend": 0.06, "blend_out": 0.1,
+    "frame_width": 128, "frame_height": 112, "anchor": [64, 74],
+    "animations": {
+      "idle": {"sheet": "swim.png", "frames": 12, "fps": 10},
+      "run": {"sheet": "swim.png", "frames": 12, "fps": 16, "speed": 330},
+      "attack": {"sheet": "attack.png", "frames": 7, "fps": 18, "hit": 3},
+      "cast": {"sheet": "cast.png", "frames": 8, "fps": 21, "hit": 3}
+    }
+  },
+  "stats": {
+    "max_hp": 610, "hp_regen": 1.05, "max_mana": 365, "mana_regen": 2,
+    "move_speed": 330, "attack_damage": 52, "attack_speed": 0.66, "attack_range": 525,
+    "armor": 23, "magic_resist": 30, "crit_chance": -1.0, "heal_power": 0.2
+  },
+  "per_level": {"max_hp": 88, "max_mana": 40, "attack_damage": 2.5, "armor": 3.3, "magic_resist": 1.3},
+  "rules": {
+    "role": "mage", "class": "support",
+    "builds": {"Tidekeeper": ["moonstone_renewer", "ionian_boots_of_lucidity", "staff_of_flowing_water", "redemption", "ardent_censer", "spirit_visage"]}
+  },
+  "attack": {
+    "ranged": true, "projectile_speed": 1680, "projectile_size": 13, "projectile_color": "#78ebff",
+    "projectile_sprite": "projectile.png", "projectile_look": "fih_waterfish",
+    "windup_ratio": 0.19, "hit_vfx": "twinkle"
+  },
+  "passive": {
+    "name": "Soft Water",
+    "short_description": "-100% critical strike chance. +20% heal and shield power.",
+    "description": "Fih has 100 percentage points less critical strike chance and 20% bonus heal and shield power.",
+    "icon": "soft_water.svg"
+  },
+  "abilities": {
+    "q": {
+      "name": "Riptail", "icon": "riptail.svg",
+      "short_description": "Send a current through minions that slows enemies and stops at the first enemy champion.",
+      "description": "Fih sends a water fish down a line. It deals 50/75/100/125/150 (+45% AP) magic damage and applies a 30% fading slow for 1.2s. Minions take 60% damage. It stops on the first enemy champion.",
+      "targeting": "direction", "range": 775, "cast_time": 0.15, "anim": "cast", "buffer": 0.25,
+      "cooldown": [10, 9.5, 9, 8.5, 8], "cost": 50,
+      "effects": [
+        {"type": "projectile", "speed": 1700, "range": 775, "radius": 19, "hit_radius": 27, "pierce": true, "stop_on_champion": true,
+          "color": "#83e6ff", "sprite": "projectile.png", "look": "fih_waterfish",
+          "on_hit": [
+            {"type": "damage", "amount": "([50, 75, 100, 125, 150][rank - 1] + 0.45 * ap) * (0.6 if t_minion else 1)", "vfx": "twinkle"},
+            {"type": "slow", "amount": 0.3, "duration": 1.2, "decay": true}
+          ]
+        }
+      ]
+    },
+    "w": {
+      "name": "Lantern Jelly", "icon": "jelly.svg",
+      "short_description": "Place a jellyfish. A large first wave and smaller pulses damage enemies and heal allied champions.",
+      "description": "Place a jellyfish for 8.5s. Its opening wave deals 30/40/50/60/70 (+14% AP) magic damage and heals allied champions for 18/23/28/33/38 (+1.7% of Fih's max HP). Every 2s a smaller wave deals 6/8/10/12/14 (+4.5% AP) magic damage and heals for 8/11/14/17/20 (+0.85% of Fih's max HP). Only one jellyfish can be active.",
+      "targeting": "point", "range": 680, "cast_time": 0.2, "anim": "cast", "buffer": 0.25,
+      "cooldown": [18, 17, 16, 15, 14], "cost": 75,
+      "effects": [
+        {"type": "area", "radius": 300, "color": "#67daef", "vfx": "wave", "effects": [
+          {"type": "damage", "amount": "[30, 40, 50, 60, 70][rank - 1] + 0.14 * ap", "vfx": "twinkle"}
+        ]},
+        {"type": "area", "radius": 300, "affects": "allies", "filter": "champions", "show": false, "effects": [
+          {"type": "heal", "amount": "[18, 23, 28, 33, 38][rank - 1] + 0.017 * max_hp"}
+        ]},
+        {"type": "zone", "id": "lantern_jelly", "radius": 235, "duration": 8.5, "interval": 2, "tick_delay": 2,
+          "sprite": "jelly.svg", "sprite_size": 94, "color": "#3fa8ce",
+          "on_tick": [
+            {"type": "vfx", "kind": "ring", "at": "pos", "radius": 235, "color": "#77dff3"},
+            {"type": "area", "radius": 235, "show": false, "effects": [
+              {"type": "damage", "amount": "[6, 8, 10, 12, 14][rank - 1] + 0.045 * ap", "dot": true, "vfx": "twinkle"}
+            ]},
+            {"type": "area", "radius": 235, "affects": "allies", "filter": "champions", "show": false, "effects": [
+              {"type": "heal", "amount": "[8, 11, 14, 17, 20][rank - 1] + 0.0085 * max_hp"}
+            ]}
+          ]
+        }
+      ]
+    },
+    "e": {
+      "name": "Slipstream", "icon": "slipstream.svg",
+      "short_description": "Glide a short distance, shielding yourself and the lowest-health ally nearby on arrival.",
+      "description": "Glide up to 240 units without crossing walls. On arrival Fih gains a 30/40/50/60/70 (+15% AP) shield. The nearby allied champion with the lowest health percentage gains a 45/60/75/90/105 (+22% AP) shield. Both last 2s.",
+      "targeting": "point", "range": 240, "anim": "cast", "buffer": 0.25,
+      "cooldown": [17, 16, 15, 14, 13], "cost": 55,
+      "effects": [
+        {"type": "dash", "distance": 240, "speed": 1450, "phase_terrain": false, "precise_distance": true, "buffer_casts": true, "on_end": [
+          {"type": "vfx", "kind": "ring", "at": "self", "radius": 105, "color": "#a6ebff"},
+          {"type": "shield", "target": "self", "amount": "[30, 40, 50, 60, 70][rank - 1] + 0.15 * ap", "duration": 2},
+          {"type": "area", "radius": 360, "affects": "allies", "filter": "champions", "exclude_self": true,
+            "sort": "lowest_hp_percent", "max_targets": 1, "show": false, "effects": [
+              {"type": "shield", "amount": "[45, 60, 75, 90, 105][rank - 1] + 0.22 * ap", "duration": 2}
+            ]
+          }
+        ]}
+      ]
+    },
+    "r": {
+      "name": "High Tide", "icon": "high_tide.svg",
+      "short_description": "Empower your attacks with max-HP damage and nearby healing. Refresh an active jellyfish in place.",
+      "description": "For 8s, basic attacks that land on enemies other than structures or wards deal bonus magic damage equal to 1.4/1.8/2.2% of Fih's max HP. Each hit heals Fih and allied champions within 425 units of her for 5/8/11 (+0.6% of Fih's max HP). Casting High Tide resets her existing Lantern Jelly's remaining duration to 8.5s without moving it or repeating its opening wave.",
+      "targeting": "self", "range": 0, "cast_time": 0.16, "anim": "cast", "buffer": 0.3,
+      "indicator": {"shape": "self", "radius": 425},
+      "cooldown": [110, 95, 80], "cost": 100,
+      "effects": [
+        {"type": "vfx", "kind": "ring", "at": "self", "radius": 425, "color": "#96fff0"},
+        {"type": "buff", "target": "self", "id": "high_tide", "duration": 8, "attack": {
+          "projectile_size": 17, "projectile_color": "#adfff0",
+          "on_hit": [
+            {"type": "damage", "if": "dmg > 0 and not ally and not t_structure and not t_ward", "onhit": false,
+              "amount": "[0.014, 0.018, 0.022][rank - 1] * max_hp", "damage_type": "magic", "vfx": "star", "color": "#adfff0"},
+            {"type": "area", "if": "dmg > 0 and hp > 0 and not ally and not t_structure and not t_ward",
+              "at": "self", "radius": 425, "affects": "allies", "filter": "champions", "show": false, "effects": [
+                {"type": "heal", "amount": "[5, 8, 11][rank - 1] + 0.006 * max_hp"}
+              ]
+            }
+          ]
+        }},
+        {"type": "refresh_zone", "id": "lantern_jelly", "effects": [
+          {"type": "vfx", "kind": "ring", "at": "pos", "radius": 235, "color": "#a4fff1"}
+        ]}
+      ]
+    }
+  }
+}

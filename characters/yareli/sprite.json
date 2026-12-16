@@ -1,0 +1,560 @@
+{
+ "directions": 16,
+ "scale": 0.9106,
+ "offset": [
+  0,
+  49.0
+ ],
+ "filter": "linear",
+ "blend": 0.04,
+ "blend_out": 0.16,
+ "turn_rate": 1440,
+ "shadow": true,
+ "sockets": "sockets.json",
+ "animations": {
+  "attack": [
+   {
+    "sheet": "sprites/attack.webp",
+    "frame_width": 252,
+    "frame_height": 288,
+    "frames": 10,
+    "fps": 22,
+    "anchor": [
+     126.0,
+     232.5
+    ],
+    "hit": 3,
+    "strike": 1
+   },
+   {
+    "sheet": "sprites/attack_1.webp",
+    "frame_width": 230,
+    "frame_height": 283,
+    "frames": 10,
+    "fps": 22,
+    "anchor": [
+     115.0,
+     227.5
+    ],
+    "hit": 3,
+    "strike": 1
+   }
+  ],
+  "board_break": {
+   "sheet": "sprites/board_break.webp",
+   "frame_width": 230,
+   "frame_height": 317,
+   "frames": 12,
+   "fps": 24,
+   "anchor": [
+    115.0,
+    256.5
+   ],
+   "while_moving": true
+  },
+  "cast_e": {
+   "sheet": "sprites/cast_e.webp",
+   "frame_width": 236,
+   "frame_height": 289,
+   "frames": 12,
+   "fps": 24,
+   "anchor": [
+    118.0,
+    233.5
+   ],
+   "hit": 4,
+   "events": {
+    "release": 4
+   }
+  },
+  "cast_q": {
+   "sheet": "sprites/cast_q.webp",
+   "frame_width": 256,
+   "frame_height": 279,
+   "frames": 10,
+   "fps": 24,
+   "anchor": [
+    128.0,
+    223.5
+   ],
+   "hit": 3
+  },
+  "cast_r": {
+   "sheet": "sprites/cast_r.webp",
+   "frame_width": 279,
+   "frame_height": 310,
+   "frames": 14,
+   "fps": 24,
+   "anchor": [
+    140.0,
+    254.5
+   ],
+   "hit": 6
+  },
+  "cast_w": {
+   "sheet": "sprites/cast_w.webp",
+   "frame_width": 218,
+   "frame_height": 286,
+   "frames": 10,
+   "fps": 24,
+   "anchor": [
+    109.0,
+    228.5
+   ],
+   "hit": 6,
+   "events": {
+    "land": 6
+   }
+  },
+  "death": {
+   "sheet": "sprites/death.webp",
+   "frame_width": 394,
+   "frame_height": 378,
+   "frames": 14,
+   "fps": 14,
+   "anchor": [
+    197.0,
+    200.5
+   ]
+  },
+  "dismount": {
+   "sheet": "sprites/dismount.webp",
+   "frame_width": 210,
+   "frame_height": 286,
+   "frames": 10,
+   "fps": 24,
+   "anchor": [
+    105.0,
+    227.5
+   ],
+   "while_moving": true
+  },
+  "fidget": {
+   "sheet": "sprites/fidget.webp",
+   "frame_width": 158,
+   "frame_height": 254,
+   "frames": 12,
+   "fps": 12,
+   "anchor": [
+    79.0,
+    198.5
+   ]
+  },
+  "hurt": {
+   "sheet": "sprites/hurt.webp",
+   "frame_width": 156,
+   "frame_height": 259,
+   "frames": 6,
+   "fps": 20,
+   "anchor": [
+    78.0,
+    203.5
+   ]
+  },
+  "idle": {
+   "sheet": "sprites/idle.webp",
+   "frame_width": 166,
+   "frame_height": 254,
+   "frames": 16,
+   "fps": 10,
+   "anchor": [
+    83.0,
+    198.5
+   ],
+   "loop": true
+  },
+  "recall": {
+   "sheet": "sprites/recall.webp",
+   "frame_width": 156,
+   "frame_height": 254,
+   "frames": 8,
+   "fps": 8,
+   "anchor": [
+    78.0,
+    197.5
+   ],
+   "loop": true,
+   "pingpong": true,
+   "loop_from": 4
+  },
+  "run": {
+   "sheet": "sprites/run.webp",
+   "frame_width": 208,
+   "frame_height": 254,
+   "frames": 16,
+   "fps": 20,
+   "anchor": [
+    104.0,
+    192.5
+   ],
+   "loop": true,
+   "speed": 330
+  },
+  "stun": {
+   "sheet": "sprites/stun.webp",
+   "frame_width": 144,
+   "frame_height": 252,
+   "frames": 6,
+   "fps": 10,
+   "anchor": [
+    72.0,
+    196.5
+   ],
+   "loop": true,
+   "pingpong": true
+  }
+ },
+ "top": 205,
+ "forms": {
+  "mounted": {
+   "top": 208,
+   "accel": {
+    "sheet": "sprites/mounted_accel.webp",
+    "frame_width": 214,
+    "frame_height": 248,
+    "frames": 8,
+    "fps": 16,
+    "anchor": [
+     107.0,
+     207.5
+    ],
+    "loop": true,
+    "blend": 0
+   },
+   "attack": [
+    {
+     "sheet": "sprites/mounted_attack.webp",
+     "frame_width": 249,
+     "frame_height": 290,
+     "frames": 6,
+     "fps": 22,
+     "anchor": [
+      124.0,
+      246.5
+     ],
+     "hit": 2,
+     "strike": 1,
+     "while_moving": true
+    },
+    {
+     "sheet": "sprites/mounted_attack_1.webp",
+     "frame_width": 242,
+     "frame_height": 293,
+     "frames": 6,
+     "fps": 22,
+     "anchor": [
+      121.0,
+      249.5
+     ],
+     "hit": 2,
+     "strike": 1,
+     "while_moving": true
+    },
+    {
+     "sheet": "sprites/mounted_attack_2.webp",
+     "frame_width": 246,
+     "frame_height": 290,
+     "frames": 6,
+     "fps": 22,
+     "anchor": [
+      123.0,
+      246.5
+     ],
+     "hit": 2,
+     "strike": 1,
+     "while_moving": true
+    },
+    {
+     "sheet": "sprites/mounted_attack_3.webp",
+     "frame_width": 242,
+     "frame_height": 290,
+     "frames": 6,
+     "fps": 22,
+     "anchor": [
+      121.0,
+      246.5
+     ],
+     "hit": 2,
+     "strike": 1,
+     "while_moving": true
+    },
+    {
+     "sheet": "sprites/mounted_attack_4.webp",
+     "frame_width": 236,
+     "frame_height": 291,
+     "frames": 6,
+     "fps": 22,
+     "anchor": [
+      118.0,
+      247.5
+     ],
+     "hit": 2,
+     "strike": 1,
+     "while_moving": true
+    },
+    {
+     "sheet": "sprites/mounted_attack_5.webp",
+     "frame_width": 237,
+     "frame_height": 266,
+     "frames": 6,
+     "fps": 22,
+     "anchor": [
+      119.0,
+      222.5
+     ],
+     "hit": 2,
+     "strike": 1,
+     "while_moving": true
+    },
+    {
+     "sheet": "sprites/mounted_attack_6.webp",
+     "frame_width": 250,
+     "frame_height": 296,
+     "frames": 6,
+     "fps": 22,
+     "anchor": [
+      125.0,
+      252.5
+     ],
+     "hit": 2,
+     "strike": 1,
+     "while_moving": true
+    },
+    {
+     "sheet": "sprites/mounted_attack_7.webp",
+     "frame_width": 242,
+     "frame_height": 293,
+     "frames": 6,
+     "fps": 22,
+     "anchor": [
+      121.0,
+      249.5
+     ],
+     "hit": 2,
+     "strike": 1,
+     "while_moving": true
+    },
+    {
+     "sheet": "sprites/mounted_attack_8.webp",
+     "frame_width": 236,
+     "frame_height": 291,
+     "frames": 6,
+     "fps": 22,
+     "anchor": [
+      118.0,
+      247.5
+     ],
+     "hit": 2,
+     "strike": 1,
+     "while_moving": true
+    }
+   ],
+   "bank_l": {
+    "sheet": "sprites/mounted_bank_l.webp",
+    "frame_width": 274,
+    "frame_height": 259,
+    "frames": 8,
+    "fps": 16,
+    "anchor": [
+     137.0,
+     210.5
+    ],
+    "loop": true,
+    "blend": 0
+   },
+   "bank_r": {
+    "sheet": "sprites/mounted_bank_r.webp",
+    "frame_width": 270,
+    "frame_height": 279,
+    "frames": 8,
+    "fps": 16,
+    "anchor": [
+     135.0,
+     230.5
+    ],
+    "loop": true,
+    "blend": 0
+   },
+   "brake": {
+    "sheet": "sprites/mounted_brake.webp",
+    "frame_width": 210,
+    "frame_height": 276,
+    "frames": 8,
+    "fps": 16,
+    "anchor": [
+     105.0,
+     225.5
+    ],
+    "loop": true,
+    "blend": 0
+   },
+   "cast_e": {
+    "sheet": "sprites/mounted_cast_e.webp",
+    "frame_width": 250,
+    "frame_height": 295,
+    "frames": 12,
+    "fps": 24,
+    "anchor": [
+     125.0,
+     251.5
+    ],
+    "hit": 4,
+    "while_moving": true,
+    "events": {
+     "release": 4
+    }
+   },
+   "cast_q": {
+    "sheet": "sprites/mounted_cast_q.webp",
+    "frame_width": 258,
+    "frame_height": 293,
+    "frames": 10,
+    "fps": 24,
+    "anchor": [
+     129.0,
+     249.5
+    ],
+    "hit": 3,
+    "while_moving": true
+   },
+   "cast_r": {
+    "sheet": "sprites/mounted_cast_r.webp",
+    "frame_width": 218,
+    "frame_height": 303,
+    "frames": 14,
+    "fps": 24,
+    "anchor": [
+     109.0,
+     259.5
+    ],
+    "hit": 6,
+    "while_moving": true
+   },
+   "cast_w": {
+    "sheet": "sprites/mounted_cast_w.webp",
+    "frame_width": 204,
+    "frame_height": 254,
+    "frames": 6,
+    "fps": 24,
+    "anchor": [
+     102.0,
+     208.5
+    ],
+    "while_moving": true
+   },
+   "death": {
+    "sheet": "sprites/mounted_death.webp",
+    "frame_width": 546,
+    "frame_height": 450,
+    "frames": 14,
+    "fps": 14,
+    "anchor": [
+     273.0,
+     257.5
+    ]
+   },
+   "drift_l": {
+    "sheet": "sprites/mounted_drift_l.webp",
+    "frame_width": 340,
+    "frame_height": 269,
+    "frames": 8,
+    "fps": 16,
+    "anchor": [
+     170.0,
+     220.5
+    ],
+    "loop": true,
+    "blend": 0
+   },
+   "drift_r": {
+    "sheet": "sprites/mounted_drift_r.webp",
+    "frame_width": 348,
+    "frame_height": 305,
+    "frames": 8,
+    "fps": 16,
+    "anchor": [
+     174.0,
+     238.5
+    ],
+    "loop": true,
+    "blend": 0
+   },
+   "fidget": {
+    "sheet": "sprites/mounted_fidget.webp",
+    "frame_width": 208,
+    "frame_height": 249,
+    "frames": 10,
+    "fps": 12,
+    "anchor": [
+     104.0,
+     204.5
+    ]
+   },
+   "hurt": {
+    "sheet": "sprites/mounted_hurt.webp",
+    "frame_width": 224,
+    "frame_height": 259,
+    "frames": 6,
+    "fps": 20,
+    "anchor": [
+     112.0,
+     207.5
+    ]
+   },
+   "idle": {
+    "sheet": "sprites/mounted_idle.webp",
+    "frame_width": 210,
+    "frame_height": 257,
+    "frames": 8,
+    "fps": 10,
+    "anchor": [
+     105.0,
+     211.5
+    ],
+    "loop": true,
+    "blend": 0
+   },
+   "recall": {
+    "sheet": "sprites/mounted_recall.webp",
+    "frame_width": 204,
+    "frame_height": 251,
+    "frames": 8,
+    "fps": 8,
+    "anchor": [
+     102.0,
+     208.5
+    ],
+    "loop": true,
+    "pingpong": true,
+    "loop_from": 4
+   },
+   "run": {
+    "sheet": "sprites/mounted_run.webp",
+    "frame_width": 222,
+    "frame_height": 250,
+    "frames": 8,
+    "fps": 16,
+    "anchor": [
+     111.0,
+     205.5
+    ],
+    "loop": true,
+    "speed": 345.0,
+    "blend": 0
+   },
+   "stun": {
+    "sheet": "sprites/mounted_stun.webp",
+    "frame_width": 272,
+    "frame_height": 298,
+    "frames": 6,
+    "fps": 10,
+    "anchor": [
+     136.0,
+     254.5
+    ],
+    "loop": true,
+    "pingpong": true
+   }
+  }
+ }
+}

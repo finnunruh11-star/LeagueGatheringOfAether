@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e4a66"/><stop offset="1" stop-color="#0d2236"/></linearGradient>
+    <linearGradient id="deck" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#63dcc6"/><stop offset=".5" stop-color="#2fae9a"/><stop offset="1" stop-color="#1f7f96"/></linearGradient>
+    <radialGradient id="core" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#a9f4ff"/><stop offset="1" stop-color="#4fd6e8"/></radialGradient>
+    <radialGradient id="lift" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#4fd6e8" stop-opacity=".55"/><stop offset="1" stop-color="#4fd6e8" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fd6e8" stop-opacity=".95"/><stop offset="1" stop-color="#1f7f96" stop-opacity=".9"/></linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="9" fill="url(#bg)"/><rect x="1.25" y="1.25" width="61.5" height="61.5" rx="8" fill="none" stroke="#4fa8c4" stroke-opacity=".6" stroke-width="1.5"/>
+  <ellipse cx="32" cy="40" rx="27" ry="9" fill="url(#lift)"/>
+  <path d="M3 52C12 43 21 44 30 49C40 54 50 52 61 43L61 61L3 61Z" fill="url(#sea)"/>
+  <path d="M3 52C12 43 21 44 30 49C40 54 50 52 61 43" fill="none" stroke="#d9fbff" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M10 56C17 52 23 53 28 56" fill="none" stroke="#d9fbff" stroke-width="1.6" stroke-linecap="round" stroke-opacity=".55"/>
+  <g fill="#d9fbff"><circle cx="8" cy="33" r="2"/><circle cx="13" cy="26" r="1.5"/><circle cx="5" cy="42" r="1.4"/></g>
+  <g transform="translate(33 27) rotate(-24)"><path d="M24 0C15 -7.2 -6 -8.6 -23 -6.2L-17.5 0L-23 6.2C-6 8.6 15 7.2 24 0Z" fill="url(#deck)" stroke="#d9fbff" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M-15 0L18 0" stroke="#bff6ee" stroke-width="1.3" stroke-linecap="round" stroke-opacity=".7"/><path d="M-6 -7.6L-11 -11.5L-1 -8Z" fill="#d9fbff"/><path d="M-6 7.6L-11 11.5L-1 8Z" fill="#d9fbff"/>
+  <circle cx="3" cy="0" r="5" fill="#16304a"/><circle cx="3" cy="0" r="3.9" fill="url(#core)"/>
+  </g>
+</svg>

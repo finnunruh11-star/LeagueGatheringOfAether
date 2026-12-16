@@ -1309,8 +1309,10 @@ func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> vo
 		if str(hit.get("item", "")) != "":
 			fl.append("item:" + str(hit.item))
 		print("[dmg] t=%.2f %s -> %s %.1f %s %s" % [time, src.display_name if src != null else "-", victim.display_name, amount, dtype, " ".join(fl)])
-	if amount >= 1.0:
-		var d := {"p": victim.global_position, "v": victim.net_id, "a": amount, "t": dtype, "x": str(hit.get("vfx", "spark")),
+	# hit.absorbed: the part of the hit a kit took elsewhere (Yareli's Merulina); the number over the victim is the rest.
+	var shown := amount - float(hit.get("absorbed", 0.0))
+	if shown >= 1.0:
+		var d := {"p": victim.global_position, "v": victim.net_id, "a": shown, "t": dtype, "x": str(hit.get("vfx", "spark")),
 			"c": hit.get("col", Color.WHITE), "r": float(hit.get("dir", randf() * TAU)), "s": src.net_id if src != null else 0,
 			"crit": bool(hit.get("crit", false))}
 		if hit.has("kn"):

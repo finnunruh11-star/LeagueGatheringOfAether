@@ -160,6 +160,7 @@ More ability keys:
   cast animation shows by itself (Clorinde's abilities). Bots still see the cast.
 - `"cast_fx": false` - no generic pulse (a ring and rising sparks around the caster) when it goes off, and no click
   when its key is pressed: for abilities that bring their own effects and sounds (Clorinde's).
+- `"cast_anim": false` - skip the default sprite action on an instant cast (Yareli's Overdrive plays its own flash).
 - `"hide_aim": true` - the caster doesn't turn toward the target and the cast-time arrow doesn't point at it, so
   enemies can't tell where it goes (Wynn's E).
 - `"manual_recast": true` - casting doesn't open the `recast` by itself; a character kit opens it.
@@ -384,7 +385,8 @@ completely fires the `bond_cleared` trigger.
 | `projectile` | `speed` 900, `range` (ability range), `radius` 12, `color`, `sprite` (an image in your folder, drawn instead of the orb; `sprite_size` its size in units, `spin` degrees per second it turns, e.g. G.'s thrown axe), `count` 1, `spread` (degrees, 360 = ring), `pierce` false/true/number, `stop_on_champion` (pierce, but stop at the first champion), `hit_radius` (collision radius if wider than the visual `radius`), `homing`, `returns` (boomerang; with `"return_hits": false` the way back hits nothing and `on_end` runs where it turns), `through_walls` (default true: projectiles fly over terrain; false stops them at walls), `affects` "enemies"/"allies"/"all", `hits_structures`, `offset` (it starts this far ahead along the aim: released in front of you, not inside you), `from_socket` (e.g. "muzzle": it leaves from that socket of your sprite in the cast's hit frame, see Sprites), `plain` (true: only its `sprite` or orb - no glow, trail or sparkles behind it), `look` (a character kit draws it, see Kits: projectile looks), `on_hit` [...], `on_end` [... when it stops] |
 | `area` | instant explosion. `at` "pos" (default) / "self" / "target", `radius` 150, `delay` (shows a warning circle first), `scatter` (random offset), `angle` (cone toward the aim, e.g. 70), `affects`, `hits_structures`, `color`, `show` (false = no blast visual, for auras), `filter` "champions"/"minions"/"summons"/"non_champions", `offset` (move the center forward along your aim), `exclude_target`, `exclude_self`, `sort` "nearest"/"farthest"/"lowest_hp"/"lowest_hp_percent"/"champions_first"/"champions_lowest_hp"/"random", `max_targets`, `wards` (also hit wards - normally abilities ignore them), `inner_radius` (only units at least this far from the center: the outer ring; on a cone the aiming indicator marks it), `outer_cut` (only units closer than this), `effects` [... per unit inside]. `"shape": "cross"`: instead of a circle, `arms` (4) arms from the center turned `rotation` degrees from the aim (45 = an X), each `arm_length` (300) long and `arm_width` (120) wide at the center, thinning to a point (`"taper": false` keeps them straight); a unit counts when its hitbox touches an arm or the center (Lilly's Q). `"affects": "all"` also hits allies (friendly fire): the attacker gets no healing, kill credit or item procs from it, and an ally it kills counts as an execution |
 | `beam` | instant line from you. `length` (ability range), `width` 70, `delay`, `affects`, `effects` [...] |
-| `zone` | lingering circle. `radius` 160, `duration` 4, `interval` 0.5, `follow` (true = aura around you), `affects`, `effects` [... each tick], `on_expire` [...] |
+| `zone` | lingering circle. `radius` 160, `duration` 4, `interval` 0.5, `tick_delay` (default 0), `follow` (true = aura around you), `affects`, `effects` [... per unit each tick], `on_tick` [... once per tick at the center], `on_expire` [...]. An `id` replaces any active zone with the same ID from this caster. `sprite` with `sprite_size` shows a floating marker over the circle. |
+| `refresh_zone` | resets the remaining duration of this caster's active zone with the given `id`, without moving it or changing its pulse timing. Optional `effects` run once at the zone's position if refreshed. |
 | `trap` | `radius` 60, `duration` 30, `arm_time` 0.6, `hidden` true, `effects` [... on the unit that steps on it] |
 | `summon` | `name`, `count` 1, `duration` 10, `stats` {max_hp, attack_damage, attack_range, attack_speed, move_speed, armor, vision...}, `ranged`, `stationary` (turret), `size` 0.7, `sprite`, `on_hit` [...], `on_death` [...], `ward` (a ward: 1 damage per basic attack, ignored by minions and towers), `reveal` (sees stealthed enemies in its vision), `limit` (max of these per owner; the oldest disappears) |
 
@@ -509,6 +511,7 @@ Generic engine fields a kit (or a summon script) can set:
 - `summon.follow_recall = true`: when the owner's recall finishes, the summon is teleported to the
   fountain too and `on_owner_recalled()` runs.
 - stat `move_speed_uncapped`: move speed added after the soft cap above 415 (slows still apply).
+- stat `move_speed_override`: when positive, replaces the usual move speed calculation; slows still apply.
 
 Ava's `"rules"` keys (read by AvaKit; another character can reuse any of them):
 `team_vote` {slots, hp_fraction, window}, `heavy_armor` {item_resist_bonus, ms_loss_per_100,
@@ -576,6 +579,8 @@ More hooks any kit can install (all optional, champions without them pay nothing
   `"finisher_anim": true` plays the sprite's `attack_finisher` clip for that attack (Sniff's dagger stab).
 - `attack_start`(unit, target) -> bool: after normal target/range/can-attack checks, return true to
   own the attack's startup instead of starting the ordinary interruptible windup.
+- `attack_replace`(ch, target) -> bool: return true to replace a champion's attack before its crit roll,
+  basic attack triggers, runes, and delivery, while retaining attack-order bookkeeping (Yareli's Overdrive).
 - `attack_delivery`(unit, target, damage, crit, attack, pierce) -> bool: after damage/crit and
   attack-launch callbacks, return true to own delivery. Snapshot the payload and eventually use
   `land_attack` to retain normal damage, item/rune on-hits and hit callbacks. The kit owns movement,
@@ -597,6 +602,12 @@ More hooks any kit can install (all optional, champions without them pay nothing
 - `incoming_damage`(unit, src, amount, dtype, hit) -> float: changes or negates a hit on the champion before
   anything else (Link's shield). `hit` has `attack`, `ability` (slot), `dot`, `dir` and `from` (where an ability
   hit came from: the blast center, the projectile...).
+- `absorb_damage`(unit, src, amount, dtype, hit) -> float: called after armor / magic resist and every other
+  modifier, just before shields; returns how much of the hit still reaches the champion (the rest was taken
+  elsewhere: half of what Yareli takes goes to Merulina). The attacker still dealt all of it (lifesteal, triggers);
+  the number over the champion shows only the part it took.
+- `move_clip`(unit) -> String: while the unit walks, the sprite clip to show instead of `run` / `walk` (any clip
+  of the sprite; unknown names fall back). Runs on every screen (Yareli's board banks, brakes and drifts).
 - `incoming_status`(unit, status, src) -> bool: return false to refuse enemy crowd control (stun, root, slow,
   silence, taunt, pin, and knockbacks/pulls as `{"type": "knockback", "vec", "time"}`). Statuses carry
   `src_slot` ("r" for ultimates).
@@ -723,6 +734,54 @@ abilities are plain JSON effects; the kit only adds looks, and any character can
   pressed (her lunge at full Bond of Life).
 - `"rules": {"trail_colors": {"": "#e8dcff", "cast_e_pact": "#ff8fb0"}}`: the color of the blade trail per clip
   name (without `@set` and `#variant`); `""` is every other clip.
+
+Yareli's kit (`YareliKit`, `scripts/combat/yareli_kit.gd`; her bubble and vortex `scripts/combat/yareli_bubble.gd`,
+`yareli_vortex.gd`; drawn effects, interface art and movement sounds `scripts/vfx/yareli_fx.gd`). She rides a
+hover-board, Merulina, with a health pool of its own. Every number is in `characters/yareli/character.json`:
+- `"rules": {"yareli": {...}}` turns the kit on:
+  - `flow` {build 1.5, linger 0.5, crit 0.10, speed 60}: Critical Flow. `build` seconds of real movement (her
+    position changing by at least `speed` units/s - a move order that moves nothing does not count) give `crit`
+    critical strike chance; it lasts while she keeps moving and `linger` seconds after she stops.
+  - `guardian` {attack_speed, duration, heal {minion, siege, monster, large, epic, champion}}: Merulina Guardian.
+    When an enemy carrying her `sea_snare` mark is taken down she gains the attack speed and Merulina is healed by
+    that share of her maximum. Lane minions (and pets) need her last hit, champions her kill or assist, monsters a
+    kill by anyone on her team. Once for every death.
+  - `charge` {max, min, decay_after, decay, gain {champion, large, minion, monster, structure}}: Toxocyst charge
+    from basic attacks that land (training dummies count as champions). The counter `yareli_charge` holds it.
+  - `board` {accel [from a standstill, at top speed], brake, arrive, overspeed, turn [at a standstill, at top
+    speed] (radians/s), turn_free, turn_drag, carve_floor, leash}: how Merulina handles. She keeps a heading and a
+    speed: she speeds up by `accel`, turns at `turn`, loses `turn_drag` of her speed for every radian she turns
+    beyond `turn_free` radians/s (never below `carve_floor` of her top speed), brakes by `brake` when asked to
+    stop and by `arrive` so that she comes to rest on a clicked spot, and sheds speed above her top speed (a slow)
+    by `overspeed`. A point that lies inside her turning circle (close beside or behind her) is not circled:
+    she brakes by `brake` until the circle fits and hooks onto it. Terrain takes away the speed that ran into
+    it; a dash of her own turns her speed the way she dashed, a knockback ends it. A target she keeps while
+    she is steered elsewhere is let go once it is `leash` beyond her reach.
+- Effect types: `yareli_hit` (her basic attack's on-hit entry: charge), `yareli_overdrive`
+  {shots_per_charge, fire_rate, duration, damage_mult, shot_speed, ricochet {range, ratio, speed}},
+  `yareli_mount` {health, health_ratio, redirect, move_speed (fixed top speed), cooldown}, `yareli_dismount`, `yareli_bubble` {travel,
+  min_travel, detect, hover, radius, launch_speed, chase_start, chase_accel, chase_speed, chase_time, leash, on_hit},
+  `yareli_riptide` {radius, end_radius, ease, warn, pull, pull_speed [start, end], rest, effects} (the vortex contracts
+  from `radius` to `end_radius` over `pull` seconds while its pull grows, both on a `t ^ ease` curve; only enemies
+  inside the circle as it is at that moment are dragged; `effects` hit within `end_radius`) and `yareli_fx` {k, at}.
+- While she rides, the kit's `move` hook moves her and runs her basic attacks, so neither an attack nor a cast
+  ever stops her, and its `command` hook takes over move orders: a click or the movement keys keep the target she
+  is shooting at (and a shot that is winding up) while it stays near. She only goes after a target on an attack
+  order or an attack-move, which hold her at range. A bot's brain alternates walking and attacking; on the board
+  the kit keeps its target (`atk`) while it sends her somewhere and keeps her gliding to its spot (`stand`)
+  while it has her attack. Her riding attack clips are a list of nine: the kit picks the one whose upper body
+  is turned to the target relative to the board's heading (ahead right hand, ahead left hand, 45 / 90 / 135
+  degrees to her right, behind, 135 / 90 / 45 to her left), so the shot leaves along the pistol while the
+  board keeps its course. The row is picked with the clip (`YareliKit.ride_aim`): during a shot the board may be shown
+  yawed up to 30 degrees off its heading (it reads as carving to aim), whichever row puts the aim clip closest to the
+  target, re-picked on the frame the shot leaves. The riding locomotion clips have `"blend": 0`.
+- Merulina takes her share through the `absorb_damage` hook (see the hooks above). She is lost for the
+  `cooldown` of `yareli_mount` when her health runs out, when Yareli dies or when she is dismissed (W's `mounted`
+  variant, whose `cooldown_min` keeps ability haste away from it).
+- Clients learn her state from `y_state` fx events; `YareliKit.view(champion)` is the same Dictionary on every peer
+  (mounted, board_hp / board_max, charge, shots, over_until, guard_until, flow, snared ...).
+- A `dmg_raw` value joins `dmg` in the context of a basic attack's `on_hit` effects: what the attack hit for
+  before the target's armor (`dmg` is what it dealt).
 
 Wynn's kit (`WynnKit`, `scripts/combat/wynn_kit.gd`; any character can use all of it):
 - Effect type `channel`: the caster stands still and channels (Master Yi's W style).
@@ -908,6 +967,8 @@ Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Charac
 - **Forms:** `"forms": {"weapon": {"idle": {...}, "run": {...}, "attack": {...}}}` are alternate sets
   that replace those animations while the unit's `sprite_form` hook names the form (a character kit
   installs it; Ava uses `block` and `weapon` for her greatshield / "WEAPON" stance). The pose cross-fades.
+  A form may add clips under new names, say how tall it stands with `"top": 150` (health bar height, e.g. a
+  rider), and its own clips find their sockets under `"<form>:<clip>"` in the socket file (`"mounted:attack#1"`).
 - **Summons:** `"summon_sprites": {"jurgen": {...same keys as "sprite"...}}` gives a kit's summons
   (Jürgen, scarabs) a sheet; `idle`/`walk` are used while they move, and forms for other states.
   Ava's sheets are rendered with Blender from `tools/ava_sprites/` (see the comments there).
@@ -941,6 +1002,9 @@ Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Charac
     the hit - the blade snaps instead of drifting at slow attack speeds. Without it the windup is spread evenly.
   - `"move_variant": "boomerang_catch_run"`: played instead while the unit is moving (e.g. a catch over running
     legs). `"while_moving": true`: walking never cuts this clip (upper-body actions over moving legs).
+    `"blend": 0` on a clip: the cross-fade into it (and between its direction rows) in seconds instead of the
+    sprite's own `blend` - 0 for loops the game switches between often (Yareli's riding clips), so no ghost of the
+    previous pose shows.
   - A cast's pose is never held while the unit walks away after the cast went off: the clip fades into the run
     (clips with a `land` mark still finish their committed part).
   - `fall`: shown while the body is up in the air (a jump arc) with nothing else to play, outside animation sets.
@@ -1166,6 +1230,13 @@ look) on stock characters and the local Link; `--char=link --selftest=link` chec
 Great Spin's growth and auto-release, shield and parry, every gadget's wind-up and their interactions, the
 boomerang catch, the Fairy, Aerial Focus bullet time, the Light Arrow, river ice). See `characters/link/TEST.md`
 for those and a hands-on checklist.
+
+### Scripted tests for Yareli
+`characters/yareli/TEST.md` lists them with the expected numbers. `godot --headless --path . res://tests/yareli.tscn`
+checks her kit (`-- --only=ride,snare` runs some groups), `res://tests/yareli_art.tscn` her clips, sockets, sounds
+and icons, and with a window `res://tests/yareli_show.tscn -- --shot=FOLDER` saves screenshots of every ability.
+`res://tests/yareli_handling.tscn` prints how the board handles with the current `board` numbers (launch, stop,
+turns, near spots, hops; `-- --map=rift` for routes through terrain) - run it before and after changing them.
 
 ## Darkrai's kit (parts any character can use)
 

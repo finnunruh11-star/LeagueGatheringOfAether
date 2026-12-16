@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#55162f"/><stop offset="1" stop-color="#1d0914"/></linearGradient>
+    <radialGradient id="orb" cx=".42" cy=".4" r=".62"><stop offset="0" stop-color="#ffffff"/><stop offset=".3" stop-color="#ffd3dc"/><stop offset=".68" stop-color="#ff4f7a"/><stop offset="1" stop-color="#9c1c43"/></radialGradient>
+    <radialGradient id="heat" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ff4f7a" stop-opacity=".6"/><stop offset="1" stop-color="#ff4f7a" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="9" fill="url(#bg)"/><rect x="1.25" y="1.25" width="61.5" height="61.5" rx="8" fill="none" stroke="#d9486e" stroke-opacity=".6" stroke-width="1.5"/>
+  <circle cx="22" cy="42" r="22" fill="url(#heat)"/>
+  <path d="M27.7 30.32L33.59 23.93L41.73 1.55L29.1 21.74Z" fill="#ff4f7a" stroke="#ffc2d0" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M33.18 33.57L42.82 29.94L63.53 10.71L39.33 25.31Z" fill="#ff4f7a" stroke="#ffc2d0" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M34.8 39.74L43.43 40.76L66.32 34.19L42.56 35.84Z" fill="#ff4f7a" stroke="#ffc2d0" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M29.66 26.29L36.12 13.06" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M37.43 30.37L51.39 19.85" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M39.21 38.96L53.71 36.41" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>
+  <g fill="none" stroke="#ff9db3" stroke-linecap="round" stroke-width="2"><path d="M6.5 36A16.5 16.5 0 0 0 8 51" stroke-opacity=".9"/><path d="M14 57.5A16.5 16.5 0 0 0 29 57" stroke-opacity=".6"/></g>
+  <circle cx="22" cy="42" r="11.5" fill="url(#orb)" stroke="#ffe1e8" stroke-width="2"/>
+  <path d="M15.5 38.5C16.5 35 19.5 33 23 33" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-opacity=".85"/>
+  <path d="M51 7.8L52.1 11.9L56.2 13L52.1 14.1L51 18.2L49.9 14.1L45.8 13L49.9 11.9Z" fill="#ffffff"/>
+  <path d="M57 42.6L57.77 45.23L60.4 46L57.77 46.77L57 49.4L56.23 46.77L53.6 46L56.23 45.23Z" fill="#ffd3dc"/>
+</svg>

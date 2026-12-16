@@ -1034,14 +1034,25 @@ static func _one(e: Dictionary, ctx: Dictionary) -> void:
 				_beam_now(e, ctx, start, end, width, col)
 		"zone", "trap":
 			var trap := type == "trap"
-			var z = w.spawn("zone", {
+			var id := "" if trap else str(e.get("id", ""))
+			var caster := _caster(ctx)
+			var previous := Zone.owned(w, caster, id)
+			if previous != null:
+				w.despawn(previous)
+			var z: Zone = w.spawn("zone", {
 				"pos": _pos(e.get("at", "pos"), ctx), "team": int(ctx.get("team", 0)),
 				"radius": num(e.get("radius"), ctx, 60.0 if trap else 160.0), "color": _color(e, ctx),
 				"trap": trap, "hidden": bool(e.get("hidden", trap)),
 				"duration": num(e.get("duration"), ctx, 30.0 if trap else 4.0),
-				"sprite": str(e.get("sprite", "")), "char": str(ctx.get("char", "")),
+				"id": id, "sprite": str(e.get("sprite", "")), "char": str(ctx.get("char", "")),
+				"sprite_size": num(e.get("sprite_size"), ctx, 0.0),
 			})
 			z.init_server(e, sub(ctx))
+		"refresh_zone":
+			var z := Zone.owned(w, _caster(ctx), str(e.get("id", "")))
+			if z != null:
+				z.life = 0.0
+				run(e.get("effects"), sub(ctx, {"pos": z.global_position, "origin": z.global_position, "target": null}))
 		"summon":
 			_summon(e, ctx)
 		"guard":

@@ -18,7 +18,9 @@ __pycache__/
 Thumbs.db
 desktop.ini
 
-# Characters are optional and come from the separate characters repository; only these two live here.
+# Characters not bundled here come from the separate characters repository.
 /characters/*/
 !/characters/clorinde/
+!/characters/fih/
 !/characters/sir_bonk/
+!/characters/yareli/

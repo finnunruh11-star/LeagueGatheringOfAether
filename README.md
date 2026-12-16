@@ -13,7 +13,7 @@ packs automatically.** Both players only need to pull this game and run it.
 The first launch after a pack update needs internet; subsequent launches work offline.
 Archive extraction supports older Windows .NET Framework installations, without
 requiring a PowerShell upgrade.
-Clorinde and Sir Bonk stay at the versions bundled with the game. Existing versions of
+Clorinde, Fih and Sir Bonk stay at the versions bundled with the game. Existing versions of
 replaced packs are preserved under `.godot/character-backups/`; other packs are untouched.
 With those five packs installed, the focused integration check is
 `godot --headless --path . res://tests/custom_character_support.tscn`.
@@ -58,6 +58,56 @@ straight away. Whatever is written after it goes to the game: `Play.bat --perf`,
 
 **Practice** starts an offline lobby: add bots to either team, pick a map, start.
 The *Training Arena* map has dummies that show your DPS.
+
+### Fih
+
+Fih is a bundled ranged support with animated water-fish attacks, **-100 percentage
+points of critical strike chance**, and **+20% heal and shield power**. Riptail (Q)
+slows enemies, Lantern Jelly (W) sets up a healing zone, and Slipstream (E) combines
+a short dash with a shield. Place Lantern Jelly before casting High Tide (R) to
+extend the jellyfish's life and heal nearby teammates with max-HP-empowered attacks.
+
+Regression check: `godot --headless --path . res://tests/fih.tscn`.
+Her sprites were baked from the supplied animated fish GLB with
+[`tools/fih_sprites/render.py`](./tools/fih_sprites/render.py).
+
+### Yareli
+
+Yareli, the Surging Gunslinger, is a bundled marksman who fights on the move.
+
+- **Passive - Critical Flow / Merulina Guardian:** 1.5s of real movement gives **10% critical strike
+  chance** (it lasts while she keeps moving and 0.5s after she stops). Taking down an enemy that carries
+  her Sea Snare gives **20% attack speed for 5s** and heals Merulina by 10-15% of her maximum health.
+- **Q - Toxocyst Overdrive:** basic attacks that land build charge (1 from champions and large or epic
+  monsters, 0.5 from minions and small monsters, up to 8; it drains after 6s without a hit). At 4 or
+  more, Q spends all of it to load **20-40 shots** that replace her basic attacks. They fire at **12 shots/s**,
+  deal **20% AD** as physical damage, and can crit. Every eighth shot applies on-hit effects to its primary
+  target, starting with the first. Each bullet ricochets to one more enemy within 450 (champions first) for
+  **80%** of its damage including crits, but never carries on-hit effects.
+- **W - Merulina:** summon and ride her board at a fixed **550 top speed** before slows. Attacks and abilities never
+  stop or slow her, and **half of the damage she takes** after resistances goes to Merulina's own
+  health (250-450 + 10% of Yareli's maximum). Merulina glides with momentum: she picks up speed, brakes
+  quickly, loses speed in sharp turns and hooks onto a spot that is too close to carve onto. Her own
+  fountain heals Merulina to full. Destroyed,
+  dismissed or lost with Yareli, Merulina is gone for **45s** (ability haste does not shorten it).
+- **E - Sea Snares:** a bubble that builds to top speed over 2.5s while chasing one enemy. It starts chasing
+  when aimed at an enemy within 800, or when an enemy comes within 412.5 of the hovering bubble. It hovers for up
+  to 3.5s. 40-120 (+35% AP) magic damage, a
+  30-40% slow and 10-18% more damage taken for 3s, and a mark for 4s.
+- **R - Riptide:** a vortex with a 300 radius. After a 0.75s warning it contracts for 1s: the circle
+  shrinks to a 100 radius while its pull grows from a weak drag you can walk out of to one you can't
+  escape without a dash; whoever is outside the shrinking circle is free. Then it implodes: 100/175/250
+  (+70% AP) magic damage and a 0.5s knock-up within 100 of its centre.
+
+While she rides, a move order (a click or the movement keys) keeps firing at the target she is
+attacking for as long as it stays near; **Stop** ends it. She only goes after a target on an attack
+order or an attack-move, which hold her at range like any marksman.
+
+Regression checks: `godot --headless --path . res://tests/yareli.tscn` (her kit) and
+`res://tests/yareli_art.tscn` (clips, sockets, sounds, icons); see
+[`characters/yareli/TEST.md`](./characters/yareli/TEST.md). Her look is an original design: the model,
+rig, animations and sheets are built by the Blender scripts in
+[`characters/yareli/art/`](./characters/yareli/art/), which also synthesize her sounds.
 
 ### Shadowsniper rework
 - Upgrades unlock at **2 / 4 / 6 / 8 / 10** champion takedowns.

@@ -63,7 +63,7 @@ const DEFAULT_PER_LEVEL := {"max_hp": 100.0, "attack_damage": 3.5, "armor": 2.0,
 const EFFECT_TYPES := [
 	"damage", "heal", "shield", "stun", "root", "silence", "slow", "dot", "hot", "buff",
 	"invulnerable", "cleanse", "knockback", "pull", "dash", "teleport", "blink", "swap",
-	"projectile", "area", "beam", "zone", "trap", "summon", "delay", "repeat", "random",
+	"projectile", "area", "beam", "zone", "refresh_zone", "trap", "summon", "delay", "repeat", "random",
 	"cooldown", "text", "sound",
 	"mana", "gold", "mark", "remove", "counter", "stasis", "stealth", "spellshield", "grievous",
 	"untargetable", "modify_damage", "transform", "vfx", "attack_reset", "item_cooldown",
@@ -72,7 +72,7 @@ const EFFECT_TYPES := [
 	"tether", "taunt", "guard", "disarm",
 	"busy", "camera", "animation", "no_summoners", "sight", "pin",
 ]
-const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_expire", "on_death", "options", "on_complete", "on_break", "on_wall"]
+const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_tick", "on_expire", "on_death", "options", "on_complete", "on_break", "on_wall"]
 ## Optional basic-attack keys evaluated when the attack happens (numbers or expressions).
 const ATTACK_EXTRA_KEYS := ["damage", "damage_type", "pierce", "pierce_range", "pierce_width", "pierce_silent", "pierce_line", "leap", "leap_speed", "look"]
 ## Optional basic-attack keys for how an attack feels (plain values, see MODDING.md "How a basic attack feels").
@@ -836,8 +836,9 @@ static func _sprite(spec, def: Dictionary, errors: PackedStringArray):
 	info.turn_rate = deg_to_rad(maxf(float(spec.get("turn_rate", 0.0)), 0.0))
 	# "blend_out": cross-fade when walking cuts an action short (default: "blend").
 	info.blend_out = maxf(float(spec.get("blend_out", info.blend)), 0.0)
+	var socket_clips := {}
 	if spec.get("sockets") is String:
-		_load_sockets(info, def, str(spec.sockets), errors)
+		socket_clips = _load_sockets(info, def, str(spec.sockets), errors)
 	# A rigged glTF model of the character that can be drawn live in place of the sheets (see ModelView): the
 	# file "model.json" in its folder, or the one "model" names. The sheets stay the fallback, and their clips
 	# still say how an animation is timed.
@@ -859,6 +860,17 @@ static func _sprite(spec, def: Dictionary, errors: PackedStringArray):
 			var finfo: Dictionary = info.duplicate()
 			finfo.erase("forms")
 			finfo.clips = fclips
+			# A form may say how tall it stands ("top": health bar height), e.g. a rider on a mount.
+			var ftop = forms[fname].get("top")
+			if ftop is float or ftop is int:
+				finfo.top = float(ftop)
+			# The form's own clips find their sockets under "<form>:<clip>" in the socket file.
+			if not socket_clips.is_empty():
+				var own := {}
+				for k in forms[fname]:
+					if fclips.has(k) and not is_same(fclips[k], info.clips.get(k)):
+						own[k] = fclips[k]
+				_clip_sockets(own, socket_clips, str(fname) + ":", info, def, str(spec.sockets), errors)
 			info.forms[str(fname)] = finfo
 	return info
 
@@ -924,25 +936,37 @@ static func _model(def: Dictionary, file: String, errors: PackedStringArray):
 ## "sockets": "sockets.json": 2D points on the character in every frame of every clip and direction (sprite pixels
 ## relative to the clip's anchor, y down, z toward the camera), see characters/MODDING.md "Sockets". Each clip gets
 ## "sockets": {"d": [PackedFloat32Array per direction]} and optionally "blade": {"sub", "from", "to", "d": [...]}
-## (a dense path of the blade tip and base for trails).
-static func _load_sockets(info: Dictionary, def: Dictionary, file: String, errors: PackedStringArray) -> void:
+## (a dense path of the blade tip and base for trails). Returns the file's "clips" (for the sprite's forms).
+static func _load_sockets(info: Dictionary, def: Dictionary, file: String, errors: PackedStringArray) -> Dictionary:
 	var raw = parse_json(def.pack.files.get(file), def.id + "/" + file, errors)
 	if not (raw is Dictionary):
-		return
+		return {}
 	if not (raw.get("names") is Array) or not (raw.get("clips") is Dictionary):
 		errors.append("%s/%s: needs \"names\" and \"clips\"" % [def.id, file])
-		return
+		return {}
 	var names: Array = raw.names
 	var index := {}
 	for i in names.size():
 		index[str(names[i])] = i
+	info.socket_names = names
+	info.socket_index = index
+	_clip_sockets(info.clips, raw.clips, "", info, def, file, errors)
+	return raw.clips
+
+
+## Gives `clips` their socket data from `raw` (the socket file's "clips"), looked up as `prefix` + the clip's key:
+## a form's own clips are stored there as "<form>:<clip>".
+static func _clip_sockets(clips: Dictionary, raw: Dictionary, prefix: String, info: Dictionary, def: Dictionary, file: String,
+		errors: PackedStringArray) -> void:
+	var names: Array = info.socket_names
+	var index: Dictionary = info.socket_index
 	var nn := names.size() * 3
 	var dirs: int = info.dirs
-	for anim_name in info.clips:
-		var list: Array = info.clips[anim_name]
+	for anim_name in clips:
+		var list: Array = clips[anim_name]
 		for i in list.size():
-			var key: String = anim_name if i == 0 else "%s#%d" % [anim_name, i]
-			var s = raw.clips.get(key)
+			var key: String = prefix + (anim_name if i == 0 else "%s#%d" % [anim_name, i])
+			var s = raw.get(key)
 			if not (s is Dictionary):
 				continue
 			var clip: Dictionary = list[i]
@@ -964,8 +988,6 @@ static func _load_sockets(info: Dictionary, def: Dictionary, file: String, error
 					errors.append("%s/%s: clip '%s' has a malformed \"blade\" block" % [def.id, file, key])
 				else:
 					clip.blade = {"sub": sub, "from": from, "to": to, "d": bd}
-	info.socket_names = names
-	info.socket_index = index
 
 
 ## A clip's "aim": [socket, socket] (see characters/MODDING.md "Sockets"): the direction on screen, in radians, of
@@ -1062,6 +1084,8 @@ static func _clip_info(key: String, a: Dictionary, fw: int, fh: int, n: int, loo
 		"trail": _trail_spec(a.get("trail"), n),
 		"move_variant": str(a.get("move_variant", "")),
 		"while_moving": bool(a.get("while_moving", false)),
+		# "blend": the cross-fade into this clip (seconds; -1 = the sprite's own `blend`).
+		"blend": float(a.get("blend", -1.0)) if (a.get("blend") is float or a.get("blend") is int) else -1.0,
 		"speed": maxf(float(a.get("speed", 0.0)), 0.0),
 		"afterimage": _afterimage_color(a.get("afterimage")),
 		"shift": Vector2(fw * 0.5, fh * 0.5) - anchor, "h": fh, "anchor_y": anchor.y,

@@ -70,6 +70,7 @@ const SKILL_ORDER := {
 	"sion": ["q", "w", "e"],
 	"sir_bonk": ["q", "e", "w"], "honk_lord": ["q", "e", "w"], "gizmo": ["q", "w", "e"],
 	"ember": ["q", "w", "e"], "mender": ["q", "w", "e"], "clorinde": ["e", "q", "w"], "nad": ["q", "w", "e"],
+	"yareli": ["q", "w", "e"],
 }
 const ROLE_START := {"mage": ["dorans_ring", "health_potion", "health_potion"], "marksman": ["dorans_blade", "health_potion"],
 	"bruiser": ["dorans_shield", "health_potion"]}
@@ -336,6 +337,12 @@ static func _walk(list, p: Dictionary, st: Dictionary, depth: int) -> void:
 				if type == "zone":
 					var ticks := _n(e.get("duration"), 4.0) / maxf(_n(e.get("interval"), 0.5), 0.05)
 					sz.mults = s.mults + [maxf(ticks * 0.5, 1.0)]
+					var pulse := s.duplicate()
+					pulse.anchor = "caster" if bool(e.get("follow", false)) else "pos"
+					pulse.mults = sz.mults
+					pulse.delay = s.delay + _n(e.get("tick_delay"), 0.0)
+					pulse.dur = _n(e.get("duration"), 4.0)
+					_walk(e.get("on_tick"), p, pulse, depth + 1)
 				_walk(e.get("effects"), p, sz, depth + 1)
 			"summon":
 				if p.shape == "":
@@ -598,10 +605,11 @@ static func attack_damage(c: Unit, t: Unit) -> float:
 	if not is_instance_valid(c) or not is_instance_valid(t):
 		return 0.0
 	var a: Dictionary = c.attack_def
+	var crit_bonus := (0.0 if t.is_structure else clampf(c.stats.crit_chance, 0.0, 1.0)) * (float(c.stats.crit_damage) - 1.0)
 	if not (c is Champion) and not a.has("damage") and not a.has("damage_type"):
 		# Minions, turrets and summons: plain physical hits.
 		var raw: float = c.attack_damage_against(t) if c is Minion else c.stats.attack_damage
-		return raw * (1.0 + float(c.stats.crit_chance) * (float(c.stats.crit_damage) - 1.0)) * mitigation(c, t, "physical")
+		return raw * (1.0 + crit_bonus) * mitigation(c, t, "physical")
 	var key := Vector4i(-1, c.net_id, t.net_id, 0)
 	var m := _memo_get(key)
 	if m >= 0.0:
@@ -612,7 +620,7 @@ static func attack_damage(c: Unit, t: Unit) -> float:
 		dmg = maxf(Effects.num(a.damage, actx, dmg), 0.0)
 	elif c is Minion:
 		dmg = c.attack_damage_against(t)
-	dmg *= 1.0 + float(c.stats.crit_chance) * (float(c.stats.crit_damage) - 1.0)
+	dmg *= 1.0 + crit_bonus
 	var total := dmg * mitigation(c, t, Effects.damage_type(a.get("damage_type"), actx, "physical"))
 	if c is Champion:
 		var kit := char_kit(c.def)

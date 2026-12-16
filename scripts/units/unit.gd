@@ -899,6 +899,8 @@ func land_attack(t, dmg: float, crit := false, a = null, pierce := false, shot_d
 	if not ad.on_hit.is_empty():
 		var c := attack_ctx(t, ad)
 		c.crit_hit = crit
+		c.dmg = dealt
+		c.dmg_raw = dmg
 		c.onhit = true
 		c.pierced = pierce
 		if pierce:
@@ -1022,6 +1024,13 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 	if amount <= 0.0 or dead:
 		return 0.0
 	var dealt := amount
+	# A character kit may take part of a hit elsewhere, after armor/MR and before shields (half of what Yareli
+	# takes goes to Merulina). The attacker still dealt all of it; hit.absorbed is what never reached this unit.
+	if hooks.has("absorb_damage"):
+		amount = clampf(float(hooks.absorb_damage.call(self, src, amount, dtype, hit)), 0.0, dealt)
+		if amount < dealt:
+			hit = hit.duplicate()
+			hit.absorbed = dealt - amount
 	for s in statuses:
 		if s.type == "shield" and amount > 0.0 and (str(s.get("dtype", "all")) == "all" or s.dtype == dtype or (s.dtype == "true" and converted_ratio > 0.0)):
 			var eligible := amount
@@ -1453,13 +1462,17 @@ func recompute_stats() -> void:
 	if self is Champion and self.rune_state != null and self.rune_state.has(8234):
 		var unslowed: float = st.move_speed * maxf(1.0 + st.move_speed_bonus, 0.0)
 		self.rune_state.adaptive(st, maxf(unslowed - base_stats.move_speed, 0.0) * 0.16)
-	if ms > 490.0:
+	var fixed_ms := float(st.get("move_speed_override", 0.0))
+	if fixed_ms > 0.0:
+		ms = fixed_ms * (1.0 - slow)
+	elif ms > 490.0:
 		ms = 475.0 + (ms - 490.0) * 0.5
 	elif ms > 415.0:
 		ms = 415.0 + (ms - 415.0) * 0.8
 	elif ms > 0.0 and ms < 220.0:
 		ms = 110.0 + ms * 0.5
-	ms += float(st.get("move_speed_uncapped", 0.0)) * (1.0 - slow)   # speed that skips the soft cap (slows still apply)
+	if fixed_ms <= 0.0:
+		ms += float(st.get("move_speed_uncapped", 0.0)) * (1.0 - slow)   # speed that skips the soft cap (slows still apply)
 	st.move_speed = maxf(ms, 0.0)
 	st.max_hp = maxf(st.max_hp, 1.0)
 	st.size = clampf(st.size, 0.2, 6.0)
@@ -2686,8 +2699,14 @@ func _action_cancelled(c: Dictionary) -> bool:
 	return false
 
 
-## Walk or run, whichever was drawn for the speed closest to the current one.
+## Walk or run, whichever was drawn for the speed closest to the current one. A character kit's "move_clip" hook
+## may name another clip of the sprite instead (Yareli's board banks, brakes and drifts).
 func _move_clip():
+	var hk = hooks.get("move_clip")
+	if hk is Callable:
+		var named = _clips(str(hk.call(self)))
+		if named != null:
+			return named[0]
 	var best = null
 	var bd := INF
 	for k in ["run", "walk"]:
@@ -2738,7 +2757,9 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 		if _fade != null and sprite.visible and _presented:
 			var turn_only: bool = str(sprite.animation).get_slice("/", 0) == c.name
 			# An action cut short by walking fades out a bit longer ("blend_out"): it eases into the run.
-			var length: float = float(info.get("blend_out", info.blend)) if _cut else info.blend * (0.6 if turn_only else 1.0)
+			var into: float = float(c.get("blend", -1.0))
+			var base: float = into if into >= 0.0 else float(info.blend)
+			var length: float = float(info.get("blend_out", info.blend)) if _cut else base * (0.6 if turn_only else 1.0)
 			if not _modelled:
 				_begin_fade(length)
 			elif not turn_only and c.afterimage.a <= 0.0:

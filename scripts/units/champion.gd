@@ -650,8 +650,9 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vecto
 			set_anim_lock(ANIM_CAST, ct)
 		start_action(ANIM_CAST, variant, ct, 0.0, clip)
 	else:
-		set_anim_lock(ANIM_CAST, 0.25)
-		start_action(ANIM_CAST, variant, 0.0, 0.0, clip)
+		if bool(ab.get("cast_anim", true)):
+			set_anim_lock(ANIM_CAST, 0.25)
+			start_action(ANIM_CAST, variant, 0.0, 0.0, clip)
 		_execute(ab, ctx)
 	return true
 
@@ -2775,7 +2776,7 @@ func perform_attack(t: Unit, elapsed_windup: float) -> void:
 	if char_id == "zeri":
 		world.combat_reveal(self, t, true)
 		ZeriKit.zap(self, t)
-	else:
+	elif not hooks.has("attack_replace") or not bool(hooks.attack_replace.call(self, t)):
 		super.perform_attack(t, elapsed_windup)
 	_hold_swings += 1
 	if attack_once or (move_dir != Vector2.ZERO and not hold_attack):
