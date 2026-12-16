@@ -21,9 +21,77 @@ func _ready() -> void:
 	test_projectiles()
 	test_sight_clock()
 	test_audio_rng()
+	test_summoners()
 	world.shutdown()
 	print("[engine_reliability] ", "FAIL" if failed else "PASS")
 	get_tree().quit(1 if failed else 0)
+
+
+func test_summoners() -> void:
+	var c := world.local_champion
+	var origin := Vector2(2200, 1500)
+	c.global_position = origin
+	c.summoners = ["ghost", "flash"]
+	c.sum_cd = [0.0, 0.0]
+	c.add_status({"type": "stun", "time": 5.0, "suppress": true}, null, "test_suppression")
+	check(c.use_summoner(0, origin, c.net_id), "Ghost works during suppression")
+	check(not c.use_summoner(1, origin + Vector2(200, 0), 0) and c.sum_cd[1] == 0.0,
+		"Flash is blocked during suppression without consuming its cooldown")
+	var enemy: Champion = world.spawn("champion", {"peer": 9718, "team": 1 - c.team, "character": "sion",
+		"pos": origin + Vector2(200, 0)})
+	world.fog.enabled = false
+	c.summoners[0] = "exhaust"
+	c.sum_cd[0] = 0.0
+	check(c.use_summoner(0, enemy.global_position, enemy.net_id), "Exhaust works during suppression")
+	world.champions.erase(enemy.peer)
+	world.despawn(enemy)
+	c.summoners[0] = "cleanse"
+	c.sum_cd[0] = 0.0
+	check(c.use_summoner(0, c.global_position, c.net_id) and c.has_status("stun"),
+		"Cleanse can be used during suppression but does not remove it")
+	c.statuses.clear()
+	c.add_status({"type": "stun", "time": 1.0}, null, "test_stun")
+	check(not c.use_summoner(1, origin + Vector2(200, 0), 0), "Flash is also blocked by an ordinary stun")
+	c.summoners[0] = "teleport"
+	check(not c.can_use_summoner(c.summoner_ability(0), "teleport"), "Teleport cannot start during an ordinary stun")
+	c.statuses.clear()
+	c.global_position = origin
+	c.sum_cd[1] = 0.0
+	c.knockback(Vector2(100, 0), 1.0)
+	var displacement = c.forced
+	check(displacement != null and c.use_summoner(1, origin + Vector2(200, 0), 0), "Flash works during displacement")
+	check(c.forced == displacement, "Flash does not cancel the ongoing displacement")
+	c.forced = null
+	c.summoners[0] = "ghost"
+	c.sum_cd[0] = 0.0
+	c.recovery_lock = 1.0
+	check(c.use_summoner(0, c.global_position, c.net_id), "instant summoners work during attack recovery")
+	c.recovery_lock = 0.0
+	c.sum_cd[0] = 0.0
+	c.add_status({"type": "stasis", "time": 1.0}, c, "test_stasis")
+	check(not c.use_summoner(0, c.global_position, c.net_id) and c.sum_cd[0] == 0.0,
+		"stasis still blocks summoners without consuming their cooldown")
+	c.statuses.clear()
+	c.add_status({"type": "no_summoners", "time": 1.0}, c, "test_summoner_lock")
+	check(not c.use_summoner(0, c.global_position, c.net_id), "explicit summoner locks still work")
+	c.statuses.clear()
+	c.summoners = ["teleport", "ghost"]
+	c.add_status({"type": "stun", "time": 1.0, "suppress": true}, null, "test_suppression")
+	check(not c.can_use_summoner(c.summoner_ability(0)), "channelled summoners cannot begin during suppression")
+	c.statuses.clear()
+	var sion: Champion = world.spawn("champion", {"peer": 9717, "team": c.team, "character": "sion",
+		"pos": origin + Vector2(500, 0)})
+	sion.summoners = ["ghost", "heal"]
+	sion.sum_cd = [0.0, 0.0]
+	sion.sion.action = SionKit.CHARGE
+	check(sion.use_summoner(0, sion.global_position, sion.net_id) and sion.sion.action == SionKit.CHARGE,
+		"Sion can use instant summoners during his charge without ending it")
+	sion.summoners[1] = "flash"
+	var sion_pos := sion.global_position
+	check(sion.use_summoner(1, sion_pos + Vector2(200, 0), 0) and sion.sion.action == SionKit.CHARGE,
+		"Sion can Flash during his charge without ending it")
+	world.champions.erase(sion.peer)
+	world.despawn(sion)
 
 
 func check_route(map: GameMap, start: Vector2, route: PackedVector2Array) -> void:

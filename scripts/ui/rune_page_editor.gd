@@ -23,9 +23,6 @@ func open(player_name: String, initial: Dictionary, save: Callable, cid := "") -
 	fields.add_theme_constant_override("separation", 10)
 	add_child(fields)
 	confirmed.connect(func():
-		if not preset_name.is_empty() and not champion_id.is_empty():
-			Game.prefs.preferred_runes[champion_id] = preset_name
-			Game.save_settings()
 		save.call(Runes.canonical(page))
 		queue_free())
 	canceled.connect(queue_free)

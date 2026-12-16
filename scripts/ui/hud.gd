@@ -1843,7 +1843,8 @@ func _draw_summoner(c: Control, i: int) -> void:
 		var t := ("%.1f" % cd) if cd < 1.0 else str(ceili(cd))
 		c.draw_string_outline(font, Vector2(0, 32), t, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 17, 4, Color.BLACK)
 		c.draw_string(font, Vector2(0, 32), t, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 17)
-	elif ch.dead or ch.flags & Unit.F_STASIS or (ch.flags & Unit.F_STUN and not ab.get("while_cc", false)):
+	elif (ch.dead and not bool(ab.get("while_dead", false))) or ch.flags & Unit.F_STASIS \
+			or (ch.flags & Unit.F_STUN and (sp.id == "flash" or Effects.num(ab.cast_time, {"caster": ch}, 0.0) > 0.0)):
 		c.draw_rect(r, Color(0, 0, 0, 0.55))
 	var fl: float = _ready_flash.get("s%d" % i, 0.0)
 	if fl > 0.0:

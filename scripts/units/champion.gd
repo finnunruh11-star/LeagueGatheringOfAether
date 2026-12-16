@@ -2104,25 +2104,26 @@ func summoner_cooldown(i: int, ctx := {}) -> float:
 	return cd * 100.0 / (100.0 + maxf(stats.get("summoner_haste", 0.0), -50.0))
 
 
-## Summoner spells work while silenced or rooted - not while stunned (unless "while_cc", e.g.
-## Cleanse), dead (unless "while_dead"), knocked up or dashing, in stasis or channeling a summoner
-## spell. Instant ones (Flash...) also work while an ability charges or channels: the ability then
-## goes off from wherever you end up (see teleport()).
-func can_use_summoner(ab: Dictionary) -> bool:
+## Instant summoners work through most crowd control. Flash and channels cannot start while stunned.
+func can_use_summoner(ab: Dictionary, summoner_id := "") -> bool:
 	if has_status("no_summoners") and not dead:
 		return false
 	if dead:
 		return bool(ab.get("while_dead", false))
-	if attack_action_locked() or has_status("stasis") or forced != null:
+	if has_status("stasis"):
 		return false
-	if casting != null and (casting.has("summoner") or Effects.num(ab.cast_time, {"caster": self}, 0.0) > 0.0):
+	if summoner_id == "flash" and has_status("stun"):
 		return false
-	return not has_status("stun") or bool(ab.get("while_cc", false))
+	var channelled := Effects.num(ab.get("cast_time"), {"caster": self}, 0.0) > 0.0
+	if casting != null and channelled:
+		return false
+	if channelled and (forced != null or has_status("stun") or attack_action_locked() or has_status("busy")):
+		return false
+	return true
 
 
 func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
-	if sion != null and (sion.form != SionKit.ALIVE or not sion.action in [SionKit.IDLE, SionKit.SMASH, SionKit.STARTUP]
-			or sion.q_lock > 0.0):
+	if sion != null and sion.form != SionKit.ALIVE:
 		return false
 	var sp = summoner_def(i)
 	if sp == null:
@@ -2132,14 +2133,14 @@ func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
 		casting = null
 		return false
 	var ab = summoner_ability(i)
-	if sion != null and (sion.action in [SionKit.SMASH, SionKit.STARTUP] or sion.e_lock > 0.0) \
-			and (Effects.num(ab.cast_time, {"caster": self}, 0.0) > 0.0 or Content._moves_caster(ab.get("effects", []))):
+	if sion != null and (sion.action != SionKit.IDLE or sion.q_lock > 0.0 or sion.e_lock > 0.0) \
+			and Effects.num(ab.cast_time, {"caster": self}, 0.0) > 0.0:
 		return false
 	var hex: bool = sp.id == "flash" and sum_cd[i] > 0.0 and rune_hexflash
 	if hex and (rune_state == null or not rune_state.ready(8306) or world.time - combat_t < 10):
 		return false
 	var is_recast: bool = ab != sp.active
-	if not can_use_summoner(ab) or (not is_recast and sum_cd[i] > 0.0):
+	if not can_use_summoner(ab, str(sp.id)) or (not is_recast and sum_cd[i] > 0.0):
 		return false
 	# Pinned (Stasis): Flash and other spells that move you don't work (and keep their cooldown).
 	if has_status("pin") and Content._moves_caster(ab.get("effects", [])):
@@ -2180,7 +2181,10 @@ func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
 		set_anim_lock(ANIM_CAST, ct)
 		start_action(ANIM_CAST, ACT_CHANNEL, ct)
 	else:
+		var displacement = forced
 		_run_summoner(ab, ctx)
+		if sp.id == "flash" and displacement != null and not bool(displacement.get("dash", false)) and forced == null:
+			forced = displacement
 	return true
 
 

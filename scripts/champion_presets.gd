@@ -121,6 +121,9 @@ static func build_error(list) -> String:
 
 
 static func default_runes(d: Dictionary) -> Dictionary:
+	var saved = Game.prefs.get("selected_runes", {}).get(d.get("id", ""), {})
+	if Runes.valid(saved):
+		return Runes.canonical(saved)
 	var pages := runes(d)
 	var selected: String = Game.prefs.get("preferred_runes", {}).get(d.get("id", ""), "")
 	return pages.get(selected, pages.values()[0]).duplicate(true)

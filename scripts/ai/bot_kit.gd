@@ -60,11 +60,12 @@ const BUILDS := {
 	"darkrai": {"start": ["dorans_ring", "health_potion", "health_potion"],
 		"items": ["night_harvester", "sorcerers_shoes", "shadowflame", "zhonyas_hourglass", "rabadons_deathcap", "void_staff"]},
 }
-## Each bundled character's class (bots play by it, ItemAdvisor weighs stats by it).
+## Add every new bundled character here or set rules.class: bots and item recommendations use it.
 ## A character.json can set "rules": {"class": "..."} instead.
 const CLASSES := {"ava": "bruiser", "clorinde": "bruiser", "ember": "mage", "g": "bruiser", "gizmo": "marksman",
 	"honk_lord": "bruiser", "mender": "support", "null": "marksman", "prism_gauge": "mage", "shadowsniper": "assassin",
-	"sion": "tank", "sir_bonk": "bruiser", "sniff": "mage", "zeri": "marksman", "wynn": "support", "lilly": "mage", "darkrai": "assassin"}
+	"sion": "tank", "sir_bonk": "bruiser", "sniff": "mage", "zeri": "marksman", "wynn": "support", "lilly": "mage", "darkrai": "assassin",
+	"hackan": "bruiser", "link": "bruiser", "margulon": "mage"}
 ## Which basic ability to max first (R is always taken when possible).
 const SKILL_ORDER := {
 	"sion": ["q", "w", "e"],
@@ -117,7 +118,7 @@ static func analyze(ab) -> Dictionary:
 		top = "enemy"
 	elif p.targeting == "ally" or p.targeting == "champion":
 		top = "ally"   # "champion" (any champion): bots pick an ally or themselves
-	_walk(ab.get("effects", []), p, _state(top, top != "enemy"), 0)
+	_walk(ab.get("bot_effects", ab.get("effects", [])), p, _state(top, top != "enemy"), 0)
 	if ab.get("recast") is Dictionary:
 		p.recast = analyze(ab.recast)
 	_finish(p)

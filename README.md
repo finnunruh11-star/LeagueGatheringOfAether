@@ -200,7 +200,7 @@ straight away. Whatever is written after it goes to the game: `Play.bat --perf`,
   never receive entity IDs, enter combat registries or send network events, and are
   removed before readiness. Selected WAV/OGG audio is decoded here too; common
   procedural sound and sprite-fidget randomness is separate from gameplay randomness.
-  Headless servers skip GPU warmup. All peers need **protocol 26**.
+  Headless servers skip GPU warmup. All peers need **protocol 32**.
   Decoding admits the next sheet only when the concurrent decoded-image estimate stays
   within 512 MB; one oversized sheet is allowed alone so it cannot deadlock. Texture
   uploads use a 2 ms per-frame scheduling budget. This does not reduce final texture
@@ -301,6 +301,7 @@ the enemy is down a champion), respect turrets more but dive for certain kills, 
 when the enemy team is down a champion. A jungler that falls behind farms a lane to catch up;
 supports and junglers switch to Oracle Lens from level 7. After their first three core items, bots
 buy what the item suggestions recommend (see Autobuy).
+Jungle bots start with an available companion and potion on both Rift and Twisted Treeline.
 
 ## Controls
 Default keys - **every key can be changed in Settings** (main menu, lobby, or Esc in a match).
@@ -318,7 +319,7 @@ units are gray. The HUD health bar and ground rings use the same palette.
 | Ctrl + Q W E R | spend a skill point (or click the **+** above an ability) |
 | Alt + Q W E R | spend an empower point, for characters that have them (or click **UP**) |
 | Shift | show detailed ability numbers and scaling in champion select or while hovering the ability bar |
-| D / F | summoner spells (Flash, Ignite... picked in the lobby). Flash works while an ability charges or channels: the ability goes off from where you land. |
+| D / F | summoner spells (Flash, Ignite... picked in the lobby). Most instant summoners work through attacks, channels and crowd control, including suppression, without cleansing it. Flash and Teleport cannot start while stunned or suppressed. Stasis, explicit summoner locks and death still block summoners; channelled summoners have stricter start conditions. Flash during an ability channel moves its origin. |
 | 1 2 3 5 6 7 | use item actives (aimed ones work like abilities). Drag an item onto another slot to move it - anywhere, not only in the shop. |
 | 4 | Trinket (swap it in the shop). **Stealth Ward** (default): 2 charges, recharging in 210-120 s by average level; wards turn invisible to enemies after 1 second, see 900 around them for 90-120 s and take 3 basic attacks; at most 3 per player. **Oracle Lens**: an 8 s sweep around you that reveals and blinds hidden enemy wards within 600 and shows stealthed enemies as outlines; recharges in 90-60 s. **Farsight Alteration** (level 9+): a visible ward up to 4000 away that sees 500 until killed (1 basic attack), at most 3; recharges in 198-99 s. A swapped-in trinket starts recharging (at most 60 s; ready at once in the first 90 s). Not available in ARAM. |
 | P | shop (buy and sell at your base or while dead, including in Practice). **Undo** (or Ctrl+Z) takes back your last buys/sells while you're still shopping. Click for details; right-click or double-click to buy, including from the build row. Right-click an item you can't afford yet to **quick buy** its parts: the combination of components that uses the most gold. Shift+right-click removes a build entry. |
@@ -511,7 +512,7 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
   as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
   this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
-  All multiplayer peers need the current update (protocol 26).
+  All multiplayer peers need the current update (protocol 32).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
@@ -525,7 +526,12 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   **suggested items** (default) or the character's **preset build** (switch it next to the
   suggestions). Builds are saved per character.
 
-- **Suggested items:** the top of the shop's lower panel shows the 3 best items to buy next, like
+- **Recommended items:** the shop opens to groups of up to three suggestions. The **All items** tab
+  keeps the full catalog, and search/categories work in either tab. Fresh inventories get starting
+  item suggestions; Smite users are shown the three jungle companions until they own one, including
+  on Twisted Treeline.
+  Hover an item for its reason; these are approximate suggestions, not guaranteed optimal builds.
+  The top of the shop's lower panel also shows the 3 best items to buy next, like
   League's recommended items, with the reason ("core build", "mythic first", "boots",
   "anti-heal vs Mender", "vs magic damage", "vs tanky enemies"...). They follow your champion's
   class, its preset build, what you own and the enemy team (their damage type, healing and
@@ -538,6 +544,8 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
 
 ## Rune pages
 Choose **Runes** in the lobby to set your primary and secondary paths and three stat shards.
+Applying a page saves the selected runes for that champion, including unnamed custom edits;
+they are restored when you pick the champion again or restart the game.
 The host can select a bot's name to edit its page. Unedited pages use a preset for the champion's role.
 Champions whose spells scale with AD (Gizmo, Zeri...) count as marksmen or bruisers even with mana,
 so their preset and Adaptive Force give attack damage. In a match your keystone sits on your portrait
@@ -772,7 +780,7 @@ Sources: [Treeline](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline),
 and [official 9.22 item facts](https://ddragon.leagueoflegends.com/cdn/9.22.1/data/en_US/item.json).
 Regenerate the fact-only catalog with
 `node tools/build_treeline_items.js <downloaded-9.22-item-json>`.
-All multiplayer peers need the current update (**protocol 26**).
+All multiplayer peers need the current update (**protocol 32**).
 Focused verification: `godot_console --headless --path . tests\twisted_treeline.tscn --max-fps 120 --quit-after 3600`.
 
 `maps/*.json`: size, walls, spawn, nexus, lanes (lists of points from blue to red),
@@ -960,8 +968,8 @@ Settings and key bindings are saved in Godot's user folder (`settings.cfg`; on W
 `%APPDATA%\Godot\app_userdata\CusOba`).
 
 ## Known limitations
-- Only Aether Rift has a jungle and brush; on the other maps jungle items' monster effects also work on
-  minions and Smite hits minions/pets. Rift Herald is not included.
+- Aether Rift and Twisted Treeline have jungles and brush. Jungle companions also gain progress from
+  minions on maps without jungle camps; Smite can hit minions and pets.
 - Objective-bounty activation is explicitly approximate. Minion attack previews omit random
   procs, ongoing damage over time and independently delivered follow-up effects.
 - Item effects are faithful where the effect system allows; a few League mechanics are approximated

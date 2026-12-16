@@ -34,6 +34,8 @@ func _ready() -> void:
 	test_objectives()
 	test_items()
 	test_native_items()
+	test_jungle_bot_start()
+	await test_recommended_shop()
 	test_level_cap()
 	test_respawn_and_roles()
 	if shots != "":
@@ -390,6 +392,94 @@ func test_items() -> void:
 			and Game.items[id].from == shared[id].from and Game.items[id].passives == shared[id].passives,
 			"normal items retain their complete original definition: " + id)
 	check(errors.is_empty(), "shared catalog validates")
+
+
+func test_jungle_bot_start() -> void:
+	var old_time := world.time
+	world.time = 0.0
+	var bot: Champion = world.spawn("champion", {"character": "sion", "peer": 989, "team": 0,
+		"pos": world.map.spawn_point(0), "bot": true, "lane": -1, "summoners": ["smite", "ghost"]})
+	bot.gold = 500.0
+	bot.brain = BotBrain.new(bot, "normal")
+	for role in ["mage", "bruiser", "marksman"]:
+		var start: Array = bot.brain._jungle_start(role)
+		check(start.size() == 2 and Game.items.has(start[0]) and Game.items.has(start[1]),
+			"Treeline jungle start exists for " + role)
+	var expected: String = bot.brain._jungle_start(Champion.role_of(bot.def))[0]
+	bot.brain._shop()
+	check(bot.has_item(expected) and bot.has_item("health_potion"),
+		"Treeline jungle bot actually buys its companion and potion")
+	world.champions.erase(bot.peer)
+	world.despawn(bot)
+	world.time = old_time
+
+
+func test_recommended_shop() -> void:
+	var me := world.local_champion
+	var enemy: Champion = world.champions[987]
+	var previous_items := me.items.duplicate(true)
+	var previous_summoners := me.summoners.duplicate()
+	var previous_gold := me.gold
+	me.items.fill(null)
+	me.summoners = ["smite", "ghost"]
+	me.gold = 5000.0
+	me._items_changed()
+	var groups := ItemAdvisor.shop_groups(me)
+	check(not groups.is_empty() and groups[0].title == "Jungle start" and groups[0].items.size() == 3,
+		"Smite recommends the three available jungle companions on Treeline")
+	for group in groups:
+		check(group.items.size() <= 3, "recommendations are grouped in threes")
+		for entry in group.items:
+			check(Game.items.has(entry.id) and Game.items[entry.id].buyable, "recommended items exist and are buyable")
+	for id in ["clorinde", "g", "hackan", "lilly", "link", "margulon", "sion", "sir_bonk", "wynn"]:
+		check(BotKit.CLASSES.has(id) or Game.characters[id].get("rules", {}).has("class"),
+			"bundled champion has an item-advisor class: " + id)
+	var shop: Shop = world.hud.shop
+	if not shop.is_open():
+		shop.toggle()
+	shop._set_recommended_mode(true)
+	shop._poll()
+	check(shop._recommended_sections[0].ids.size() == 3 and shop._sections.all(func(s): return not s.visible),
+		"recommended tab shows the jungle group instead of the full catalog")
+	if shots != "":
+		for i in 4:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		check(get_viewport().get_texture().get_image().save_png(shots.path_join("treeline-recommended-shop.png")) == OK,
+			"save recommended shop")
+	shop._set_recommended_mode(false)
+	check(shop._sections.any(func(s): return s.visible) and shop._recommended_sections.all(func(s): return not s.visible),
+		"all-items tab restores the catalog")
+	shop._on_search("mosstomper")
+	check(shop._sections.any(func(s): return s.ids.has("mosstomper_seedling")), "search works in the all-items tab")
+	shop._clear_filters()
+	me.items[0] = me.new_instance("mosstomper_seedling")
+	me._items_changed()
+	groups = ItemAdvisor.shop_groups(me)
+	check(groups.all(func(g): return g.title != "Jungle start"), "owning a jungle companion removes the starter choices")
+	me.summoners = ["ghost", "heal"]
+	me.items.fill(null)
+	me._items_changed()
+	groups = ItemAdvisor.shop_groups(me)
+	check(groups.all(func(g): return g.title != "Jungle start"), "non-Smite players are not shown jungle starts")
+	check(not groups.is_empty() and groups[0].title == "Starting items" and groups[0].items.size() == 3,
+		"an empty non-jungler inventory receives class-based starting options")
+	var old_ad: float = enemy.stats.attack_damage
+	var old_ap: float = enemy.stats.ability_power
+	enemy.stats.attack_damage = 1.0
+	enemy.stats.ability_power = 500.0
+	var magic_scores := ItemAdvisor.suggest(me, 1000).filter(func(e): return e.id == "thornmail")
+	enemy.stats.attack_damage = 100000.0
+	var physical_scores := ItemAdvisor.suggest(me, 1000).filter(func(e): return e.id == "thornmail")
+	check(not magic_scores.is_empty() and not physical_scores.is_empty()
+		and physical_scores[0].score > magic_scores[0].score, "armor recommendations respond to enemy damage type")
+	enemy.stats.attack_damage = old_ad
+	enemy.stats.ability_power = old_ap
+	shop.toggle()
+	me.items = previous_items
+	me.summoners = previous_summoners
+	me.gold = previous_gold
+	me._items_changed()
 
 
 func test_native_items() -> void:

@@ -112,6 +112,12 @@ var _clear_btn: Button
 var _cat_box: VBoxContainer
 var _scroll: ScrollContainer
 var _sections: Array = []
+var _recommended_sections: Array = []
+var _recommended_groups: Array = []
+var _recommended_reasons := {}
+var _recommended_mode := true
+var _recommended_tab: Button
+var _all_tab: Button
 var _no_match: Label
 var _details: VBoxContainer
 var _placeholder: Label
@@ -680,9 +686,16 @@ func _signature() -> String:
 	var ch := _champ()
 	if ch == null:
 		return "none"
-	var s := "%d|%d|%d|%d|%d" % [ch.get_instance_id(), int(ch.gold), ch.level, int(ch.can_shop()), int(ch.dead)]
+	var s := "%d|%d|%d|%d|%d|%d|%d|%s" % [ch.get_instance_id(), int(ch.gold), ch.level, int(ch.can_shop()), int(ch.dead), ch.kills, ch.deaths, str(ch.summoners)]
 	for inst in ch.items:
 		s += "|-" if inst == null else "|%s:%d" % [inst.id, int(inst.n)]
+	for enemy in world.champions.values():
+		if enemy.team != ch.team and enemy.team <= 1:
+			s += "|%d:%d:%d:%d:%d:%d:%s:%s:%s" % [enemy.net_id, int(enemy.stats.max_hp), int(enemy.stats.armor),
+				int(enemy.stats.magic_resist), int(enemy.stats.attack_damage), int(enemy.stats.ability_power),
+				str(enemy.ranks), str(enemy.stats.lifesteal), str(enemy.stats.omnivamp)]
+			for inst in enemy.items:
+				s += "|-" if inst == null else "|%s" % inst.id
 	return s
 
 
@@ -709,7 +722,16 @@ func _refresh() -> void:
 	_update_build()
 	_update_details()
 	_update_sell()
-	_sugg.set_list(ItemAdvisor.suggest(ch, 3) if ch != null else [])
+	_recommended_groups = ItemAdvisor.shop_groups(ch)
+	_recommended_reasons.clear()
+	var top: Array = []
+	for group in _recommended_groups:
+		if group.title == "Top choices":
+			top = group.items
+		for entry in group.items:
+			_recommended_reasons[entry.id] = entry.why
+	_apply_filters(false)
+	_sugg.set_list(top)
 
 
 ## Marks the components of `id` (recursively) as having gone into the owned item `top`.
@@ -947,15 +969,28 @@ func _matches(id: String) -> bool:
 	return true
 
 
-func _apply_filters() -> void:
+func _apply_filters(reset_scroll := true) -> void:
 	var any := false
 	for s in _sections:
-		var list: Array = _by_rarity.get(s.key, []).filter(_matches)
+		var list: Array = _by_rarity.get(s.key, []).filter(_matches) if not _recommended_mode else []
+		s.set_ids(list)
+		any = any or not list.is_empty()
+	for i in _recommended_sections.size():
+		var s: Section = _recommended_sections[i]
+		var list: Array = []
+		if _recommended_mode and i < _recommended_groups.size():
+			var group: Dictionary = _recommended_groups[i]
+			s.title = str(group.title).to_upper()
+			for entry in group.items:
+				if _matches(str(entry.id)):
+					list.append(entry.id)
 		s.set_ids(list)
 		any = any or not list.is_empty()
 	_no_match.visible = not any
+	_no_match.text = "No recommendations match. Try All items." if _recommended_mode else "No items match your search."
 	_clear_btn.visible = _query != "" or not _active.is_empty()
-	_scroll.scroll_vertical = 0
+	if reset_scroll:
+		_scroll.scroll_vertical = 0
 
 
 func _on_search(text: String) -> void:
@@ -965,7 +1000,7 @@ func _on_search(text: String) -> void:
 
 
 func _on_search_submit(_text: String) -> void:
-	for s in _sections:
+	for s in (_recommended_sections if _recommended_mode else _sections):
 		if not s.ids.is_empty():
 			_select(s.ids[0])
 			break
@@ -1032,6 +1067,8 @@ func _tooltip(id: String) -> Control:
 		notes.append(["You pay %d with the components you own" % int(st[0]), GOLD])
 	if _owned.has(id):
 		notes.append(["Owned", GREEN])
+	if _recommended_reasons.has(id):
+		notes.append(["Recommended: " + str(_recommended_reasons[id]), GOLD])
 	var pos := _plan.find(id)
 	if pos >= 0:
 		notes.append([("#%d in the recommended build" if _plan_rec else "#%d in your build") % (pos + 1), Color(0.85, 0.78, 0.55)])
@@ -1284,13 +1321,36 @@ func _build_grid() -> Control:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.add_theme_stylebox_override("panel", _box(BG_INNER, BORDER_DIM, 1, 6, 4))
+	var content := VBoxContainer.new()
+	panel.add_child(content)
+	var tabs := HBoxContainer.new()
+	content.add_child(tabs)
+	_recommended_tab = Button.new()
+	_recommended_tab.text = "Recommended"
+	_recommended_tab.toggle_mode = true
+	_recommended_tab.button_pressed = true
+	_recommended_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_recommended_tab.pressed.connect(func() -> void: _set_recommended_mode(true))
+	tabs.add_child(_recommended_tab)
+	_all_tab = Button.new()
+	_all_tab.text = "All items"
+	_all_tab.toggle_mode = true
+	_all_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_all_tab.pressed.connect(func() -> void: _set_recommended_mode(false))
+	tabs.add_child(_all_tab)
 	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(_scroll)
+	content.add_child(_scroll)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 6)
 	_scroll.add_child(v)
+	for i in 4:
+		var sec := Section.new(self, "recommended", "", "ranked for your match")
+		sec.visible = false
+		v.add_child(sec)
+		_recommended_sections.append(sec)
 	for s in SECTIONS:
 		var sec := Section.new(self, s[0], s[1], s[2])
 		sec.visible = false
@@ -1301,6 +1361,13 @@ func _build_grid() -> Control:
 	_no_match.custom_minimum_size.y = 80
 	_no_match.visible = false
 	return panel
+
+
+func _set_recommended_mode(on: bool) -> void:
+	_recommended_mode = on
+	_recommended_tab.set_pressed_no_signal(on)
+	_all_tab.set_pressed_no_signal(not on)
+	_apply_filters()
 
 
 func _build_details() -> Control:

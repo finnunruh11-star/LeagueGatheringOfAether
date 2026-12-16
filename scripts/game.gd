@@ -19,7 +19,7 @@ signal display_settings_changed
 const CharacterSuggestions = preload("res://scripts/character_suggestions.gd")
 const Mayhem = preload("res://scripts/mayhem.gd")
 const ARURF_MAP_ID := "arurf"
-const PROTOCOL := 26
+const PROTOCOL := 32
 const DEFAULT_PORT := 7777
 const MAX_APPROVED_SUGGESTIONS := 8
 const SUGGESTION_INTERVAL_MS := 3000
@@ -88,6 +88,7 @@ var prefs := {
 	"builds": {},               # character id -> [item ids]: what autobuy buys, in order
 	"champion_builds": {},
 	"champion_runes": {},
+	"selected_runes": {},
 	"preferred_builds": {},
 	"preferred_runes": {},
 	"bot_difficulty": "normal", # difficulty of new bots in the lobby: brick / normal / scripting
@@ -640,7 +641,7 @@ func _init_lobby() -> void:
 		var preferred: String = prefs.preferred_builds.get(cid, "")
 		var active = prefs.builds.get(cid, builds.get(preferred, builds.values()[0]))
 		players[1].build = active.duplicate() if ChampionPresets.build_error(active).is_empty() else builds.values()[0].duplicate()
-		if prefs.preferred_runes.has(cid) or not Runes.valid(players[1].runes):
+		if prefs.selected_runes.has(cid) or prefs.preferred_runes.has(cid) or not Runes.valid(players[1].runes):
 			players[1].runes = default_runes(cid)
 	if uses_random_draft(settings.map):
 		_deal_champion_cards(1)
@@ -864,13 +865,18 @@ func _rpc_lobby(p: Dictionary, s: Dictionary) -> void:
 	if not _content_ready:
 		return
 	var first := players.is_empty()
+	var me := multiplayer.get_unique_id()
+	var previous: Dictionary = players.get(me, {})
+	var previous_id := str(previous.get("draft_character", previous.get("character", "")))
 	players = p
 	settings = s
+	var mine: Dictionary = players.get(me, {})
+	var selected_id := str(mine.get("draft_character", mine.get("character", "")))
 	if first:
 		lobby_joined.emit()
 		request_change("summoners", prefs.summoners)
-		if Runes.valid(prefs.runes):
-			request_change("runes", prefs.runes)
+	if not selected_id.is_empty() and (first or selected_id != previous_id) and characters.has(selected_id):
+		request_change("runes", default_runes(selected_id))
 	lobby_changed.emit()
 
 
@@ -1269,4 +1275,6 @@ func save_settings(path: String = SETTINGS_PATH) -> void:
 	var keys := Controls.bindings()
 	for k in keys:
 		cfg.set_value("keys", k, keys[k])
-	cfg.save(path)
+	var err := cfg.save(path)
+	if err != OK:
+		push_error("[settings] Failed to save settings to %s (error %d)" % [path, err])

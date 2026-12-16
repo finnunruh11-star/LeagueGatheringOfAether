@@ -33,9 +33,10 @@ const WANTS := {
 		"armor": 0.4, "magic_resist": 0.4, "ms_bonus": 0.5, "move_speed_bonus": 0.5},
 }
 const DEFENSIVE := ["armor", "magic_resist", "max_hp", "tenacity", "heal_received", "hp_regen_percent"]
+const JUNGLE_PETS := ["gustwalker_hatchling", "mosstomper_seedling", "scorchclaw_pup"]
 
 static var _grievous := {}     # item id -> true if it applies Grievous Wounds
-static var _scanned := false
+static var _scanned_items = null
 
 
 ## "mage", "marksman", "assassin", "bruiser", "tank" or "support": def.rules.class overrides the
@@ -67,9 +68,10 @@ static func profile(d: Dictionary) -> String:
 
 
 static func _scan() -> void:
-	if _scanned:
+	if is_same(_scanned_items, Game.items):
 		return
-	_scanned = true
+	_scanned_items = Game.items
+	_grievous.clear()
 	for id in Game.items:
 		if JSON.stringify(Game.items[id].passives).contains("grievous") or JSON.stringify(Game.items[id].get("active")).contains("grievous"):
 			_grievous[id] = true
@@ -115,7 +117,6 @@ static func suggest(ch: Champion, count := 3) -> Array:
 	var core: Array = BotKit.preset_build(ch.def)
 	var view := enemy_view(ch)
 	var owned := {}
-	var groups := {}
 	var has_mythic := false
 	var has_boots := false
 	var has_grievous := false
@@ -127,8 +128,6 @@ static func suggest(ch: Champion, count := 3) -> Array:
 		if it == null:
 			continue
 		owned[inst.id] = true
-		for g in it.groups:
-			groups[g] = true
 		has_mythic = has_mythic or it.rarity == "mythic"
 		has_boots = has_boots or (it.rarity == "boots" and inst.id != "boots")
 		has_grievous = has_grievous or _grievous.has(inst.id)
@@ -146,10 +145,7 @@ static func suggest(ch: Champion, count := 3) -> Array:
 			continue
 		if ch.level < int(it.min_level):
 			continue
-		var clash := false
-		for g in it.groups:
-			clash = clash or groups.has(g)
-		if clash:
+		if not ch.purchase_rules_error(id, ch.price_for(id).uses).is_empty():
 			continue
 		var why: Array = []
 		var value := 0.0
@@ -202,3 +198,40 @@ static func suggest(ch: Champion, count := 3) -> Array:
 		out.append({"id": id, "score": score, "why": ", ".join(why)})
 	out.sort_custom(func(a, b): return a.score > b.score)
 	return out.slice(0, count)
+
+
+## Shop-only groups: a jungle start for Smite, followed by ranked alternatives in threes.
+static func shop_groups(ch: Champion) -> Array:
+	if ch == null or ch.world == null:
+		return []
+	var groups: Array = []
+	if ch.summoners.has("smite") and not JUNGLE_PETS.any(func(id): return ch.has_item(id)):
+		var pets := JUNGLE_PETS.duplicate()
+		if class_of(ch.def) in ["tank", "bruiser"]:
+			pets = ["mosstomper_seedling", "gustwalker_hatchling", "scorchclaw_pup"]
+		elif class_of(ch.def) == "marksman":
+			pets = ["scorchclaw_pup", "gustwalker_hatchling", "mosstomper_seedling"]
+		var choices := []
+		for id in pets:
+			if Game.items.has(id) and Game.items[id].buyable \
+					and ch.purchase_rules_error(id, ch.price_for(id).uses).is_empty():
+				choices.append({"id": id, "why": "jungle companion for Smite"})
+		if not choices.is_empty():
+			groups.append({"title": "Jungle start", "items": choices})
+	elif not ch.summoners.has("smite") and ch.count_items("") == 0:
+		var starters := ["dorans_blade", "dorans_shield", "long_sword"]
+		if profile(ch.def) in ["mage", "assassin_ap", "bruiser_ap", "support"]:
+			starters = ["dorans_ring", "dark_seal", "corrupting_potion"]
+		elif class_of(ch.def) == "tank":
+			starters = ["dorans_shield", "dorans_blade", "ruby_crystal"]
+		var choices := []
+		for id in starters:
+			if Game.items.has(id) and Game.items[id].buyable:
+				choices.append({"id": id, "why": "starting item for your class"})
+		if not choices.is_empty():
+			groups.append({"title": "Starting items", "items": choices})
+	var ranked := suggest(ch, 9)
+	for i in range(0, ranked.size(), 3):
+		var titles := ["Top choices", "More choices", "Other options"]
+		groups.append({"title": titles[i / 3], "items": ranked.slice(i, i + 3)})
+	return groups

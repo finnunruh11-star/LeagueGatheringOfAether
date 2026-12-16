@@ -647,6 +647,11 @@ stand-in sounds). The ability numbers are on the effects themselves: `link_step`
 `link_shot` (beams, the Light Arrow, ice shards). Props come from `characters/link/props/props.json`
 (`LinkVisuals.draw_prop`), with drawn stand-ins when they are missing.
 
+**New champion checklist:** set `"rules": {"class": "mage"}` (or `marksman`, `assassin`, `bruiser`,
+`tank`, `support`) for item recommendations and bots; review the suggested items in the shop.
+Bundled champions may instead be categorized in `BotKit.CLASSES`. An optional curated `build` or
+`rules.builds` gives the advisor a more specific core; otherwise it uses the class and stats.
+
 Roster rules (engine, any character): `"builds": {"AD Skirmisher": [item ids], "AP Hero of Magic": [...]}` are
 curated builds: the shop's recommended build uses the first and offers a choice between them (unknown items
 are skipped); `"bot_pick": false` keeps random bots (and ARAM bot cards) from ever getting the character.
@@ -809,15 +814,19 @@ ability (targeting, range, `cooldown`, `effects`, `requires`, `cast_time`, `star
   "cooldown": 180,                  // seconds (or an expression, e.g. "360 if time < 600 else 330")
   "targeting": "unit", "range": 600,
   "requires": "t_champion",         // checked before the cooldown starts
-  "while_cc": false,                // true: usable while stunned (Cleanse)
+  "while_cc": false,                // legacy hint; instant summoners work through crowd control
   "while_dead": false,
   "bot": "kill",                    // how bots use it (below)
   "effects": [ ... ],
   "recast": { "name": "Dash", "status": "snowball_dash", "targeting": "self", "effects": [ ... ] }
 }
 ```
-- Summoner spells work while silenced or rooted, not while stunned (unless `while_cc`), dashing or
-  knocked up. Inside them `rank` and `level` are your level; `src_slot` is `"summoner"`.
+- Most instant summoner spells work during attacks and crowd control, including suppression and displacement.
+  Flash cannot be used while stunned or suppressed.
+  They remain blocked by stasis and explicit `no_summoners`; movement effects are blocked by `pin`.
+  Channelled summoners cannot start during stun, suppression, forced movement, another channel or
+  attack/busy locks.
+  Inside them `rank` and `level` are your level; `src_slot` is `"summoner"`.
 - `recast`: while you have the status `status` (give it with a `buff` in the main spell, e.g. when a
   projectile hits), the slot casts the recast instead. The recast has no cooldown of its own -
   remove the status in its effects. See `mark.json` (ARAM snowball).

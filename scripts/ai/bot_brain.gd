@@ -1763,7 +1763,7 @@ func _travel(anchor: Vector2) -> void:
 	for i in me.summoners.size():
 		var sp = me.summoner_def(i)
 		var ab = me.summoner_ability(i)
-		if sp == null or ab == null or str(ab.get("bot", sp.bot)) != "travel" or me.sum_cd[i] > 0.0 or not me.can_use_summoner(ab):
+		if sp == null or ab == null or str(ab.get("bot", sp.bot)) != "travel" or me.sum_cd[i] > 0.0 or not me.can_use_summoner(ab, str(sp.id)):
 			continue
 		var best: Unit = null
 		var bd := anchor.distance_to(me.global_position) - 1500.0
@@ -3124,7 +3124,7 @@ func _summoner_with(hint: String) -> int:
 		var ab = me.summoner_ability(i)
 		if sp == null or ab == null or str(ab.get("bot", sp.bot)) != hint:
 			continue
-		if (me.sum_cd[i] > 0.0 and ab == sp.active) or not me.can_use_summoner(ab):
+		if (me.sum_cd[i] > 0.0 and ab == sp.active) or not me.can_use_summoner(ab, str(sp.id)):
 			continue
 		return i
 	return -1
@@ -3139,7 +3139,7 @@ func _use_summoners() -> void:
 		if sp == null or ab == null:
 			continue
 		var recast: bool = ab != sp.active
-		if (me.sum_cd[i] > 0.0 and not recast) or not me.can_use_summoner(ab):
+		if (me.sum_cd[i] > 0.0 and not recast) or not me.can_use_summoner(ab, str(sp.id)):
 			continue
 		var hint := str(ab.get("bot", sp.bot))
 		if cfg.summoners == "smart":
@@ -3337,8 +3337,6 @@ func _make_plan() -> Array:
 
 ## Junglers start with a jungle pet (it grows with camps and powers up Smite) and a potion.
 func _jungle_start(role: String) -> Array:
-	if world.treeline != null:
-		return ["hunters_talisman" if role == "mage" else "hunters_machete", "refillable_potion"]
 	return [{"bruiser": "mosstomper_seedling", "marksman": "scorchclaw_pup"}.get(role, "gustwalker_hatchling"), "health_potion"]
 
 

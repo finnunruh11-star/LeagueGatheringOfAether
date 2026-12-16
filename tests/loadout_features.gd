@@ -94,6 +94,7 @@ func _ready() -> void:
 	await screenshot("legacy-rune-picker")
 	editor.queue_free()
 	await get_tree().process_frame
+	await test_rune_persistence(lobby)
 	lobby._edit_handicaps(1)
 	for i in 5:
 		await get_tree().process_frame
@@ -111,6 +112,38 @@ func _ready() -> void:
 		await screenshot("audio-options")
 	print("[loadout_features] ", "FAIL" if failed else "PASS", " (", Game.characters.size(), " champions)")
 	get_tree().quit(1 if failed else 0)
+
+
+func test_rune_persistence(lobby: Control) -> void:
+	var original := Game.prefs.duplicate(true)
+	Game.cmdline.auto = "test"
+	var page: Dictionary = ChampionPresets.runes(Game.characters.sion)["Grasp"].duplicate(true)
+	page.major[0] = 8439
+	Game.prefs.preferred_runes.sion = "Grasp"
+	lobby._edit_runes()
+	var editor: RunePageEditor = null
+	for node in lobby.get_children():
+		if node is RunePageEditor:
+			editor = node
+	check(editor != null, "rune editor opens for the selected champion")
+	if editor != null:
+		editor.page = page.duplicate(true)
+		editor.preset_name = ""
+		editor.confirmed.emit()
+		check(Game.players[1].runes == Runes.canonical(page), "applying a custom page updates the active lobby page")
+		Game._apply_change(1, "character", "clorinde")
+		Game._apply_change(1, "character", "sion")
+		check(Game.players[1].runes == Runes.canonical(page), "reselecting the champion restores the edited page")
+		var path := "user://loadout_persistence_%d.cfg" % Time.get_ticks_usec()
+		Game.cmdline.erase("auto")
+		Game.save_settings(path)
+		Game.prefs.selected_runes.clear()
+		Game.load_settings(path)
+		check(Game.default_runes("sion") == Runes.canonical(page), "the selected page survives settings reload")
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	Game.prefs = original
+	Game.cmdline.erase("auto")
+	await get_tree().process_frame
 
 
 func test_presets() -> void:

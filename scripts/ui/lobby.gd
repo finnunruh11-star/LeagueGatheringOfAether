@@ -495,7 +495,12 @@ func _edit_runes() -> void:
 		if not Game.players.has(pid):
 			return
 		if pid == me:
-			Game.prefs.runes = chosen
+			Game.prefs.runes = chosen.duplicate(true)
+			Game.prefs.selected_runes[cid] = chosen.duplicate(true)
+			if editor.preset_name.is_empty():
+				Game.prefs.preferred_runes.erase(cid)
+			else:
+				Game.prefs.preferred_runes[cid] = editor.preset_name
 			Game.save_settings()
 		Game.request_change("runes", chosen, pid if pid != me else 0), cid)
 
@@ -554,6 +559,10 @@ func _refresh_summoners(p, can_edit: bool) -> void:
 			var sp: Dictionary = Game.summoners[Game.summoner_ids[k]]
 			o.add_item(sp.name)
 			o.set_item_disabled(k, Game.Mayhem.is_aram(Game.settings.map) and Game.summoner_ids[k] in Game.Mayhem.DISALLOWED_SPELLS)
+			if p is Dictionary:
+				var cid := str(p.get("draft_character", p.get("character", "")))
+				if Game.characters.get(cid, {}).get("rules", {}).get("summoner_replacements", {}).has(Game.summoner_ids[k]):
+					o.set_item_disabled(k, true)
 			o.set_item_tooltip(k, sp.description)
 			if i < cur.size() and cur[i] == Game.summoner_ids[k]:
 				o.select(k)
@@ -580,8 +589,8 @@ func _pick_summoner(idx: int, slot_i: int) -> void:
 func _lobby_summoners(p) -> Array:
 	var cur: Array = p.get("summoners", []) if p is Dictionary else []
 	if Game.Mayhem.is_aram(Game.settings.map):
-		return Game.aram_summoners(cur)
-	return cur.duplicate()
+		cur = Game.aram_summoners(cur)
+	return cur
 
 
 func _set_editing(pid: int) -> void:

@@ -1002,7 +1002,9 @@ func action(name: String, args: Array) -> bool:
 			state.predator = {"start": c.world.time + 1.0, "end": c.world.time + 10.0}
 			proc(8124, lerpf(90.0, 60.0, progress()) * 100.0 / (100.0 + c.stats.item_haste))
 		"stopwatch":
-			if not has(8324) or c.world.time < 360.0 or state.get("stopwatch_used", false) or not c.can_use_summoner({}): return false
+			if not has(8324) or c.world.time < 360.0 or state.get("stopwatch_used", false) or not c.can_use_summoner({}) \
+					or c.attack_action_locked() or c.forced != null or c.has_status("stun") \
+					or (c.casting != null and c.casting.has("summoner")): return false
 			state.stopwatch_used = true
 			c.command("stop", [])
 			c.add_status({"type": "stasis", "time": 2.5}, c, "rune:stopwatch")
