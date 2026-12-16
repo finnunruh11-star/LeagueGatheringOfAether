@@ -226,9 +226,10 @@ The *Training Arena* map has dummies that show your DPS.
 
 Fih is a bundled ranged support with animated water-fish attacks, **-100 percentage
 points of critical strike chance**, and **+20% heal and shield power**. Riptail (Q)
-slows enemies, Lantern Jelly (W) sets up a healing zone, and Slipstream (E) combines
-a short dash with a shield. Place Lantern Jelly before casting High Tide (R) to
-extend the jellyfish's life and heal nearby teammates with max-HP-empowered attacks.
+deals 500-1500 (+450% AP) magic damage and slows enemies. Lantern Jelly (W) adds
+34% of Fih's max HP to its opening heal and 17% to each pulse. Slipstream (E)
+combines a short dash with a shield. High Tide (R) extends an active jellyfish's
+life and adds 12% of Fih's max HP to the heal on each empowered hit.
 
 Regression check: `godot --headless --path . res://tests/fih.tscn`.
 Her sprites were baked from the supplied animated fish GLB with

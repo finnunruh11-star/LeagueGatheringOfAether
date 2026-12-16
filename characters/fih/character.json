@@ -40,14 +40,14 @@
     "q": {
       "name": "Riptail", "icon": "riptail.svg",
       "short_description": "Send a current through minions that slows enemies and stops at the first enemy champion.",
-      "description": "Fih sends a water fish down a line. It deals 50/75/100/125/150 (+45% AP) magic damage and applies a 30% fading slow for 1.2s. Minions take 60% damage. It stops on the first enemy champion.",
+      "description": "Fih sends a water fish down a line. It deals 500/750/1000/1250/1500 (+450% AP) magic damage and applies a 30% fading slow for 1.2s. Minions take 60% damage. It stops on the first enemy champion.",
       "targeting": "direction", "range": 775, "cast_time": 0.15, "anim": "cast", "buffer": 0.25,
       "cooldown": [10, 9.5, 9, 8.5, 8], "cost": 50,
       "effects": [
         {"type": "projectile", "speed": 1700, "range": 775, "radius": 19, "hit_radius": 27, "pierce": true, "stop_on_champion": true,
           "color": "#83e6ff", "sprite": "projectile.png", "look": "fih_waterfish",
           "on_hit": [
-            {"type": "damage", "amount": "([50, 75, 100, 125, 150][rank - 1] + 0.45 * ap) * (0.6 if t_minion else 1)", "vfx": "twinkle"},
+            {"type": "damage", "amount": "([500, 750, 1000, 1250, 1500][rank - 1] + 4.5 * ap) * (0.6 if t_minion else 1)", "vfx": "twinkle"},
             {"type": "slow", "amount": 0.3, "duration": 1.2, "decay": true}
           ]
         }
@@ -56,7 +56,7 @@
     "w": {
       "name": "Lantern Jelly", "icon": "jelly.svg",
       "short_description": "Place a jellyfish. A large first wave and smaller pulses damage enemies and heal allied champions.",
-      "description": "Place a jellyfish for 8.5s. Its opening wave deals 30/40/50/60/70 (+14% AP) magic damage and heals allied champions for 18/23/28/33/38 (+1.7% of Fih's max HP). Every 2s a smaller wave deals 6/8/10/12/14 (+4.5% AP) magic damage and heals for 8/11/14/17/20 (+0.85% of Fih's max HP). Only one jellyfish can be active.",
+      "description": "Place a jellyfish for 8.5s. Its opening wave deals 30/40/50/60/70 (+14% AP) magic damage and heals allied champions for 180/230/280/330/380 (+34% of Fih's max HP). Every 2s a smaller wave deals 6/8/10/12/14 (+4.5% AP) magic damage and heals for 80/110/140/170/200 (+17% of Fih's max HP). Only one jellyfish can be active.",
       "targeting": "point", "range": 680, "cast_time": 0.2, "anim": "cast", "buffer": 0.25,
       "cooldown": [18, 17, 16, 15, 14], "cost": 75,
       "effects": [
@@ -64,7 +64,7 @@
           {"type": "damage", "amount": "[30, 40, 50, 60, 70][rank - 1] + 0.14 * ap", "vfx": "twinkle"}
         ]},
         {"type": "area", "radius": 300, "affects": "allies", "filter": "champions", "show": false, "effects": [
-          {"type": "heal", "amount": "[18, 23, 28, 33, 38][rank - 1] + 0.017 * max_hp"}
+          {"type": "heal", "amount": "[180, 230, 280, 330, 380][rank - 1] + 0.34 * max_hp"}
         ]},
         {"type": "zone", "id": "lantern_jelly", "radius": 235, "duration": 8.5, "interval": 2, "tick_delay": 2,
           "sprite": "jelly.svg", "sprite_size": 94, "color": "#3fa8ce",
@@ -74,7 +74,7 @@
               {"type": "damage", "amount": "[6, 8, 10, 12, 14][rank - 1] + 0.045 * ap", "dot": true, "vfx": "twinkle"}
             ]},
             {"type": "area", "radius": 235, "affects": "allies", "filter": "champions", "show": false, "effects": [
-              {"type": "heal", "amount": "[8, 11, 14, 17, 20][rank - 1] + 0.0085 * max_hp"}
+              {"type": "heal", "amount": "[80, 110, 140, 170, 200][rank - 1] + 0.17 * max_hp"}
             ]}
           ]
         }
@@ -101,7 +101,7 @@
     "r": {
       "name": "High Tide", "icon": "high_tide.svg",
       "short_description": "Empower your attacks with max-HP damage and nearby healing. Refresh an active jellyfish in place.",
-      "description": "For 8s, basic attacks that land on enemies other than structures or wards deal bonus magic damage equal to 1.4/1.8/2.2% of Fih's max HP. Each hit heals Fih and allied champions within 425 units of her for 5/8/11 (+0.6% of Fih's max HP). Casting High Tide resets her existing Lantern Jelly's remaining duration to 8.5s without moving it or repeating its opening wave.",
+      "description": "For 8s, basic attacks that land on enemies other than structures or wards deal bonus magic damage equal to 1.4/1.8/2.2% of Fih's max HP. Each hit heals Fih and allied champions within 425 units of her for 50/80/110 (+12% of Fih's max HP). Casting High Tide resets her existing Lantern Jelly's remaining duration to 8.5s without moving it or repeating its opening wave.",
       "targeting": "self", "range": 0, "cast_time": 0.16, "anim": "cast", "buffer": 0.3,
       "indicator": {"shape": "self", "radius": 425},
       "cooldown": [110, 95, 80], "cost": 100,
@@ -114,7 +114,7 @@
               "amount": "[0.014, 0.018, 0.022][rank - 1] * max_hp", "damage_type": "magic", "vfx": "star", "color": "#adfff0"},
             {"type": "area", "if": "dmg > 0 and hp > 0 and not ally and not t_structure and not t_ward",
               "at": "self", "radius": 425, "affects": "allies", "filter": "champions", "show": false, "effects": [
-                {"type": "heal", "amount": "[5, 8, 11][rank - 1] + 0.006 * max_hp"}
+                {"type": "heal", "amount": "[50, 80, 110][rank - 1] + 0.12 * max_hp"}
               ]
             }
           ]

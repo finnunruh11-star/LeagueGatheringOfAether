@@ -68,6 +68,9 @@ func champion(peer: int, team: int, at: Vector2) -> Champion:
 	var c: Champion = world.spawn("champion", {"peer": peer, "team": team, "character": "fih", "name": "Fih fixture", "pos": at})
 	c.rune_state = null
 	c.max_ranks()
+	c.base_stats.max_hp = 3000.0
+	c.recompute_stats()
+	c.hp = c.stats.max_hp
 	c.set_physics_process(false)
 	return c
 
@@ -86,8 +89,8 @@ func test_jelly_and_tide() -> void:
 	if jelly == null:
 		return
 	jelly.set_physics_process(false)
-	var first := (38.0 + 0.017 * float(fih.stats.max_hp)) * 1.2
-	var small := (20.0 + 0.0085 * float(fih.stats.max_hp)) * 1.2
+	var first := (380.0 + 0.34 * float(fih.stats.max_hp)) * 1.2
+	var small := (200.0 + 0.17 * float(fih.stats.max_hp)) * 1.2
 	var opening := 70.0 + 0.14 * float(fih.stats.ability_power)
 	var pulse := 14.0 + 0.045 * float(fih.stats.ability_power)
 	check(jelly.global_position.is_equal_approx(spot) and jelly.tex != null, "the jellyfish marker is centered on the cast point")
@@ -134,7 +137,7 @@ func test_jelly_and_tide() -> void:
 	fih.hp = 200.0
 	ally.hp = 200.0
 	edge.hp = 200.0
-	var tide_heal := (11.0 + 0.006 * float(fih.stats.max_hp)) * 1.2
+	var tide_heal := (110.0 + 0.12 * float(fih.stats.max_hp)) * 1.2
 	before = foe.total_taken
 	fih.perform_attack(foe, 0.2)
 	var fish: Projectile
@@ -181,13 +184,17 @@ func test_jelly_and_tide() -> void:
 
 func test_q_and_e() -> void:
 	var blocker := champion(9203, 1, CENTER + Vector2(320, 0))
+	blocker.base_stats.magic_resist = 0.0
+	blocker.recompute_stats()
 	foe.teleport(CENTER + Vector2(520, 0))
 	var hp := blocker.hp
 	var gone := foe.total_taken
 	fih.mana = fih.stats.max_mana
 	check(fih.cast("q", foe.global_position, 0), "Q casts down a line")
 	await frames(30)
-	check(blocker.hp < hp and blocker.has_status("slow") and near(foe.total_taken, gone), "Q damages and slows the first champion but stops there")
+	var ap: float = fih.stats.ability_power
+	check(near(hp - blocker.hp, 1500.0 + 4.5 * ap), "Q deals 1500 base damage plus 450%% AP at rank 5 (got %.2f)" % (hp - blocker.hp))
+	check(blocker.has_status("slow") and near(foe.total_taken, gone), "Q slows the first champion and stops there")
 	ally.teleport(CENTER + Vector2(340, 100))
 	edge.teleport(CENTER + Vector2(350, -100))
 	ally.hp = 100.0
@@ -198,6 +205,5 @@ func test_q_and_e() -> void:
 	ally._update_statuses(0.0)
 	edge._update_statuses(0.0)
 	check(near(fih.global_position.distance_to(start), 240.0), "E moves exactly 240 units on open ground")
-	var ap: float = fih.stats.ability_power
 	check(near(fih.shield, (70.0 + 0.15 * ap) * 1.2) and near(ally.shield, (105.0 + 0.22 * ap) * 1.2) and near(edge.shield, 0.0),
 		"E shields Fih and the lowest-health ally, using heal and shield power (got %.2f / %.2f / %.2f)" % [fih.shield, ally.shield, edge.shield])
