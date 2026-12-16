@@ -1,6 +1,6 @@
 extends Node
 ## Bot AI test harness. Examples:
-##   godot --headless --path . -- --auto=practice --map=arena --aitest=dodge --difficulty=scripting [--char=sir_bonk]
+##   godot --headless --path . -- --auto=practice --map=arena --aitest=dodge --difficulty=scripting [--char=honk_lord]
 ##       [--shooter=gizmo] [--slot=q] [--shots=12]
 ##     A shooter fires a skillshot at the bot whenever it is ready (perfectly led); prints how many hit.
 ##   godot --headless --path . -- --auto=practice --map=two_lanes --bots_blue=3 --bots_red=3 --aitest=watch [--every=30]
@@ -63,8 +63,8 @@ func _report() -> void:
 	for c in world.champions.values():
 		var b: BotBrain = c.brain
 		var per: Dictionary = _casts.get(c.net_id, {})
-		print("[aitest]   %-8s %-10s %-9s %-8s %-10s lane=%2d lvl=%2d k/d/a=%d/%d/%d cs=%3d gold=%5d hp=%4d/%4d mode=%s casts=q%d w%d e%d r%d items=%s" % [c.player_name, c.char_id,
-			c.bot_difficulty if c.is_bot else "player", c.bot_position, c.bot_personality, c.bot_lane, c.level, c.kills, c.deaths, c.assists, c.cs, c.gold, c.hp, c.stats.max_hp,
+		print("[aitest]   %-8s %-10s %-9s %-8s lane=%2d lvl=%2d k/d/a=%d/%d/%d cs=%3d gold=%5d hp=%4d/%4d mode=%s casts=q%d w%d e%d r%d items=%s" % [c.player_name, c.char_id,
+			c.bot_difficulty if c.is_bot else "player", c.bot_position, c.bot_lane, c.level, c.kills, c.deaths, c.assists, c.cs, c.gold, c.hp, c.stats.max_hp,
 			b.mode if b != null else "-", per.get("q", 0), per.get("w", 0), per.get("e", 0), per.get("r", 0),
 			str(c.items.filter(func(x): return x != null).map(func(x): return x.id))])
 
@@ -75,7 +75,7 @@ func _dodge_test() -> void:
 		if e is Dummy:
 			world.despawn(e)
 	var level := str(Game.cmdline.get("difficulty", "scripting"))
-	var bot: Champion = world.spawn("champion", {"peer": 900, "team": 0, "character": str(Game.cmdline.get("char", "sir_bonk")),
+	var bot: Champion = world.spawn("champion", {"peer": 900, "team": 0, "character": str(Game.cmdline.get("char", "honk_lord")),
 		"name": "Bot", "pos": Vector2(700, 750), "bot": true, "difficulty": level})
 	var shooter: Champion = world.spawn("champion", {"peer": 901, "team": 1, "character": str(Game.cmdline.get("shooter", "gizmo")),
 		"name": "Shooter", "pos": Vector2(1500, 750)})

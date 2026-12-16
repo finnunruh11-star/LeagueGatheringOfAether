@@ -72,7 +72,7 @@ const BY_ID := {
 const GLYPHS := ["sword", "greatsword", "dagger", "spear", "bow", "axe", "hammer", "pickaxe", "book", "rune", "staff", "wand",
 	"shield", "armor", "cloak", "boots", "potion", "crystal", "ring", "orb", "heart", "hourglass", "eye", "whip", "claw", "mask",
 	"wing", "gauntlet", "crown", "flame", "snowflake", "drop", "bead", "chain", "stopwatch", "gear", "pendant", "chalice", "bolt",
-	"star", "egg", "scimitar", "gem"]
+	"star", "egg", "scimitar", "gem", "spiked_bat", "fleshraker"]
 const TINTS := {
 	"health_potion": Color(0.95, 0.28, 0.32), "refillable_potion": Color(0.95, 0.28, 0.32), "corrupting_potion": Color(0.7, 0.3, 0.9),
 	"elixir_of_iron": Color(0.7, 0.72, 0.78), "elixir_of_sorcery": Color(0.4, 0.55, 1.0), "elixir_of_wrath": Color(1.0, 0.4, 0.25),
@@ -118,6 +118,9 @@ static func _from_tags(tags: Array) -> String:
 
 static func draw(ci: CanvasItem, r: Rect2, it: Dictionary) -> void:
 	var g := glyph_for(it)
+	if g in ["spiked_bat", "fleshraker"]:
+		_snowball_weapon(ci, r, g == "fleshraker")
+		return
 	var col: Color = TINTS.get(str(it.get("id", "")), it.get("color", Color.GRAY))
 	var pen := Pen.new()
 	pen.ci = ci
@@ -169,6 +172,32 @@ static func draw(ci: CanvasItem, r: Rect2, it: Dictionary) -> void:
 		"egg": _egg(pen, col)
 
 
+static func _snowball_weapon(ci: CanvasItem, r: Rect2, rake: bool) -> void:
+	var p := Pen.new()
+	p.ci = ci
+	p.c = r.get_center()
+	p.s = minf(r.size.x, r.size.y) * 0.46
+	p.rot = 0.65
+	p.circle(Vector2(0, -0.15), 0.72, Color(0.9, 0.12, 0.49, 0.18), false)
+	p.rect(-0.075, 0.1, 0.15, 0.72, Color("68314c"))
+	for y in [0.3, 0.45, 0.6, 0.75]:
+		p.line(Vector2(-0.08, y), Vector2(0.08, y), Color("c97199"), 0.045)
+	if rake:
+		p.poly([Vector2(-0.5, -0.45), Vector2(-0.35, -0.62), Vector2(0.35, -0.62),
+			Vector2(0.5, -0.45), Vector2(0.12, 0.2), Vector2(-0.12, 0.2)], Color("892b56"))
+		for x in [-0.34, 0.0, 0.34]:
+			p.poly([Vector2(x - 0.075, -0.45), Vector2(x - 0.04, -0.93), Vector2(x + 0.16, -0.76),
+				Vector2(x + 0.06, -0.65), Vector2(x + 0.075, -0.34)], Color("e491ae"))
+	else:
+		p.poly([Vector2(-0.09, 0.3), Vector2(-0.27, -0.55), Vector2(-0.2, -0.85),
+			Vector2(0.2, -0.85), Vector2(0.27, -0.55), Vector2(0.09, 0.3)], Color("873354"))
+		p.line(Vector2(-0.13, -0.69), Vector2(-0.04, 0.05), Color("d785a1"), 0.055)
+		for y in [-0.65, -0.34, -0.04]:
+			p.poly([Vector2(-0.22, y - 0.08), Vector2(-0.4, y - 0.22), Vector2(-0.23, y + 0.07)], STEEL)
+			p.poly([Vector2(0.22, y - 0.08), Vector2(0.4, y - 0.22), Vector2(0.23, y + 0.07)], STEEL)
+	p.circle(Vector2(0, 0.85), 0.12, Color("c35188"))
+
+
 class Pen:
 	var ci: CanvasItem
 	var c: Vector2
@@ -184,12 +213,19 @@ class Pen:
 
 	func poly(pts: Array, col: Color, outline := true) -> void:
 		var v := PackedVector2Array()
+		var colors := PackedColorArray()
 		for q in pts:
 			v.append(p(q))
-		ci.draw_colored_polygon(v, col)
+			var shade := clampf(0.13 - q.x * 0.1 - q.y * 0.15, -0.3, 0.3)
+			colors.append(col.lightened(shade) if shade >= 0.0 else col.darkened(-shade))
+		if outline:
+			ci.draw_colored_polygon(Transform2D(0.0, Vector2(1.2, 1.8)) * v, Color(0, 0, 0, 0.45))
+		ci.draw_polygon(v, colors)
 		if outline:
 			v.append(v[0])
-			ci.draw_polyline(v, ItemGlyphs.OUT, 1.5)
+			ci.draw_polyline(v, ItemGlyphs.OUT, 1.1, true)
+			if v.size() > 2:
+				ci.draw_line(v[0], v[1], Color(col.lightened(0.55), 0.65), 0.8, true)
 
 	func rect(x: float, y: float, w: float, h: float, col: Color, outline := true) -> void:
 		poly([Vector2(x, y), Vector2(x + w, y), Vector2(x + w, y + h), Vector2(x, y + h)], col, outline)
@@ -205,6 +241,7 @@ class Pen:
 
 	func circle(v: Vector2, rad: float, col: Color, outline := true) -> void:
 		ci.draw_circle(p(v), rad * s, col)
+		ci.draw_circle(p(v) + Vector2(-rad * s * 0.2, -rad * s * 0.25), rad * s * 0.7, Color(col.lightened(0.45), 0.38))
 		if outline:
 			ci.draw_arc(p(v), rad * s, 0, TAU, 20, ItemGlyphs.OUT, 1.5, true)
 

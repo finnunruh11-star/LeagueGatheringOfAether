@@ -2,7 +2,7 @@ extends Node
 ## Item test harness. Gives a champion items and runs a scripted scenario against an
 ## enemy champion, printing every damage/heal/status/proc event. Example:
 ##   godot --headless --path . -- --auto=practice --map=arena --itemtest=kraken_slayer,trinity_force
-##       [--char=gizmo] [--enemy=sir_bonk] [--ally=mender] [--level=11] [--enemy_items=thornmail]
+##       [--char=gizmo] [--enemy=honk_lord] [--ally=mender] [--level=11] [--enemy_items=thornmail]
 ##       [--steps=attack:4,cast:q,item:0,hurt:300,wait:2,stats]
 ## Steps (comma separated, "name:value"):
 ##   attack:S       A basic-attacks the enemy for S seconds      enemy_attack:S  the enemy attacks A
@@ -90,7 +90,7 @@ func _ready() -> void:
 	var lvl := int(Game.cmdline.get("level", "11"))
 	a = world.local_champion
 	a.teleport(spot)
-	b = world.spawn("champion", {"peer": 999, "team": 1, "character": str(Game.cmdline.get("enemy", "sir_bonk")),
+	b = world.spawn("champion", {"peer": 999, "team": 1, "character": str(Game.cmdline.get("enemy", "honk_lord")),
 		"name": "Enemy", "pos": spot + Vector2(150, 0), "gold": 0.0})
 	for c in [a, b]:
 		for k in lvl - 1:

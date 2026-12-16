@@ -1,7 +1,7 @@
 {
   "name": "Echoes of Helia",
   "cost": 2300,
-  "rarity": "mythic",
+  "rarity": "legendary",
   "from": [
     "chalice_of_blessing",
     "bandleglass_mirror"
@@ -18,9 +18,6 @@
     "max_hp": 200.0,
     "ability_haste": 15.0,
     "mana_regen_percent": 1.25
-  },
-  "mythic_stats": {
-    "ability_haste": 5
   },
   "description": "",
   "passives": [

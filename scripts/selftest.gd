@@ -301,7 +301,7 @@ func _test_runes() -> void:
 func _test_sion() -> void:
 	var c := world.local_champion
 	if c == null or c.sion == null or world.map.data.get("name") != "Training Arena":
-		push_error("[sion] requires --char=sion --map=arena")
+		push_error("[scion] requires --char=sion --map=arena")
 		get_tree().quit(1)
 		return
 	for u in world.units.duplicate():
@@ -315,6 +315,9 @@ func _test_sion() -> void:
 	c.ranks.w = 1
 	c.ranks.e = 1
 	c.ranks.r = 1
+	c.summoners = ["flash", "ghost"]
+	c.sum_cd = [0.0, 0.0]
+	var startup := c.sion.q_startup()
 	var t: Dummy = world.spawn("dummy", {"pos": at + Vector2(300, 0), "hp": 1000})
 	var off: Dummy = world.spawn("dummy", {"pos": at + Vector2(300, 350), "hp": 1000})
 	var foe: Champion = world.spawn("champion", {"peer": 1001, "team": 1, "character": "sion",
@@ -328,51 +331,109 @@ func _test_sion() -> void:
 			and sprite.clips.get("attack", []).size() == 3 and sprite.get("forms", {}).has("charge")
 			and sprite.forms.has("zombie"), "Sion's sheets load with their charge and zombie forms") and ok
 	var fired := c.cast("q", t.global_position, 0)
+	var in_startup: bool = c.sion.action == SionKit.STARTUP
 	c.command("sion_release", [])
-	await get_tree().create_timer(0.35).timeout
-	ok = _check(fired and is_equal_approx(t.total_taken, 60.6) and not t.has_status("stun"),
-		"Sion tap Q does minimum damage without stunning (got %.2f)" % t.total_taken) and ok
+	await get_tree().create_timer(startup * 0.5).timeout
+	var early := t.total_taken
+	await get_tree().create_timer(startup * 0.5 + 0.1).timeout
+	print("[scion] tap Q: %.2f damage, slowed %s" % [t.total_taken, t.has_status("slow")])
+	ok = _check(fired and (in_startup or startup == 0.0) and (early == 0.0 or startup == 0.0) and is_equal_approx(t.total_taken, 60.6) and not t.has_status("stun"),
+		"Sion tap Q waits q_startup, then does minimum damage without stunning (got %.2f)" % t.total_taken) and ok
+	ok = _check(c.sion.q_lock > 0.0 and not c.cast("w", at, 0) and not c.can_attack(),
+		"0.25 s after the release nothing works, W included (12.8 bug)") and ok
+	await get_tree().create_timer(0.3).timeout
+	ok = _check(c.sion.q_lock == 0.0 and c.can_attack(), "the Q lockout ends after 0.25 s") and ok
+	ok = _check(not c.sion.shield().is_empty(), "W buffered during the Q lock casts after the lock ends") and ok
+	c.remove_status_id(SionKit.FURNACE, c)
+	c._close_recast("w")
+	c.mana = c.stats.max_mana
+	# --- Q held ~0.6 s: step 2
 	var before := t.total_taken
 	c.cooldowns.q = 0.0
+	c.cast("q", t.global_position, 0)
+	await get_tree().create_timer(startup + 0.6).timeout
+	c.command("sion_release", [])
+	await get_tree().physics_frame
+	print("[scion] Q held 0.6 s: %.2f damage" % (t.total_taken - before))
+	ok = _check(is_equal_approx(t.total_taken - before, 85.9), "Q held 0.6 s deals the step-2 damage 85.9 (got %.2f)" % (t.total_taken - before)) and ok
+	await get_tree().create_timer(0.3).timeout
+	# --- full Q, W and Ghost allowed during the charge, Flash not
+	before = t.total_taken
+	c.cooldowns.q = 0.0
+	c.cooldowns.w = 0.0
 	fired = c.cast("q", t.global_position, 0)
-	await get_tree().create_timer(2.1).timeout
-	ok = _check(fired and is_equal_approx(t.total_taken - before, 161.8) and t.has_status("stun")
-		and off.total_taken == 0.0 and c.cooldowns.q > 9.8,
+	await get_tree().create_timer(startup + 0.2).timeout
+	var flash_ok := c.use_summoner(0, at + Vector2(0, 300), 0)
+	var ghost_ok := c.use_summoner(1, at, 0)
+	var w_ok := c.cast("w", at, 0)
+	var e_ok := c.cast("e", t.global_position, 0)
+	await get_tree().create_timer(2.0).timeout
+	var stun := t.find_status("stun")
+	print("[scion] full Q: %.2f damage, stun %.2f s left" % [t.total_taken - before, float(stun.get("time", 0.0))])
+	ok = _check(fired and is_equal_approx(t.total_taken - before, 161.8) and not stun.is_empty()
+		and off.total_taken == 0.0 and c.cooldowns.q > 9.5,
 		"Sion full Q hits only inside the axe hitbox and starts its cooldown on release") and ok
+	ok = _check(not flash_ok and ghost_ok and w_ok and not e_ok, "During the Q charge: no Flash or E; Ghost and W work") and ok
+	c.remove_status_id(SionKit.FURNACE, c)
+	c._close_recast("w")
+	await get_tree().create_timer(0.3).timeout
 	c.cooldowns.q = 0.0
 	c.cast("q", t.global_position, 0)
+	await get_tree().create_timer(startup + 0.1).timeout
 	c.add_status({"type": "stun", "time": 0.3}, foe)
 	ok = _check(c.sion.action == SionKit.IDLE and c.cooldowns.q == 2.0,
 		"Interrupting Q cancels it and leaves a 2s cooldown") and ok
 	c.cleanse()
+	await get_tree().create_timer(0.35).timeout
+	# --- attack-move during the charge releases it (12.8)
+	before = t.total_taken
+	c.cooldowns.q = 0.0
+	c.cast("q", t.global_position, 0)
+	await get_tree().create_timer(startup + 0.3).timeout
+	c.command("amove", [t.global_position])
+	ok = _check(c.sion.action == SionKit.IDLE and is_equal_approx(t.total_taken - before, 73.25),
+		"Attack-move during the Q charge releases it (step 1: %.2f)" % (t.total_taken - before)) and ok
+	c.command("stop", [])
+	await get_tree().create_timer(0.35).timeout
+	# --- W stacks
 	var minion: Minion = world.spawn("minion", {"pos": at + Vector2(250, 0), "team": 1, "type": "melee"})
 	minion.die(c)
 	var siege: Minion = world.spawn("minion", {"pos": at + Vector2(250, 0), "team": 1, "type": "siege"})
 	siege.die(c)
 	c.on_takedown(foe, true)
 	ok = _check(is_equal_approx(c.stats.max_hp, 579.0), "W stacks +4, +15 and +15 for melee, siege and a champion assist") and ok
+	# --- W: the cooldown starts when the shield goes
 	c.mana = c.stats.max_mana
+	c.cooldowns.w = 0.0
+	var blast_radius := float(c.def.abilities.w.recast.effects[0].radius)
+	off.teleport(at + Vector2(0, blast_radius + off.radius - 1.0))
+	off.home = off.global_position
 	before = t.total_taken
+	var before_off := off.total_taken
 	fired = c.cast("w", at, 0)
 	ok = _check(fired and not c.cast("w", at, 0) and is_equal_approx(c.sion.shield().get("amount", 0.0), 117.9),
 		"W scales with stacked health and cannot detonate early") and ok
-	await get_tree().create_timer(3.1).timeout
-	ok = _check(c.cast("w", at, 0) and is_equal_approx(t.total_taken - before, 140.0),
-		"An intact W detonates for base plus percent max-health magic damage") and ok
+	await get_tree().create_timer(4.0).timeout
+	var cd_held: float = c.cooldowns.w
+	ok = _check(c.cast("w", at, 0) and is_equal_approx(t.total_taken - before, 140.0) and is_equal_approx(off.total_taken - before_off, 140.0)
+		and cd_held == 0.0 and is_equal_approx(c.cooldowns.w, 15.0),
+		"W detonates (radius %.0f) for 140; its 15 s cooldown starts at the detonation (cd while held %.2f, after %.2f)" % [blast_radius, cd_held, c.cooldowns.w]) and ok
 	c.cooldowns.w = 0.0
 	c.cast("w", at, 0)
+	await get_tree().create_timer(1.0).timeout
 	c.take_damage(125.0, foe, "true")
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	ok = _check(not c.cast("w", at, 0) and c.active_ability("w") == c.def.abilities.w and c.cooldowns.w > 10.0,
-		"A broken shield cannot detonate") and ok
+	ok = _check(not c.cast("w", at, 0) and c.active_ability("w") == c.def.abilities.w and c.cooldowns.w > 14.9,
+		"A broken shield cannot detonate; the cooldown starts at the break (%.2f)" % c.cooldowns.w) and ok
 	c.cooldowns.w = 0.0
 	c.mana = c.stats.max_mana
 	before = t.total_taken
 	c.cast("w", at, 0)
 	await get_tree().create_timer(6.1).timeout
-	ok = _check(is_equal_approx(t.total_taken - before, 140.0) and c.sion.shield().is_empty(),
-		"An unbroken W also detonates automatically when it expires") and ok
+	ok = _check(is_equal_approx(t.total_taken - before, 140.0) and c.sion.shield().is_empty() and c.cooldowns.w > 14.8,
+		"An unbroken W also detonates automatically when it expires (cooldown %.2f)" % c.cooldowns.w) and ok
+	# --- E: first unit, shred, hurled minion stunned; the 12.8 lockout, and Q right after it fires at once
 	world.despawn(t)
 	var carrier: Minion = world.spawn("minion", {"pos": at + Vector2(250, 0), "team": 1, "type": "melee"})
 	carrier.base_stats.move_speed = 0.0
@@ -380,53 +441,183 @@ func _test_sion() -> void:
 	foe.base_stats.magic_resist = 0.0
 	foe.recompute_stats()
 	before = foe.hp
+	c.mana = c.stats.max_mana
 	fired = c.cast("e", foe.global_position, 0)
-	await get_tree().create_timer(1.05).timeout
+	for i in 60:
+		await get_tree().physics_frame
+		if c.sion.e_lock > 0.0:
+			break
+	var e_locked := c.sion.e_lock > 0.0 and not c.can_attack()
+	c.cooldowns.q = 0.0
+	var q_in_lock := c.cast("q", at + Vector2(0, -400), 0)
+	var carrier_stun := false
+	var q_charging := false
+	for i in 30:
+		await get_tree().physics_frame
+		carrier_stun = carrier_stun or carrier.has_status("stun")
+		q_charging = q_charging or c.sion.action == SionKit.SMASH
+		if c.sion.e_lock <= 0.0 and c.sion.e_after > 0.0 and c.sion.action == SionKit.SMASH:
+			break
+	# 12.8 bug: a move command in the 0.25 s after E's lockout ends the Q charge (released).
+	var in_window := c.sion.e_after > 0.0
+	c.command("move", [c.global_position])
+	for i in 3:
+		await get_tree().physics_frame
+	var q_auto: bool = q_charging and in_window and c.sion.action == SionKit.IDLE and c.cooldowns.q > 9.0
+	for i in 20:
+		await get_tree().physics_frame
+		carrier_stun = carrier_stun or carrier.has_status("stun")
+	await get_tree().create_timer(0.6).timeout
+	print("[scion] E: champion %.2f damage, armor %.2f, minion at x %.0f" % [before - foe.hp, foe.stats.armor, carrier.global_position.x])
 	ok = _check(fired and absf(foe.hp - (before - 65.0)) < 3.0 and foe.has_status("slow")
-		and is_equal_approx(foe.stats.armor, 25.6) and carrier.global_position.x > at.x + 450.0,
-		"E launches the minion beyond E range (damage %.2f, armor %.2f, minion x %.2f)" % [before - foe.hp, foe.stats.armor, carrier.global_position.x]) and ok
+		and is_equal_approx(foe.stats.armor, 25.6) and carrier.global_position.x > at.x + 450.0 and carrier_stun,
+		"E launches (and stuns) the minion beyond E range (damage %.2f, armor %.2f, minion x %.2f)" % [before - foe.hp, foe.stats.armor, carrier.global_position.x]) and ok
+	ok = _check(e_locked and q_in_lock and q_auto, "E lockout (no attacks); Q cast in it charges, and a move in the 0.25 s after the lockout ends the charge (12.8 bug)") and ok
+	var raptor: Monster = world.spawn("monster", {"kind": "raptor", "pos": at + Vector2(0, 2000)})
+	var drake: Monster = world.spawn("monster", {"kind": "dragon", "pos": at + Vector2(400, 2000)})
+	ok = _check(SionKit.launchable(raptor) and not SionKit.launchable(drake) and SionKit.launchable(carrier),
+		"E hurls minions and small monsters, never dragons") and ok
+	world.despawn(raptor)
+	world.despawn(drake)
 	world.despawn(carrier)
+	await get_tree().create_timer(0.4).timeout
+	# --- R statics: speed steps, stun tiers
+	ok = _check(SionKit.r_speed(345.0, 0.0) == 345.0 and SionKit.r_speed(345.0, 0.09) == 345.0 and SionKit.r_speed(345.0, 0.1) == 385.0
+		and SionKit.r_speed(345.0, 1.0) == 745.0 and SionKit.r_speed(345.0, 1.5) == 945.0 and SionKit.r_speed(345.0, 1.6) == 950.0,
+		"R speed: +40 every 0.1 s from his speed, up to 950") and ok
+	ok = _check(SionKit.r_stun(0.5, false) == 0.25 and SionKit.r_stun(1.2, false) == 0.75 and SionKit.r_stun(2.5, false) == 1.25
+		and SionKit.r_stun(3.5, false) == 1.75 and SionKit.r_stun(0.0, true) == 0.75 and is_equal_approx(SionKit.r_stun(1.2, true), 1.0833333)
+		and is_equal_approx(SionKit.r_stun(2.5, true), 1.4166667) and SionKit.r_stun(3.2, true) == 1.75,
+		"R stun tiers: collisions 0.25/0.75/1.25/1.75, leaps 0.75/1.083/1.417/1.75") and ok
+	# --- R into a champion: immediate slam, collision tier, cooldown from the end
+	foe.cleanse()
 	foe.teleport(at + Vector2(600.0, 0.0))
 	world.test_aim = foe.global_position
 	c.mana = c.stats.max_mana
+	c.cooldowns.r = 0.0
 	fired = c.cast("r", foe.global_position, 0)
 	c.add_status({"type": "stun", "time": 10.0}, foe)
 	c.knockback(Vector2(-100.0, 0.0), 0.5)
 	ok = _check(fired and not c.cast("r", at, 0) and not c.has_status("stun") and c.forced == null,
 		"R rejects early recast and ignores enemy stuns and knockbacks") and ok
 	ok = _check(c.sion.sprite_form() == "charge", "R's charge shows the charge form") and ok
-	await get_tree().create_timer(1.4).timeout
-	ok = _check(c.sion.action == SionKit.IDLE and c.global_position.x > at.x + 300.0 and foe.has_status("stun"),
+	var impact_stun := false
+	var impact_hp := foe.hp
+	for i in ceili(1.4 * Engine.physics_ticks_per_second):
+		await get_tree().physics_frame
+		impact_stun = impact_stun or foe.has_status("stun")
+	ok = _check(c.sion.action == SionKit.IDLE and c.global_position.x > at.x + 300.0 and impact_stun and foe.hp < impact_hp,
 		"R impacts champion (action %d, from %s to %s, radii %.0f/%.0f, targetable %s)" % [
 			c.sion.action, c.global_position, foe.global_position, c.radius, foe.radius, foe.targetable()]) and ok
 	c.teleport(at)
 	c.cooldowns.r = 0.0
 	c.mana = c.stats.max_mana
-	world.test_aim = at + Vector2(700, -700)
-	c.cast("r", at + Vector2(700, 0), 0)
-	await get_tree().create_timer(0.65).timeout
-	ok = _check(c.global_position.y < at.y - 20.0 and c.global_position.x > at.x + 150.0
-		and c.cast("r", at, 0) and c.sion.action == SionKit.IDLE and c.cooldowns.r > 130.0,
-		"R steers gradually toward the cursor and can exit early without resetting cooldown") and ok
+	foe.teleport(at + Vector2(0, 2500))
+	world.test_aim = at + Vector2(400, -400)
+	c.cast("r", at + Vector2(400, 0), 0)
+	await get_tree().create_timer(1.15).timeout
+	var turned := absf(c.sion.dir.angle())
+	var turn_time: float = c.sion.r_channel()
+	var cam := world._cam_follow_t
+	var from := c.global_position
+	var recast := c.cast("r", at, 0)
+	var leaping: bool = c.sion.action == SionKit.LEAP and c.crowd_control_immune()
+	var leap_held: float = c.sion.r_held
+	await get_tree().create_timer(0.6).timeout
+	print("[scion] R steering: turned %.2f deg in %.2f s, leap %.1f units, cooldown %.1f" % [rad_to_deg(turned), turn_time, from.distance_to(c.global_position), c.cooldowns.r])
+	ok = _check(absf(rad_to_deg(turned) - 8.3 * turn_time) < 0.3 and cam > 0.0 and recast and leaping and c.sion.action == SionKit.IDLE
+		and absf(from.distance_to(c.global_position) - 300.0) < 2.0 and c.cooldowns.r > 139.0 and not c.crowd_control_immune()
+		and absf(SionKit.r_stun(leap_held, true) - 1.0833333) < 0.001,
+		"R steers at 8.3 deg/s (%.2f in %.2f s), the camera follows, the recast leaps 300 units and slams" % [rad_to_deg(turned), turn_time]) and ok
+	# --- R then Q within 0.25 s: forced point-blank leap, 0.75 s stun (12.8 bug)
+	foe.cleanse()
+	c.teleport(at)
+	foe.teleport(at + Vector2(330, 0))
+	c.cooldowns.r = 0.0
+	c.cooldowns.q = 0.0
+	c.mana = c.stats.max_mana
+	world.test_aim = foe.global_position
+	c.cast("r", foe.global_position, 0)
+	var rq := c.cast("q", foe.global_position, 0)
+	var rq_leap: bool = c.sion.action == SionKit.LEAP
+	await get_tree().create_timer(0.53).timeout
+	var no_slam_yet := not foe.has_status("stun")
+	for i in 30:
+		await get_tree().physics_frame
+		if foe.has_status("stun"):
+			break
+	var rq_stun := float(foe.find_status("stun").get("time", 0.0))
+	print("[scion] R into Q: stun %.2f" % rq_stun)
+	ok = _check(rq and rq_leap and no_slam_yet and absf(rq_stun - 0.75) < 0.04 and c.sion.cam_free and c.cooldowns.q == 0.0,
+		"R then Q at once: a forced leap that stuns 0.75 s (12.8 bug), the camera stays free (stun %.2f)" % rq_stun) and ok
+	# --- terrain: immediate slam and a 0.5 s self-stun; structures don't stop it
 	c.teleport(Vector2(640, 380))
 	c.cooldowns.r = 0.0
 	c.mana = c.stats.max_mana
 	world.test_aim = Vector2(1200, 380)
 	c.cast("r", world.test_aim, 0)
+	var self_stun := 0.0
+	for i in 90:
+		await get_tree().physics_frame
+		if c.sion.action == SionKit.IDLE:
+			self_stun = float(c.find_status("stun").get("time", 0.0))
+			break
+	print("[scion] R into terrain: stopped at x %.0f, self-stun %.2f" % [c.global_position.x, self_stun])
+	ok = _check(c.sion.action == SionKit.IDLE and c.global_position.x < 768.0 and absf(self_stun - 0.5) < 0.04,
+		"R collides with terrain: immediate slam, Sion stunned 0.5 s (%.2f)" % self_stun) and ok
 	await get_tree().create_timer(0.6).timeout
-	ok = _check(c.sion.action == SionKit.IDLE and c.global_position.x < 768.0,
-		"R collides with terrain instead of crossing it") and ok
+	var tower: Tower = world.spawn("tower", {"team": 1, "pos": at + Vector2(450, 0)})
+	tower.base_stats.attack_damage = 0.0   # a target, not a threat
+	tower.recompute_stats()
+	c.teleport(at)
+	c.cooldowns.r = 0.0
+	c.mana = c.stats.max_mana
+	foe.teleport(at + Vector2(0, 2500))
+	world.test_aim = at + Vector2(1000, 0)
+	c.cast("r", world.test_aim, 0)
+	await get_tree().create_timer(1.2).timeout
+	ok = _check(c.sion.action == SionKit.CHARGE, "R doesn't stop at a turret (pos %s)" % c.global_position) and ok
+	c.cast("r", at, 0)
+	await get_tree().create_timer(0.7).timeout
 	world.test_aim = null
+	# --- death: W detonates if he dies with the shield up
+	c.teleport(at)
+	foe.teleport(at + Vector2(1100, 0))
+	var t2: Dummy = world.spawn("dummy", {"pos": at + Vector2(300, 0), "hp": 1000})
+	c.cooldowns.w = 0.0
+	c.mana = c.stats.max_mana
+	c.cast("w", at, 0)
 	var deaths := c.deaths
 	var kills := foe.kills
 	c.die(foe)
+	ok = _check(is_equal_approx(t2.total_taken, 140.0), "Dying with W active detonates the shield") and ok
 	ok = _check(c.dead and c.sion.form == SionKit.RISING and c.deaths == deaths + 1 and foe.kills == kills + 1
 		and c.sion.sprite_form() == "", "Sion's initial death awards exactly one kill") and ok
 	await get_tree().create_timer(1.65).timeout
 	ok = _check(not c.dead and c.sion.form == SionKit.ZOMBIE and is_equal_approx(c.stats.attack_speed, 1.75)
 		and is_equal_approx(c.stats.lifesteal, 1.0) and c.sion.sprite_form() == "zombie",
 		"Sion rises at the corpse with empowered attacks") and ok
+	tower.base_stats.armor = 0.0
+	tower.recompute_stats()
+	var tower_before := tower.hp
+	c.land_attack(tower, 50.0)
+	ok = _check(is_equal_approx(tower_before - tower.hp, 50.0),
+		"Zombie attacks deal full pre-12.9 damage to turrets") and ok
+	c.hp = c.stats.max_hp - 200.0
+	var hp_before := c.hp
+	var dummy_before := t2.total_taken
+	c.land_attack(t2, 50.0)
+	ok = _check(is_equal_approx(t2.total_taken - dummy_before, 125.0)
+		and is_equal_approx(c.hp - hp_before, 50.0),
+		"Zombie attacks add capped max-health damage without lifestealing from that bonus") and ok
 	ok = _check(c.cast("e", at, 0) and not c.cast("q", at, 0), "Death Surge shares one use across all ability slots") and ok
+	await get_tree().physics_frame
+	var bonus0 := float(c.find_status(SionKit.SURGE).get("add", {}).get("move_speed_bonus", 0.0))
+	ok = _check(is_equal_approx(SionKit.surge_bonus(SionKit.SURGE_TIME), 0.67) and is_equal_approx(SionKit.surge_bonus(SionKit.SURGE_TIME - 0.264), 0.59)
+		and is_equal_approx(SionKit.surge_bonus(0.1), 0.03) and SionKit.surge_bonus(0.0) == 0.0 and is_equal_approx(bonus0, 0.67),
+		"Death Surge: 67%%, minus 8 points every 0.264 s, gone at 2.376 s (live %.2f)" % bonus0) and ok
+	ok = _check(SionKit.decay_amount(1, 1) == 2.0 and is_equal_approx(SionKit.decay_amount(1, 2), 3.4)
+		and SionKit.decay_amount(18, 1) == 19.0 and is_equal_approx(SionKit.decay_amount(18, 3), 45.6), "Decay 2-19 + 70% per tick") and ok
 	var puppet: Champion = world.spawn("champion", {"peer": 1002, "team": 0, "character": "sion",
 		"name": "Replica", "pos": at})
 	puppet.puppet = true
@@ -545,6 +736,7 @@ func _test_zeri() -> void:
 		else:
 			push_error("[zeri] " + label)
 			passed = false
+	print("[zeri] ", "passed" if passed else "failed")
 	get_tree().quit(0 if passed else 1)
 
 
@@ -1024,7 +1216,7 @@ func _test_classic_items() -> void:
 	var player := world.local_champion
 	var start := Vector2(900, 750)
 	player.teleport(start)
-	var enemy: Champion = world.spawn("champion", {"team": 1, "peer": 999, "character": "sir_bonk",
+	var enemy: Champion = world.spawn("champion", {"team": 1, "peer": 999, "character": "honk_lord",
 		"name": "Enemy", "pos": start + Vector2(150, 0)})
 	var cannon: Minion = world.spawn("minion", {"team": 0, "lane": 0, "type": "siege", "pos": start + Vector2(0, 250)})
 	var melee: Minion = world.spawn("minion", {"team": 0, "lane": 0, "type": "melee", "pos": start + Vector2(0, -250)})
@@ -1712,7 +1904,7 @@ func _test_feedback() -> void:
 
 	# Targeted spells reach their range center to center; further away they walk into range first.
 	c.teleport(center)
-	var foe: Champion = world.spawn("champion", {"peer": 2001, "team": 1, "character": "sir_bonk", "name": "Foe", "pos": center + Vector2(640, 0)})
+	var foe: Champion = world.spawn("champion", {"peer": 2001, "team": 1, "character": "honk_lord", "name": "Foe", "pos": center + Vector2(640, 0)})
 	foe.rune_state = null
 	checks["Ignite (600) no longer reaches 640 units away"] = not c.use_summoner(1, foe.global_position, foe.net_id)
 	c.command("summoner", [1, foe.global_position, foe.net_id])
@@ -1836,7 +2028,7 @@ func _test_feedback() -> void:
 	var at := Vector2(2000, 1200)
 	var red_minion: Minion = world.spawn("minion", {"team": 1, "type": "melee", "pos": at})
 	var blue_minion: Minion = world.spawn("minion", {"team": 0, "type": "melee", "pos": at + Vector2(200, 0)})
-	var red_ally: Champion = world.spawn("champion", {"peer": 2002, "team": 1, "character": "sir_bonk", "name": "Red ally", "pos": at + Vector2(0, 300)})
+	var red_ally: Champion = world.spawn("champion", {"peer": 2002, "team": 1, "character": "honk_lord", "name": "Red ally", "pos": at + Vector2(0, 300)})
 	c.teleport(at + Vector2(-150, 200))
 	c.aggro_time = -100.0
 	red_minion._retarget()
@@ -2131,7 +2323,7 @@ func _test_nad() -> void:
 	var checks := {}
 	var map := world.map
 	var a: Champion = world.spawn("champion", {"peer": 4001, "team": 0, "character": "nad", "name": "Nad", "pos": Vector2(1000, 324)})
-	var b: Champion = world.spawn("champion", {"peer": 4002, "team": 1, "character": "sir_bonk", "name": "Foe", "pos": Vector2(1300, 324)})
+	var b: Champion = world.spawn("champion", {"peer": 4002, "team": 1, "character": "honk_lord", "name": "Foe", "pos": Vector2(1300, 324)})
 	var m: Champion = world.spawn("champion", {"peer": 4003, "team": 0, "character": "mender", "name": "Ally", "pos": Vector2(700, 1200)})
 	for c in [a, b, m]:
 		for k in 10:
@@ -2342,7 +2534,7 @@ func _test_link_engine() -> void:
 			world.despawn(e)
 	var checks := {}
 	var a: Champion = world.spawn("champion", {"peer": 5001, "team": 0, "character": "gizmo", "name": "A", "pos": Vector2(1000, 1000)})
-	var b: Champion = world.spawn("champion", {"peer": 5002, "team": 1, "character": "sir_bonk", "name": "B", "pos": Vector2(1350, 1000)})
+	var b: Champion = world.spawn("champion", {"peer": 5002, "team": 1, "character": "honk_lord", "name": "B", "pos": Vector2(1350, 1000)})
 	var dm: Dummy = world.spawn("dummy", {"pos": Vector2(1150, 1150), "hp": 1.0e7})
 	world.local_champion.teleport(Vector2(300, 1500))
 	for c in [a, b]:
@@ -2514,7 +2706,7 @@ func _test_link_engine() -> void:
 	var ha := a.hp
 	var hb := b.hp
 	Effects.run([{"type": "projectile", "speed": 2500, "range": 900, "radius": 20, "on_hit": [{"type": "damage", "amount": "2 * ap", "damage_type": "true"}]}],
-		{"caster": b, "team": 1, "origin": b.global_position, "dir": Vector2.LEFT, "pos": a.global_position, "src_slot": "q", "char": "sir_bonk", "rank": 1, "range": 900})
+		{"caster": b, "team": 1, "origin": b.global_position, "dir": Vector2.LEFT, "pos": a.global_position, "src_slot": "q", "char": b.char_id, "rank": 1, "range": 900})
 	await _wait(0.6)
 	checks["reflect: the projectile came back with its thrower's numbers (A -%.0f, B -%.0f)" % [ha - a.hp, hb - b.hp]] = \
 		ha - a.hp < 0.5 and absf(hb - b.hp - 500.0) < 5.0 and b.last_champion_hit == a
@@ -2621,8 +2813,9 @@ func _test_link_engine() -> void:
 
 	# Curated builds and characters bots don't pick.
 	var bd := {"rules": {"builds": {"A": ["boots", "no_such_item", "plated_steelcaps"], "B": ["sorcerers_shoes"]}}}
-	checks["builds: the first curated build is recommended (unknown items skipped)"] = Champion.recommended_build(bd) == ["boots", "plated_steelcaps"]
-	checks["builds: pick the second one"] = Champion.recommended_build(bd, false, 1) == ["sorcerers_shoes"]
+	var builds := Champion.curated_builds(bd)
+	checks["builds: invalid curated builds are rejected"] = not builds.has("A") and builds.has("B")
+	checks["builds: a valid curated build can be selected"] = Champion.recommended_build(bd, false, builds.keys().find("B")) == ["sorcerers_shoes"]
 	checks["bot_pick: random bots never get Link"] = Game.characters.has("link") and not Game.bot_character_ids().has("link") \
 		and Game.bot_character_ids().size() == Game.characters.size() - 1
 
@@ -2714,7 +2907,7 @@ func _test_link() -> void:
 	world.local_champion.teleport(Vector2(300, 1650))
 	var L: Champion = world.spawn("champion", {"peer": 6001, "team": 0, "character": "link", "name": "Link", "pos": Vector2(1000, 1000)})
 	var b: Champion = world.spawn("champion", {"peer": 6002, "team": 1, "character": "gizmo", "name": "B", "pos": Vector2(1500, 1000)})
-	var m: Champion = world.spawn("champion", {"peer": 6003, "team": 1, "character": "sir_bonk", "name": "M", "pos": Vector2(2400, 1000)})
+	var m: Champion = world.spawn("champion", {"peer": 6003, "team": 1, "character": "honk_lord", "name": "M", "pos": Vector2(2400, 1000)})
 	for c in [L, b, m]:
 		for k in 17:
 			c.cheat("level")
@@ -3402,7 +3595,7 @@ func _link_show() -> void:
 			world.despawn(e)
 	var L: Champion = world.local_champion
 	var b: Champion = world.spawn("champion", {"peer": 6102, "team": 1, "character": "gizmo", "name": "Gizmo", "pos": Vector2(1560, 900)})
-	var m: Champion = world.spawn("champion", {"peer": 6103, "team": 1, "character": "sir_bonk", "name": "Bonk", "pos": Vector2(1500, 1080)})
+	var m: Champion = world.spawn("champion", {"peer": 6103, "team": 1, "character": "honk_lord", "name": "Honk", "pos": Vector2(1500, 1080)})
 	for c in [L, b, m]:
 		for k in 17:
 			c.cheat("level")
@@ -3599,7 +3792,7 @@ func _clorinde_show() -> void:
 		get_window().unresizable = true
 		get_window().size = Vector2i(int(shot_size[0]), int(shot_size[1]))
 	var c: Champion = world.local_champion
-	var b: Champion = world.spawn("champion", {"peer": 6202, "team": 1, "character": "sir_bonk", "name": "Bonk", "pos": Vector2(1500, 900)})
+	var b: Champion = world.spawn("champion", {"peer": 6202, "team": 1, "character": "honk_lord", "name": "Honk", "pos": Vector2(1500, 900)})
 	for u in [c, b]:
 		for k in 17:
 			u.cheat("level")

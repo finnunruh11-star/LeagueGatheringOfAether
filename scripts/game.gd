@@ -4,25 +4,30 @@ extends Node
 ## sends its characters to clients, so only the host needs the character files.
 
 signal lobby_changed
+signal lobby_error(text: String)
 signal lobby_joined
 signal content_changed
 signal net_status(text: String)
 signal match_started(config: Dictionary)
+signal loading_changed
 signal back_to_lobby
 signal left_game(reason: String)
 signal suggestions_changed
 signal suggestion_status_changed(text: String)
+signal display_settings_changed
 
 const CharacterSuggestions = preload("res://scripts/character_suggestions.gd")
 const Mayhem = preload("res://scripts/mayhem.gd")
 const ARURF_MAP_ID := "arurf"
-const PROTOCOL := 13
+const PROTOCOL := 32
 const DEFAULT_PORT := 7777
 const MAX_APPROVED_SUGGESTIONS := 8
 const SUGGESTION_INTERVAL_MS := 3000
 const TEAM_NAMES := ["Blue", "Red", "Neutral"]
 const TEAM_COLORS := [Color("4d8dff"), Color("ff5a4d"), Color("bbbbbb")]
 const SETTINGS_PATH := "user://settings.cfg"
+const WINDOW_MODES := ["windowed", "borderless", "exclusive"]
+const FPS_LIMITS := [0, 30, 60, 120, 144, 240]
 const TEST_HARNESSES := ["selftest", "itemtest", "inputtest", "actiontest", "aitest"]   # scripts/<name>.gd, run with --<name>
 
 var player_name := "Player"
@@ -49,7 +54,7 @@ var _last_suggestion_at := {}
 var online := false
 var in_match := false
 var players := {}          # peer id -> {name, team, character, bot}
-var settings := {"map": "two_lanes", "fog": true}
+var settings := {"map": "two_lanes", "fog": true, "handicaps_host_only": false}
 var world: Node = null
 var match_count := 0
 var cmdline := {}
@@ -64,7 +69,16 @@ var prefs := {
 	"camera_speed": 1.0,
 	"camera_locked": true,      # the camera follows your champion when a match starts
 	"colorblind_mode": false,
-	"fullscreen": false,        # borderless fullscreen window (F11 or Alt+Enter toggles it)
+	"audio_muted": false,
+	"master_volume": 1.0,
+	"sfx_volume": 1.0,
+	"ping_volume": 1.0,
+	"announcement_volume": 1.0,
+	"fullscreen": false,        # legacy compatibility; mirrors window_mode
+	"window_mode": "windowed",
+	"fullscreen_mode": "borderless", # mode restored by F11 or Alt+Enter
+	"vsync": true,
+	"fps_limit": 0,             # 0 = unlimited
 	"compact_textures": true,   # character sprite sheets take a quarter of the video memory (see Content.compact)
 	"target_champs_mode": "hold", # target-champions-only key: "hold", "toggle", or "always" on
 	"autobuy": false,
@@ -72,9 +86,16 @@ var prefs := {
 	"summoners": ["flash", "ignite"],
 	"runes": {},
 	"builds": {},               # character id -> [item ids]: what autobuy buys, in order
+	"champion_builds": {},
+	"champion_runes": {},
+	"selected_runes": {},
+	"preferred_builds": {},
+	"preferred_runes": {},
 	"bot_difficulty": "normal", # difficulty of new bots in the lobby: brick / normal / scripting
 }
 var _ready_peers := {}
+var loading_config := {}
+var loading_players := {}
 var _next_bot := -1
 var _join_t := 0      # --perf: when join() was called and when the host's content began to arrive
 var _content_t := 0
@@ -88,6 +109,7 @@ func _ready() -> void:
 	if Perf.on:
 		Perf.note("engine and scripts loaded")
 	load_settings()
+	apply_audio_settings()
 	if cmdline.has("wasd"):
 		prefs.move_mode = "wasd"
 	if cmdline.has("action"):
@@ -106,13 +128,12 @@ func _ready() -> void:
 		get_window().focus_entered.connect(_sync_fullscreen_mouse)
 		get_window().focus_exited.connect(_sync_fullscreen_mouse)
 		get_window().size_changed.connect(_sync_fullscreen_mouse)
-	apply_window_mode.call_deferred()
+	apply_display_settings.call_deferred()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
-	content_changed.connect(Content.compress_sheets)
 	reload_content()
 
 
@@ -152,24 +173,47 @@ func _input(event: InputEvent) -> void:
 
 
 func set_fullscreen(on: bool) -> void:
-	prefs.fullscreen = on
+	set_window_mode(str(prefs.fullscreen_mode) if on else "windowed")
+
+
+func set_window_mode(mode: String) -> void:
+	if not mode in WINDOW_MODES:
+		return
+	prefs.window_mode = mode
+	prefs.fullscreen = mode != "windowed"
+	if prefs.fullscreen:
+		prefs.fullscreen_mode = mode
 	apply_window_mode()
 	save_settings()
+	display_settings_changed.emit()
 
 
-## Applies the saved window mode (borderless fullscreen or a normal window).
+func apply_display_settings() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	apply_window_mode()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bool(prefs.vsync) else DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = int(prefs.fps_limit)
+
+
+## Applies the saved window mode.
 func apply_window_mode() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if bool(prefs.fullscreen) else DisplayServer.WINDOW_MODE_WINDOWED
+	var want := DisplayServer.WINDOW_MODE_WINDOWED
+	if prefs.window_mode == "borderless":
+		want = DisplayServer.WINDOW_MODE_FULLSCREEN
+	elif prefs.window_mode == "exclusive":
+		want = DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 	var now := DisplayServer.window_get_mode()
-	var full_now := now == DisplayServer.WINDOW_MODE_FULLSCREEN or now == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
-	if full_now != bool(prefs.fullscreen):
+	if now != want:
 		DisplayServer.window_set_mode(want)
 	_sync_fullscreen_mouse()
 
 
 func _sync_fullscreen_mouse() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	var mode := DisplayServer.window_get_mode()
 	var fullscreen := mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 	Input.mouse_mode = Input.MOUSE_MODE_CONFINED if fullscreen and get_window().has_focus() else Input.MOUSE_MODE_VISIBLE
@@ -182,7 +226,7 @@ func reload_content() -> void:
 	var began := pt
 	Content.cancel_sprite_requests()
 	content_errors = PackedStringArray()
-	character_packs = Content.read_character_packs(content_errors)
+	character_packs = Content.read_character_packs(content_errors, true)
 	if Perf.on:
 		pt = Perf.step("content: read %d character folders" % character_packs.size(), pt, _packs_size(character_packs))
 	characters.clear()
@@ -244,7 +288,9 @@ var _content_ready := false   # guest: has the host's content (lobby messages be
 ## The host's list for a joining guest: character id -> {file: [size, hash]}.
 func _content_list() -> Dictionary:
 	var began := Time.get_ticks_usec()
-	Content.hash_packs(character_packs)
+	if not Content.hash_packs(character_packs):
+		net_status.emit("Could not read shared characters. Reload content before accepting guests.")
+		return {}
 	var list := {}
 	for cid in character_packs:
 		var hashes := Content.file_hashes(character_packs[cid])
@@ -296,7 +342,10 @@ func _rpc_content_begin(list: Dictionary) -> void:
 	using_host_content = true
 	_content_t = began
 	_download = {"list": list, "have": {}, "want": {}, "got": 0, "total": 0}
-	Content.hash_packs(local_packs)
+	if not Content.hash_packs(local_packs):
+		leave()
+		left_game.emit("Local character files changed or could not be read. Content has been reloaded; retry joining.")
+		return
 	var ask := []
 	for cid in list:
 		if not (cid is String) or not (list[cid] is Dictionary):
@@ -435,13 +484,21 @@ func _rpc_content_ready() -> void:
 		return
 	players[id] = {"name": pname, "team": _smaller_team(), "character": default_character(), "bot": false,
 		"summoners": valid_summoners([])}
+	if characters.has(players[id].character):
+		_set_player_presets(id, players[id].character)
 	if uses_random_draft(settings.map):
 		_deal_champion_cards(id)
 	_broadcast_lobby()
 
 
-func _build_items() -> void:
+func _build_items(map_id := "") -> void:
 	items = Content.build_items(item_pack, content_errors)
+	if map_id == Treeline.MAP_ID:
+		var historical := TreelineItems.build(item_pack, content_errors)
+		for id in TreelineItems.COIN + TreelineItems.RELIC + TreelineItems.TRIBUTE + [
+				TreelineItems.WOOGLET, TreelineItems.MOONFLAIR, TreelineItems.PILLAGER]:
+			if historical.has(id):
+				items[id] = historical[id]
 	item_ids = items.keys()
 	item_ids.sort()
 	item_index.clear()
@@ -488,7 +545,7 @@ func default_summoners(cid: String) -> Array:
 
 func default_runes(cid: String) -> Dictionary:
 	var def = characters.get(cid)
-	return Runes.preset(Champion.role_of(def) if def is Dictionary else "bruiser")
+	return ChampionPresets.default_runes(def) if def is Dictionary else Runes.preset("bruiser")
 
 
 func sorted_character_ids() -> Array:
@@ -557,6 +614,8 @@ func leave(reload := true) -> void:
 	in_match = false
 	players.clear()
 	_ready_peers.clear()
+	loading_config.clear()
+	loading_players.clear()
 	_joining.clear()
 	_download = {}
 	_content_ready = false
@@ -576,6 +635,14 @@ func _init_lobby() -> void:
 	players[1] = {"name": player_name, "team": 0, "character": default_character(), "bot": false,
 		"summoners": valid_summoners(prefs.summoners),
 		"runes": Runes.canonical(prefs.runes) if Runes.valid(prefs.runes) else {}}
+	var cid: String = players[1].character
+	if characters.has(cid):
+		var builds := ChampionPresets.builds(characters[cid])
+		var preferred: String = prefs.preferred_builds.get(cid, "")
+		var active = prefs.builds.get(cid, builds.get(preferred, builds.values()[0]))
+		players[1].build = active.duplicate() if ChampionPresets.build_error(active).is_empty() else builds.values()[0].duplicate()
+		if prefs.selected_runes.has(cid) or prefs.preferred_runes.has(cid) or not Runes.valid(players[1].runes):
+			players[1].runes = default_runes(cid)
 	if uses_random_draft(settings.map):
 		_deal_champion_cards(1)
 	lobby_changed.emit()
@@ -600,6 +667,9 @@ func _on_peer_disconnected(id: int) -> void:
 	var pname: String = players.get(id, {}).get("name", "Someone")
 	players.erase(id)
 	_ready_peers.erase(id)
+	if loading_players.has(id):
+		loading_players[id].disconnected = true
+		_publish_loading()
 	_joining.erase(id)
 	_last_suggestion_at.erase(id)
 	if pending_suggestions.erase(id):
@@ -639,9 +709,14 @@ func _rpc_register(pname: String, protocol: int) -> void:
 		return
 	# The guest enters the lobby once it has the content (see _rpc_content_ready).
 	_joining[id] = {"name": pname.substr(0, 20)}
+	var list := _content_list()
+	if list.is_empty():
+		_joining.erase(id)
+		_rpc_kicked.rpc_id(id, "The host could not read shared characters. Ask them to reload content and retry.")
+		return
 	_rpc_item_pack.rpc_id(id, item_pack)
 	_rpc_summoner_pack.rpc_id(id, summoner_pack)
-	_rpc_content_begin.rpc_id(id, _content_list())
+	_rpc_content_begin.rpc_id(id, list)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -790,13 +865,18 @@ func _rpc_lobby(p: Dictionary, s: Dictionary) -> void:
 	if not _content_ready:
 		return
 	var first := players.is_empty()
+	var me := multiplayer.get_unique_id()
+	var previous: Dictionary = players.get(me, {})
+	var previous_id := str(previous.get("draft_character", previous.get("character", "")))
 	players = p
 	settings = s
+	var mine: Dictionary = players.get(me, {})
+	var selected_id := str(mine.get("draft_character", mine.get("character", "")))
 	if first:
 		lobby_joined.emit()
 		request_change("summoners", prefs.summoners)
-		if Runes.valid(prefs.runes):
-			request_change("runes", prefs.runes)
+	if not selected_id.is_empty() and (first or selected_id != previous_id) and characters.has(selected_id):
+		request_change("runes", default_runes(selected_id))
 	lobby_changed.emit()
 
 
@@ -810,10 +890,11 @@ func request_change(key: String, value, who := 0) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_change(key: String, value) -> void:
-	_apply_change(multiplayer.get_remote_sender_id(), key, value)
+	var sender := multiplayer.get_remote_sender_id()
+	_apply_change(sender, key, value, sender)
 
 
-func _apply_change(pid: int, key: String, value) -> void:
+func _apply_change(pid: int, key: String, value, requester := 1) -> void:
 	if not players.has(pid) or in_match:
 		return
 	match key:
@@ -824,10 +905,34 @@ func _apply_change(pid: int, key: String, value) -> void:
 				return
 			if characters.has(str(value)):
 				players[pid].character = str(value)
+				players[pid].locked = false
+				_set_player_presets(pid, str(value))
 		"draft_character":
 			if not uses_random_draft(settings.map) or value not in players[pid].get("champion_cards", []):
 				return
 			players[pid].draft_character = value
+			players[pid].locked = false
+			_set_player_presets(pid, str(value))
+		"lock":
+			if not value is bool:
+				return
+			players[pid].locked = value
+		"build":
+			var problem := ChampionPresets.build_error(value)
+			if not problem.is_empty():
+				_reject_change(requester, problem)
+				return
+			players[pid].build = value.duplicate()
+			players[pid].locked = false
+		"handicaps":
+			if not LobbyHandicaps.can_edit(pid, requester, bool(settings.get("handicaps_host_only", false))):
+				_reject_change(requester, "Only the host can edit lobby bonuses.")
+				return
+			var problem := LobbyHandicaps.error(value)
+			if not problem.is_empty():
+				_reject_change(requester, problem)
+				return
+			players[pid].handicaps = LobbyHandicaps.canonical(value)
 		"summoners":
 			if value is Array and value.size() == 2 and str(value[0]) != str(value[1]):
 				players[pid].summoners = valid_summoners(value)
@@ -836,23 +941,49 @@ func _apply_change(pid: int, key: String, value) -> void:
 				push_warning("Rejected invalid rune page from player %d" % pid)
 				return
 			players[pid].runes = Runes.canonical(value)
+			players[pid].locked = false
 		"difficulty":
 			if bool(players[pid].get("bot", false)):
 				players[pid].difficulty = BotBrain.level_name(value)
 		"position":
 			if bool(players[pid].get("bot", false)):
 				players[pid].position = BotBrain.position_name(value)
-		"personality":
-			if bool(players[pid].get("bot", false)):
-				players[pid].personality = BotBrain.persona_name(value)
 	_broadcast_lobby()
+
+
+func _set_player_presets(pid: int, cid: String) -> void:
+	var d: Dictionary = characters[cid]
+	var pages := ChampionPresets.runes(d)
+	var builds := ChampionPresets.builds(d)
+	var bot: bool = players[pid].get("bot", false)
+	var index := posmod(-pid, 3) if bot else 0
+	players[pid].runes = pages.values()[index].duplicate(true) if bot else default_runes(cid)
+	players[pid].build = builds.values()[index].duplicate()
+
+
+func _reject_change(requester: int, message: String) -> void:
+	push_warning("Rejected lobby change from player %d: %s" % [requester, message])
+	if online and requester > 1:
+		_rpc_lobby_error.rpc_id(requester, message)
+	else:
+		lobby_error.emit(message)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_lobby_error(message: String) -> void:
+	lobby_error.emit(message)
 
 
 func set_map(id: String) -> void:
 	if is_host() and not in_match and maps.has(id) and id != settings.map:
+		var was_draft := uses_random_draft(settings.map)
 		settings.map = id
 		if uses_random_draft(id):
 			_redeal_champion_cards()
+		elif was_draft:
+			for pid in players:
+				players[pid].locked = false
+				_set_player_presets(pid, players[pid].character)
 		_broadcast_lobby()
 
 
@@ -870,7 +1001,8 @@ func add_bot(team: int, difficulty := "") -> void:
 	var cid: String = ids[randi() % ids.size()]
 	players[_next_bot] = {"name": "Bot %d" % -_next_bot, "team": team, "character": cid, "bot": true,
 		"summoners": default_summoners(cid), "difficulty": BotBrain.level_name(difficulty if difficulty != "" else prefs.bot_difficulty),
-		"position": "auto", "personality": BotBrain.persona_name(prefs.get("bot_personality", "standard"))}
+		"position": "auto"}
+	_set_player_presets(_next_bot, cid)
 	if uses_random_draft(settings.map):
 		_deal_champion_cards(_next_bot)
 	_next_bot -= 1
@@ -911,14 +1043,22 @@ func _deal_champion_cards(pid: int) -> void:
 				break
 	players[pid].champion_cards = cards
 	players[pid].draft_character = cards[0]
+	players[pid].locked = false
+	_set_player_presets(pid, cards[0])
 
 
 # ------------------------------------------------------------------ match ---
 
-func start_match() -> void:
+func start_match(require_lock := false) -> void:
 	if not is_host() or in_match or maps.is_empty() or characters.is_empty():
 		return
+	if require_lock:
+		for p in players.values():
+			if not bool(p.get("bot", false)) and not bool(p.get("locked", false)):
+				_reject_change(1, "Every player must lock in a champion first.")
+				return
 	var map_id: String = settings.map if maps.has(settings.map) else maps.keys()[0]
+	_build_items(map_id)
 	var aram := Mayhem.is_aram(map_id)
 	var random_draft := uses_random_draft(map_id)
 	var match_players := players.duplicate(true)
@@ -934,6 +1074,9 @@ func start_match() -> void:
 		p.summoners = aram_summoners(spells) if aram else valid_summoners(spells)
 		if not Runes.valid(p.get("runes")):
 			p.runes = default_runes(p.character)
+		if not ChampionPresets.build_error(p.get("build")).is_empty():
+			p.build = Champion.recommended_build(characters[p.character], bool(p.get("bot", false)))
+		p.handicaps = LobbyHandicaps.canonical(p.get("handicaps", {}))
 	match_count += 1
 	var config := {
 		"id": match_count,
@@ -944,7 +1087,7 @@ func start_match() -> void:
 		"fog": bool(settings.get("fog", true)),
 	}
 	in_match = true
-	_ready_peers.clear()
+	begin_loading(config)
 	for id in _joining:
 		_rpc_kicked.rpc_id(id, "The match started while you were joining. Try again when it ends.")
 	_joining.clear()
@@ -957,24 +1100,87 @@ func start_match() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_start(config: Dictionary) -> void:
+	_build_items(str(config.map))
 	in_match = true
+	begin_loading(config)
 	match_started.emit(config)
 
 
-func notify_world_ready() -> void:
-	_rpc_world_ready.rpc_id(1)
+func begin_loading(config: Dictionary) -> void:
+	loading_config = config.duplicate(true)
+	loading_players.clear()
+	_ready_peers.clear()
+	for pid in config.players:
+		if not bool(config.players[pid].get("bot", false)):
+			loading_players[pid] = {"progress": 0.0, "stage": "Preparing", "error": "", "disconnected": false}
+	loading_changed.emit()
+
+
+func report_loading(match_id: int, progress: float, stage: String, error := "") -> void:
+	if not in_match or int(loading_config.get("id", -1)) != match_id:
+		return
+	if is_host():
+		_accept_loading(1, match_id, progress, stage, error)
+	else:
+		_rpc_loading_progress.rpc_id(1, match_id, progress, stage, error)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_world_ready() -> void:
-	_ready_peers[multiplayer.get_remote_sender_id()] = true
+func _rpc_loading_progress(match_id: int, progress: float, stage: String, error: String) -> void:
+	if is_host():
+		_accept_loading(multiplayer.get_remote_sender_id(), match_id, progress, stage, error)
+
+
+func _accept_loading(peer: int, match_id: int, progress: float, stage: String, error: String) -> void:
+	if not in_match or int(loading_config.get("id", -1)) != match_id or not loading_players.has(peer):
+		return
+	if not is_finite(progress):
+		push_warning("[loading] Invalid progress from peer %d" % peer)
+		return
+	var row: Dictionary = loading_players[peer]
+	if bool(row.disconnected):
+		return
+	row.progress = maxf(float(row.progress), clampf(progress, 0.0, 1.0))
+	row.stage = stage.left(96)
+	if error != "":
+		row.error = error.left(256)
+	if row.error != "":
+		_ready_peers.erase(peer)
+	elif row.progress == 1.0:
+		_ready_peers[peer] = true
+	_publish_loading()
 	if world != null:
 		world.check_ready()
 
 
+func _publish_loading() -> void:
+	loading_changed.emit()
+	if online and is_host() and not loading_config.is_empty():
+		_rpc_loading_state.rpc(int(loading_config.id), loading_players)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_loading_state(match_id: int, rows: Dictionary) -> void:
+	if in_match and int(loading_config.get("id", -1)) == match_id:
+		loading_players = rows.duplicate(true)
+		loading_changed.emit()
+
+
+func notify_world_ready() -> void:
+	report_loading(int(loading_config.get("id", -1)), 1.0, "Ready")
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_world_ready(match_id: int) -> void:
+	if is_host():
+		_accept_loading(multiplayer.get_remote_sender_id(), match_id, 1.0, "Ready", "")
+
+
 func all_peers_ready() -> bool:
-	for pid in players:
-		if pid > 1 and not players[pid].bot and not _ready_peers.has(pid):
+	if not _ready_peers.has(1):
+		return false
+	for pid in loading_players:
+		if bool(loading_config.get("online", false)) and pid > 1 and not bool(loading_players[pid].disconnected) and not _ready_peers.has(pid):
 			return false
 	return true
 
@@ -994,18 +1200,38 @@ func return_to_lobby() -> void:
 func _rpc_return_to_lobby() -> void:
 	in_match = false
 	world = null
+	loading_config.clear()
+	loading_players.clear()
+	_ready_peers.clear()
+	_build_items()
 	back_to_lobby.emit()
 	lobby_changed.emit()
 
 
 # --------------------------------------------------------------- settings ---
 
+func apply_audio_settings() -> void:
+	for entry in [["Master", "master_volume"], ["SFX", "sfx_volume"],
+			["Pings", "ping_volume"], ["Announcements", "announcement_volume"]]:
+		var index := AudioServer.get_bus_index(entry[0])
+		if index < 0:
+			index = AudioServer.bus_count
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(index, entry[0])
+			AudioServer.set_bus_send(index, "Master")
+		var volume := clampf(float(prefs[entry[1]]), 0.0, 1.0)
+		AudioServer.set_bus_volume_db(index, linear_to_db(maxf(volume, 0.0001)))
+		AudioServer.set_bus_mute(index, volume <= 0.0 or (entry[0] == "Master" and bool(prefs.audio_muted)))
+	if is_instance_valid(world):
+		world._set_muffle(world.slowmo)
+
+
 var _saved_keys := {}
 
 
-func load_settings() -> void:
+func load_settings(path: String = SETTINGS_PATH) -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SETTINGS_PATH) == OK:
+	if cfg.load(path) == OK:
 		player_name = str(cfg.get_value("player", "name", player_name))
 		last_ip = str(cfg.get_value("net", "ip", last_ip))
 		port = int(cfg.get_value("net", "port", port))
@@ -1014,6 +1240,7 @@ func load_settings() -> void:
 			var v = cfg.get_value("prefs", k, prefs[k])
 			if typeof(v) == typeof(prefs[k]) or (prefs[k] is float and v is int):
 				prefs[k] = v
+		_load_display_preferences(cfg)
 		if cfg.has_section("keys"):
 			for k in cfg.get_section_keys("keys"):
 				_saved_keys[k] = str(cfg.get_value("keys", k, ""))
@@ -1021,7 +1248,21 @@ func load_settings() -> void:
 		prefs.camera_locked = true
 
 
-func save_settings() -> void:
+func _load_display_preferences(cfg: ConfigFile) -> void:
+	var mode = cfg.get_value("prefs", "window_mode", "")
+	if not mode is String or not mode in WINDOW_MODES:
+		mode = "borderless" if bool(prefs.fullscreen) else "windowed"
+	prefs.window_mode = mode
+	prefs.fullscreen = mode != "windowed"
+	if not prefs.fullscreen_mode in ["borderless", "exclusive"]:
+		prefs.fullscreen_mode = "borderless"
+	if prefs.fullscreen:
+		prefs.fullscreen_mode = mode
+	if not prefs.fps_limit in FPS_LIMITS:
+		prefs.fps_limit = 0
+
+
+func save_settings(path: String = SETTINGS_PATH) -> void:
 	if cmdline.has("auto"):
 		return
 	var cfg := ConfigFile.new()
@@ -1034,4 +1275,6 @@ func save_settings() -> void:
 	var keys := Controls.bindings()
 	for k in keys:
 		cfg.set_value("keys", k, keys[k])
-	cfg.save(SETTINGS_PATH)
+	var err := cfg.save(path)
+	if err != OK:
+		push_error("[settings] Failed to save settings to %s (error %d)" % [path, err])

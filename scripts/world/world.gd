@@ -8,12 +8,13 @@ const SNAP_DT := SNAP_EVERY / 60.0
 const SNAP_CHUNK := 300  # floats per snapshot packet (~1.2 KB, under the usual 1392-byte MTU)
 const CLOCK_EPSILON := 0.00000001
 const XP_RANGE := 1400.0
-const MINION_XP_MULTIPLIER := 0.95          # League: a lane minion gives 95% of its XP to a lone champion
-const SHARED_MINION_XP_MULTIPLIER := 1.24   # ...and 124% split between several nearby champions
+const CHAMPION_XP_RANGE := 1600.0
+const MINION_XP_MULTIPLIER := 0.93          # Patch 11.24 solo / shared minion experience
+const SHARED_MINION_XP_MULTIPLIER := 1.16
 const KILL_GOLD := 300.0
 const ASSIST_GOLD := 150.0
 const TOWER_GOLD := 50.0
-const PASSIVE_GOLD := 1.6         # gold per second for every champion (16 per 10 s, ~20% below League's 20.4)
+const PASSIVE_GOLD := 2.04        # League's 20.4 gold per 10 seconds
 const PASSIVE_GOLD_START := 110.0 # passive gold starts at 1:50 (maps: "gold_per_second", "gold_start")
 const COMBAT_REVEAL := 2.0
 const RELIC_FIRST := 75.0
@@ -21,6 +22,21 @@ const RELIC_RESPAWN := 90.0
 const RELIC_COLOR := Color("78f5a8")
 const PINGS := preload("res://scripts/ui/team_pings.gd")
 const ActionAim := preload("res://scripts/action_aim.gd")
+
+
+class BaronMinion extends Minion:
+	func damage_before_mitigation(amount: float, source, hit: Dictionary, active_statuses: Array) -> float:
+		if not bool(hit.get("raw", false)) and active_statuses.any(func(s): return s.get("id", "") == "baron_aura"):
+			if is_instance_valid(source) and source is Unit and source.team != team:
+				var credit := Unit._credit_of(source)
+				if credit is Champion and minion_type in ["melee", "ranged"]:
+					amount *= 1.0 - lerpf(0.5, 0.7, clampf((world.time - 1200.0) / 1200.0, 0.0, 1.0))
+				elif source is Minion and minion_type == "melee":
+					amount *= 0.15
+			if bool(hit.get("aoe", false)) or bool(hit.get("dot", false)) or bool(hit.get("proc", false)):
+				amount *= 0.85
+		return amount
+
 
 var config := {}
 var online := false
@@ -34,6 +50,7 @@ var relic_ready := PackedFloat32Array()
 var relic_art: DrawNode
 var map: GameMap
 var jungle: Jungle = null
+var economy: MatchEconomy
 var entities := {}
 var units: Array = []
 var structures: Array = []
@@ -51,11 +68,13 @@ var next_wave_at := 0.0
 var wave_count := 0
 var _fountain_t := 0.0
 var _trickle_t := 0.0
+var treeline: Treeline
 var _scheduled: Array = []
 var _pending_fx: Array = []
 var _sent_hotbar_buffs := {}
 var _frame := 0
-var _wait_t := 0.0
+var loaded := false
+var render_warmed := false
 var _sounds := {}
 ## Host: what bots can "see" being cast - recent ability/item casts and telegraphed areas/beams
 ## (read by BotBrain to dodge). Short-lived; old entries are dropped as new ones arrive.
@@ -102,6 +121,8 @@ var _steer_sent := Vector2.ZERO    # last WASD direction sent to the host
 var _press_slot := ""   # a "press_cast" ability whose key is held (its release sends "slot_release")
 var _sion_q_held := false
 var _sion_steer_timer := 0.0
+var _cam_follow_t := 0.0
+var _cam_follow_lead := 0.0
 var soft_target: Unit = null       # Action controls: the enemy an attack goes for right now (white marker)
 var aiming := false                # Action controls: right mouse held - attacks and skills go where you point
 var _attack_held := false          # Action controls: left mouse held for attacks
@@ -114,6 +135,10 @@ var _cursor_sent := Vector2.INF
 var _champs_toggle := false        # target-champions-only switched on (its key, a tap of it, or the HUD button)
 var _champs_press_ms := 0
 var pings := PINGS.new()
+var muted_peers := {}
+var _bot_nodes_frame := -1
+var _bot_nodes := {}
+var _emote_times := {}
 var _charge_key := ""              # the ability key held down to charge it (released = fire)
 var _aim_send_t := 0.0
 var _aim_sent := Vector2.INF       # last cursor position streamed to the host while charging / tracking
@@ -122,18 +147,21 @@ var select_wheel := {}             # the open variant wheel of a "select" abilit
 
 
 func start(cfg: Dictionary) -> void:
+	if closing or not is_inside_tree():
+		return
 	config = cfg
 	aram = Game.Mayhem.is_aram(cfg.map)
 	mayhem = cfg.get("map") == Game.Mayhem.MAP_ID
 	urf = cfg.map == Game.ARURF_MAP_ID
 	Game.world = self
 	online = bool(cfg.get("online", false))
+	if not online and (Game.loading_config.is_empty() or int(Game.loading_config.get("id", -1)) != int(cfg.id)):
+		Game.in_match = true
+		Game.begin_loading(cfg)
 	is_server = multiplayer.is_server()
 	local_peer = multiplayer.get_unique_id()
 	var me = cfg.players.get(local_peer)
 	local_team = int(me.team) if me != null else 0
-	# Only this match's characters keep their sprite sheets on the graphics card; theirs start loading now,
-	# your own first.
 	var cast := []
 	if me != null:
 		cast.append(str(me.character))
@@ -141,14 +169,25 @@ func start(cfg: Dictionary) -> void:
 		if not cast.has(str(p.character)):
 			cast.append(str(p.character))
 	Content.release_sprites(cast)
-	Content.refresh_sheets(cast)
-	for cid in cast:
-		Content.request_character(Game.characters.get(cid))
+	Game.report_loading(int(cfg.id), 0.05, "Building terrain and pathfinding")
+	await get_tree().process_frame
+	if not _loading_alive(): return
 	var pt := Time.get_ticks_usec()
 	map = GameMap.new()
 	map.z_index = -10
 	add_child(map)
-	map.build(cfg.map_data)
+	map.build(cfg.map_data, false)
+	Game.report_loading(int(cfg.id), 0.2, "Growing the forest and building map artwork")
+	await get_tree().process_frame
+	if not _loading_alive(): return
+	var art := MapArt.new()
+	map.add_child(art)
+	await art.build_async(map)
+	if not _loading_alive(): return
+	Game.report_loading(int(cfg.id), 0.45, "Preparing battlefield and interface")
+	economy = MatchEconomy.new(self)
+	if cfg.map == Treeline.MAP_ID:
+		treeline = Treeline.new(self)
 	if Perf.on:
 		pt = Perf.step("match: map built", pt)
 	if not map.camps.is_empty():
@@ -193,10 +232,155 @@ func start(cfg: Dictionary) -> void:
 	if Perf.on:
 		Perf.step("match: fog, layers and HUD", pt)
 		Perf.note_after_frame("match: first frame drawn")
-	if is_server:
-		check_ready()
-	else:
-		Game.notify_world_ready()
+	if not await _load_match_assets(cast):
+		return
+	if not await _warm_match_rendering(cast):
+		return
+	if not _loading_alive(): return
+	Game.report_loading(int(cfg.id), 0.98, "Rendering battlefield")
+	await get_tree().process_frame
+	if not _loading_alive(): return
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+	if not _loading_alive(): return
+	loaded = true
+	Game.notify_world_ready()
+
+
+func _loading_alive() -> bool:
+	return not closing and is_inside_tree() and Game.in_match and int(Game.loading_config.get("id", -1)) == int(config.id)
+
+
+func _load_match_assets(cast: Array) -> bool:
+	var count := 0
+	for cid in cast:
+		count += Game.characters[cid].pack.get("deferred", {}).size()
+	var done := 0
+	for cid in cast:
+		var def: Dictionary = Game.characters[cid]
+		for key in def.pack.get("deferred", {}).keys():
+			var bytes := Content.file_bytes(def.pack, str(key))
+			if bytes.is_empty():
+				Game.report_loading(int(config.id), 0.5, "Loading failed", "Could not read %s/%s. Reload content and retry." % [cid, key])
+				return false
+			done += 1
+			if done % 8 == 0:
+				Game.report_loading(int(config.id), 0.5 + 0.1 * done / maxf(count, 1), "Reading " + str(def.name))
+				await get_tree().process_frame
+				if not _loading_alive(): return false
+		for key in def.sheets:
+			var rec: Dictionary = def.sheets[key]
+			if int(rec.state) == Content.SHEET_IDLE:
+				rec.bytes = def.pack.files[key]
+				rec.erase("path")
+	if not cast.is_empty():
+		Content.refresh_sheets(cast)
+		for cid in cast:
+			var def: Dictionary = Game.characters[cid]
+			if not ModelView.prepare(def.get("sprite")):
+				Game.report_loading(int(config.id), 0.6, "Loading failed", "Could not load the model for " + str(def.name))
+				return false
+			Content.request_character(def)
+		while true:
+			for cid in cast:
+				for rec in Game.characters[cid].sheets.values():
+					if int(rec.state) == Content.SHEET_FAILED:
+						Game.report_loading(int(config.id), 0.65, "Loading failed", "Could not decode %s/%s." % [cid, rec.key])
+						return false
+			var progress := Content.match_loading_progress(cast)
+			Game.report_loading(int(config.id), 0.65 + 0.25 * progress, "Decoding and uploading champion artwork")
+			if progress >= 1.0: break
+			await get_tree().create_timer(0.1).timeout
+			if not _loading_alive(): return false
+		for cid in cast:
+			if Game.characters[cid].portrait == null:
+				Content.sprite_portrait(Game.characters[cid])
+		done = 0
+		for cid in cast:
+			var def: Dictionary = Game.characters[cid]
+			for key in def.pack.files:
+				if str(key).get_extension().to_lower() in ["png", "webp", "jpg", "jpeg", "bmp", "svg"] and not def.sheets.has(key):
+					if Content.texture(def, key) == null:
+						Game.report_loading(int(config.id), 0.9, "Loading failed", "Could not decode %s/%s." % [cid, key])
+						return false
+				if str(key).get_extension().to_lower() in ["wav", "ogg"]:
+					var sound = _load_sound(str(cid), str(key))
+					if sound == null:
+						Game.report_loading(int(config.id), 0.9, "Loading failed", "Could not decode %s/%s." % [cid, key])
+						return false
+					_sounds["%s/%s" % [cid, key]] = sound
+				done += 1
+				if done % 16 == 0:
+					await get_tree().process_frame
+					if not _loading_alive(): return false
+		done = 0
+		for item in Game.items.values():
+			if item.icon == null:
+				if ItemArtwork.texture(item) == null:
+					Game.report_loading(int(config.id), 0.9, "Loading failed", "Could not prepare item artwork: " + str(item.name))
+					return false
+			done += 1
+			if done % 16 == 0:
+				Game.report_loading(int(config.id), 0.9 + 0.05 * done / maxf(Game.items.size(), 1), "Preparing item artwork")
+				await get_tree().process_frame
+				if not _loading_alive(): return false
+	if not Tower.prepare_art(str(config.map)):
+		Game.report_loading(int(config.id), 0.95, "Loading failed", "Could not prepare turret artwork.")
+		return false
+	return true
+
+
+func _warm_match_rendering(cast: Array) -> bool:
+	if DisplayServer.get_name() == "headless":
+		return true
+	Game.report_loading(int(config.id), 0.96, "Warming champion, minion and effect rendering")
+	var warm := Node2D.new()
+	unit_layer.add_child(warm)
+	for cid in cast:
+		var c := Champion.new()
+		c.world = self
+		c.puppet = true
+		c.setup({"peer": 0, "team": local_team, "character": cid, "name": "", "pos": camera.global_position})
+		warm.add_child(c)
+		await get_tree().process_frame
+		if not _loading_alive():
+			warm.queue_free()
+			return false
+		c.queue_free()
+	for team in 2:
+		for kind in Minion.TYPES:
+			var m := Minion.new()
+			m.world = self
+			m.puppet = true
+			m.setup({"team": team, "type": kind, "pos": camera.global_position})
+			warm.add_child(m)
+			await get_tree().process_frame
+			if not _loading_alive():
+				warm.queue_free()
+				return false
+			m.queue_free()
+	for effect in Vfx.LIB:
+		Vfx.play(warm, effect, camera.global_position)
+		await get_tree().process_frame
+		if not _loading_alive():
+			warm.queue_free()
+			return false
+	Vfx.flash(warm, camera.global_position, Color.WHITE, 32)
+	Vfx.flash(warm, camera.global_position, Color.WHITE, 48, 0.25, Vfx.ring())
+	Vfx.particles(warm, camera.global_position, Color.WHITE, 2, 20, 0.2, 2, Vector2.ZERO, Vector2.UP, 180, true)
+	for sound in Sfx.SOUNDS:
+		Sfx.stream(sound)
+	await get_tree().process_frame
+	if not _loading_alive():
+		warm.queue_free()
+		return false
+	await RenderingServer.frame_post_draw
+	if not _loading_alive():
+		warm.queue_free()
+		return false
+	warm.queue_free()
+	render_warmed = true
+	return true
 
 
 func _layer(z: int, ysort: bool) -> Node2D:
@@ -220,27 +404,35 @@ func shutdown() -> void:
 	Input.set_custom_mouse_cursor(null)
 	_set_muffle(0.0)
 	visible = false
-	hud.visible = false
-	camera.enabled = false
+	if map != null:
+		for child in map.get_children():
+			if child is MapArt:
+				child.cancel()
+	if not started:
+		Content.release_sprites([])
+	if hud != null:
+		hud.desat.material.set_shader_parameter("amount", 0.0)
+		hud.desat.hide()
+		hud.visible = false
+	if camera != null:
+		camera.enabled = false
 	process_mode = Node.PROCESS_MODE_DISABLED
 	if Game.world == self:
 		Game.world = null
 
 
 func check_ready() -> void:
-	if is_server and not started and Game.all_peers_ready():
+	if is_server and loaded and not closing and not started and Game.all_peers_ready():
 		begin()
 
 
 func begin() -> void:
-	if started:
+	if started or not loaded or not Game.all_peers_ready():
 		return
 	started = true
 	var pt := Time.get_ticks_usec()
 	if mayhem:
 		mayhem_tiers.shuffle()
-	if online:
-		_rpc_begin.rpc()
 	for s in map.structures:
 		spawn("tower", s)
 	var per_team := [0, 0]
@@ -255,10 +447,11 @@ func begin() -> void:
 		var sums: Array = p.get("summoners", Game.default_summoners(p.character)).duplicate()
 		if role < 0 and bool(p.get("bot", false)) and jungle != null and Game.summoners.has("smite") and not "smite" in sums and sums.size() == 2:
 			sums[1 if sums[0] == "flash" else 0] = "smite"  # bot junglers take Smite
-		var c: Champion = spawn("champion", {"peer": pid, "team": t, "character": p.character, "name": p.name, "gold": start_gold,
+		var c: Champion = spawn("champion", {"peer": pid, "team": t, "character": p.character, "name": p.name,
+			"gold": start_gold + float(p.get("handicaps", {}).get("start_gold", 0.0)), "handicaps": p.get("handicaps", {}), "build": p.get("build", []),
 			"bot": bool(p.get("bot", false)) or gone, "difficulty": str(p.get("difficulty", "normal")),
 			"pos": map.spawn_point(t) + off, "lane": role, "summoners": sums, "runes": p.get("runes", {}),
-			"position": roles[pid].position, "personality": str(p.get("personality", "standard"))})
+			"position": roles[pid].position})
 		for k in int(map.data.get("start_level", 1)) - 1:
 			c.cheat("level")
 		if mayhem:
@@ -271,8 +464,11 @@ func begin() -> void:
 	next_wave_at = map.first_wave
 	if jungle != null:
 		sync_jungle()
+	if online:
+		_rpc_begin.rpc()
 	if Perf.on:
 		Perf.step("match: spawned %d structures and %d champions" % [structures.size(), champions.size()], pt, Perf.take_decode())
+		Perf.match_started()
 
 
 ## Lanes for everyone: bots with a lobby position take that role first, everyone else fills the
@@ -297,6 +493,8 @@ func _assign_roles(players: Dictionary) -> Dictionary:
 				team_ids.append(pid)
 		for pid in team_ids:
 			var want := BotBrain.position_name(players[pid].get("position", "auto")) if bool(players[pid].get("bot", false)) else "auto"
+			if treeline != null and want in ["mid", "support"]:
+				want = "adc"
 			if want == "auto":
 				continue
 			var k := -1
@@ -326,6 +524,8 @@ func _assign_roles(players: Dictionary) -> Dictionary:
 @rpc("authority", "call_remote", "reliable")
 func _rpc_begin() -> void:
 	started = true
+	if Perf.on:
+		Perf.match_started()
 
 
 # ------------------------------------------------------------- entities ---
@@ -350,11 +550,12 @@ func _create(kind: String, id: int, data: Dictionary) -> Node:
 	var layer := unit_layer
 	match kind:
 		"champion": e = Champion.new()
-		"minion": e = Minion.new()
+		"minion": e = BaronMinion.new()
 		"tower": e = Tower.new()
 		"summon": e = Summon.new()
 		"dummy": e = Dummy.new()
 		"monster": e = Monster.new()
+		"siege_herald": e = SiegeHerald.new()
 		"jungle_plant": e = JunglePlant.new()
 		"projectile":
 			e = Projectile.new()
@@ -416,6 +617,8 @@ func _remove(id: int) -> void:
 	var e = entities.get(id)
 	if e == null:
 		return
+	if e is Projectile and e.target is Minion:
+		e.target.pending_attacks.erase(id)
 	entities.erase(id)
 	if e is Unit:
 		units.erase(e)
@@ -446,7 +649,7 @@ func _run_scheduled() -> void:
 # ----------------------------------------------------------- networking ---
 
 func _build_snapshot() -> PackedFloat32Array:
-	var buf := PackedFloat32Array([time, kills[0], kills[1]])
+	var buf := _snapshot_header()
 	for id in entities:
 		var st: PackedFloat32Array = entities[id].net_state()
 		buf.append(id)
@@ -455,14 +658,19 @@ func _build_snapshot() -> PackedFloat32Array:
 	return buf
 
 
+func _snapshot_header() -> PackedFloat32Array:
+	return PackedFloat32Array([time, kills[0], kills[1], economy.objective_team,
+		economy.objective_multiplier, economy.pending_team])
+
+
 func _send_snapshot() -> void:
 	# Split into packets below the network MTU: each one is applied on its own, so a lost
 	# packet only delays those entities until the next snapshot.
-	var head := PackedFloat32Array([time, kills[0], kills[1]])
+	var head := _snapshot_header()
 	var buf := head.duplicate()
 	for id in entities:
 		var st: PackedFloat32Array = entities[id].net_state()
-		if buf.size() > 3 and buf.size() + st.size() + 2 > SNAP_CHUNK:
+		if buf.size() > head.size() and buf.size() + st.size() + 2 > SNAP_CHUNK:
 			_rpc_snapshot.rpc(buf)
 			buf = head.duplicate()
 		buf.append(id)
@@ -476,6 +684,28 @@ func _send_snapshot() -> void:
 		if buffs != _sent_hotbar_buffs.get(peer, []):
 			_sent_hotbar_buffs[peer] = buffs
 			_rpc_hotbar_buffs.rpc_id(peer, buffs)
+		sync_shop_state(champions[peer])
+
+
+var _sent_shop_states := {}
+
+
+func sync_shop_state(c: Champion) -> void:
+	if not online or c.peer <= 1 or not Game.players.has(c.peer):
+		return
+	var state := [c.anvil_serial, c.anvil_offers.duplicate(), c.anvil_rerolled.duplicate(), c.anvil_seen.duplicate()]
+	if state != _sent_shop_states.get(c.peer, []):
+		_sent_shop_states[c.peer] = state
+		_rpc_shop_state.rpc_id(c.peer, c.anvil_serial, c.anvil_offers, c.anvil_rerolled, c.anvil_seen)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_shop_state(serial: int, offers: Array, refreshed: Array, seen: Array) -> void:
+	if not closing and is_instance_valid(local_champion):
+		local_champion.anvil_serial = serial
+		local_champion.anvil_offers = offers
+		local_champion.anvil_rerolled = refreshed
+		local_champion.anvil_seen = seen
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -486,11 +716,14 @@ func _rpc_hotbar_buffs(buffs: Array) -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _rpc_snapshot(buf: PackedFloat32Array) -> void:
-	if buf.size() < 3 or closing:
+	if buf.size() < 6 or closing:
 		return
 	time = buf[0]
 	kills = [int(buf[1]), int(buf[2])]
-	var i := 3
+	economy.objective_team = int(buf[3])
+	economy.objective_multiplier = buf[4]
+	economy.pending_team = int(buf[5])
+	var i := 6
 	while i + 1 < buf.size():
 		var id := int(buf[i])
 		var n := int(buf[i + 1])
@@ -561,6 +794,11 @@ func _play_fx(kind: String, data: Dictionary) -> void:
 					"color": Color(1.0, 0.85, 0.25), "size": 18, "dur": 0.9})
 				fx_layer.add_child(g)
 				_sfx("coin", data.p, -16.0)
+			return
+		"cam_follow":
+			if local_champion != null and int(data.get("v", 0)) == local_champion.net_id:
+				_cam_follow_t = float(data.get("dur", 1.0)) if bool(data.get("on", false)) else 0.0
+				_cam_follow_lead = float(data.get("lead", 0.0))
 			return
 		"camera":
 			if local_champion != null and int(data.get("v", 0)) == local_champion.net_id:
@@ -645,10 +883,10 @@ func _set_muffle(k: float) -> void:
 	if k <= 0.0:
 		AudioServer.remove_bus_effect(bus, idx)
 		_lowpass = null
-		AudioServer.set_bus_volume_db(bus, 0.0)
+		AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(float(Game.prefs.master_volume), 0.0001)))
 		return
 	_lowpass.cutoff_hz = lerpf(20000.0, 700.0, k * k * (3.0 - 2.0 * k))
-	AudioServer.set_bus_volume_db(bus, -4.0 * k)
+	AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(float(Game.prefs.master_volume), 0.0001)) - 4.0 * k)
 
 
 ## Shake scaled by how close the event is to what the camera is looking at.
@@ -677,6 +915,8 @@ func _sfx(sound: String, pos, volume: float, pitch := 1.0) -> void:
 		p1.pitch_scale = pitch
 		p = p1
 	fx_layer.add_child(p)
+	p.set("bus", "Pings" if sound == "ping" else ("Announcements"
+		if not (pos is Vector2) and sound in ["death", "boom", "victory", "defeat"] else "SFX"))
 	p.finished.connect(p.queue_free)
 	p.play()
 
@@ -689,6 +929,7 @@ func _play_sound(d: Dictionary) -> void:
 	if stream == null:
 		return
 	var p := AudioStreamPlayer2D.new()
+	p.bus = "SFX"
 	p.stream = stream
 	p.volume_db = float(d.get("volume", 0.0))
 	# "pitch" scales playback speed; "pitch_var" adds a random +- fraction so repeated sounds vary.
@@ -705,7 +946,9 @@ func _load_sound(cid: String, file: String):
 	var def = Game.characters.get(cid)
 	if def == null or not def.pack.files.has(file):
 		return null
-	var bytes: PackedByteArray = def.pack.files[file]
+	var bytes := Content.file_bytes(def.pack, file)
+	if bytes.is_empty():
+		return null
 	match file.get_extension().to_lower():
 		"ogg":
 			return AudioStreamOggVorbis.load_from_buffer(bytes)
@@ -730,6 +973,8 @@ func _rpc_command(cmd: String, args: Array) -> void:
 func apply_command(pid: int, cmd: String, args: Array) -> void:
 	var c: Champion = champions.get(pid)
 	if c != null and started and not ended:
+		if jungle != null and jungle.command(c, cmd, args):
+			return
 		if cmd == "ping":
 			_send_team_ping(pid, c.team, args)
 		elif cmd in ["augment_pick", "augment_reroll"]:
@@ -746,13 +991,18 @@ func _send_team_ping(pid: int, team: int, args: Array) -> void:
 	var at: Vector2 = args[1]
 	var text: String = str(args[2]) if args.size() > 2 else ""
 	var who: String = champions[pid].player_name if champions.has(pid) else ""
+	var sender: Champion = champions.get(pid)
+	if sender != null and not sender.is_bot:
+		for ally: Champion in champions.values():
+			if ally.team == team and ally.is_bot and ally.brain != null and not ally.dead:
+				ally.brain.receive_ping(kind, at)
 	if team == local_team:
-		_receive_team_ping(kind, at, text, who)
+		_receive_team_ping(kind, at, text, who, pid)
 	if online:
 		for peer in multiplayer.get_peers():
 			var recipient: Champion = champions.get(peer)
 			if recipient != null and recipient.team == team:
-				_receive_team_ping.rpc_id(peer, kind, at, text, who)
+				_receive_team_ping.rpc_id(peer, kind, at, text, who, pid)
 
 
 ## A bot (host side) pings its team like a player would (rate limited the same way).
@@ -763,14 +1013,41 @@ func bot_ping(c: Champion, kind: String, at: Vector2, text := "") -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _receive_team_ping(kind: String, at: Vector2, text := "", who := "") -> void:
-	if not ended and not closing:
+func _receive_team_ping(kind: String, at: Vector2, text := "", who := "", peer := 0) -> void:
+	if not ended and not closing and not muted_peers.has(peer):
 		pings.show_ping(kind, at, text)
+		_sfx("ping", null, -14.0)
 		if text != "" and hud != null:
 			hud.announce("%s: %s" % [who, text] if who != "" else text, World.PINGS.color(kind))
 
 
+func toggle_mute(peer: int) -> void:
+	if muted_peers.has(peer):
+		muted_peers.erase(peer)
+	else:
+		muted_peers[peer] = true
+	if hud != null:
+		hud.notice("Player unmuted" if not muted_peers.has(peer) else "Player pings and emotes muted")
+
+
+func bot_emote(c: Champion) -> void:
+	if c.dead or time < float(_emote_times.get(c.peer, 0.0)):
+		return
+	_emote_times[c.peer] = time + 12.0
+	fx("emote", {"peer": c.peer, "v": c.net_id, "team": c.team,
+		"pos": c.global_position + Vector2(0, c.bar_top() - 45), "dur": 1.5, "color": Color("ffe295")})
+
+
+func bot_threat_nodes() -> Dictionary:
+	var frame := Engine.get_physics_frames()
+	if frame != _bot_nodes_frame:
+		_bot_nodes_frame = frame
+		_bot_nodes = {"projectiles": proj_layer.get_children(), "zones": zone_layer.get_children()}
+	return _bot_nodes
+
+
 func _input(event: InputEvent) -> void:
+	if not loaded or not started: return
 	if _handle_scoreboard_input(event):
 		get_viewport().set_input_as_handled()
 	elif _handle_select_input(event, get_viewport().get_mouse_position()):
@@ -904,6 +1181,7 @@ func _handle_ping_input(event: InputEvent, mouse: Vector2) -> bool:
 
 
 func on_peer_left(id: int, pname: String) -> void:
+	_sent_shop_states.erase(id)
 	_sent_hotbar_buffs.erase(id)
 	if not started:
 		check_ready()
@@ -989,9 +1267,6 @@ func _physics_process(delta: float) -> void:
 
 func _simulate(delta: float) -> void:
 	if not started:
-		_wait_t += delta
-		if _wait_t > 15.0:
-			begin()
 		return
 	if ended:
 		return
@@ -1000,10 +1275,13 @@ func _simulate(delta: float) -> void:
 	_waves()
 	_fountain(delta)
 	_trickle(delta)
+	economy.tick()
 	if aram:
 		_tick_aram()
 	if jungle != null:
 		jungle.tick(delta)
+	if treeline != null:
+		treeline.tick(delta)
 	_frame += 1
 	if online and _frame % SNAP_EVERY == 0:
 		var pt := Time.get_ticks_usec() if Perf.on else 0
@@ -1091,6 +1369,7 @@ func _trickle(delta: float) -> void:
 		_trickle_t -= 1.0
 		var g := float(map.data.get("gold_per_second", PASSIVE_GOLD)) if time >= float(map.data.get("gold_start", PASSIVE_GOLD_START)) else 0.0
 		for c in champions.values():
+			economy.gold_earned(c, g * (1.0 + c.gold_gain), "passive")
 			c.gold += g * (1.0 + c.gold_gain)
 			if aram:
 				c.gain_xp(24.0)
@@ -1212,6 +1491,8 @@ func can_see(u: Unit, viewer_team: int) -> bool:
 
 ## Whether an effect at this spot should be shown to the local player (fog of war).
 func _fx_visible(kind: String, data: Dictionary) -> bool:
+	if kind == "emote" and muted_peers.has(int(data.get("peer", 0))):
+		return false
 	# "only_team": only that team sees it (e.g. a stealthed champion's blink). "always": everyone sees it,
 	# even through fog of war (Sniff's Bane circle).
 	if data.has("only_team") and int(data.only_team) != local_team:
@@ -1220,14 +1501,19 @@ func _fx_visible(kind: String, data: Dictionary) -> bool:
 		return true
 	if fog == null or not fog.enabled or ended or kind in ["kill", "announce", "notice", "gold", "buy", "rankup", "click"]:
 		return true
-	if data.has("team") and int(data.team) == local_team:
+	if kind == "sight" and int(data.get("team", -1)) == local_team:
 		return true
+	var attached := false
+	var attached_visible := false
 	for k in ["s", "v"]:
 		var id = data.get(k)
 		if (id is int or id is float) and int(id) != 0:
 			var e = entities.get(int(id))
-			if e is Unit and e.team == local_team:
-				return true
+			if e is Unit:
+				attached = true
+				attached_visible = attached_visible or can_see(e, local_team)
+	if kind == "emote" and attached and not attached_visible:
+		return false
 	var any := false
 	for k in ["p", "pos", "from", "to"]:
 		var v = data.get(k)
@@ -1235,7 +1521,7 @@ func _fx_visible(kind: String, data: Dictionary) -> bool:
 			any = true
 			if fog.point_visible(v, local_team):
 				return true
-	return not any
+	return not any and (attached_visible or not attached)
 
 
 ## Stealthed units are revealed when an enemy champion is very close; stealthed wards only by
@@ -1253,6 +1539,13 @@ func _revealed(u: Unit, viewer_team: int) -> bool:
 
 
 func respawn_time(level: int) -> float:
+	if treeline != null:
+		var lv := clampi(level, 1, 18)
+		var base := 4.0 + 2.0 * lv if lv <= 6 else (21.0 if lv == 7 else 7.5 + 2.5 * lv)
+		var factor := minf(maxf(floorf((time - 900.0) / 30.0), 0.0), 30.0) * 0.00425
+		factor += minf(maxf(floorf((time - 1800.0) / 30.0), 0.0), 30.0) * 0.003
+		factor += maxf(floorf((time - 2700.0) / 30.0), 0.0) * 0.0145
+		return base * (1.0 + minf(factor, 0.5))
 	return 3.0 if map.lane_count() == 0 else 4.0 + 1.25 * level
 
 
@@ -1299,6 +1592,22 @@ func is_protected(t: Tower) -> bool:
 
 
 func on_damage(victim: Unit, amount: float, src, dtype: String, hit := {}) -> void:
+	if victim.is_champion and amount > 0.0:
+		for owner in champions.values():
+			if owner.dead or owner.team == victim.team or not owner.prismatic_owned.has("hemomancers_helm"):
+				continue
+			if owner.stats.lifesteal + owner.stats.omnivamp >= 0.3 - 0.00001 and owner.global_position.distance_to(victim.global_position) <= 525.0:
+				owner.heal(amount * 0.08, owner)
+	if jungle != null and amount > 0.0:
+		jungle.on_damage(victim, src, hit, amount)
+	if treeline != null and amount > 0.0:
+		TreelineItems.shared_damage(self, victim, src, amount, hit)
+	if victim is Minion and is_instance_valid(src) and amount > 0.0:
+		var credit := Unit._credit_of(src)
+		if credit is Champion:
+			victim.note_damage(credit)
+	if victim is Tower and amount > 0.0:
+		victim.update_plates(Unit._credit_of(src) if is_instance_valid(src) else null)
 	if Game.debug_log:
 		var fl := PackedStringArray()
 		for k in ["attack", "crit", "onhit", "dot", "aoe", "proc", "raw"]:
@@ -1363,33 +1672,46 @@ func on_unit_died(u: Unit, killer) -> void:
 		for ch in champions.values():
 			if ch.team != u.team and not ch.dead and ch.rune_state != null and ch.rune_state.has(8451) and ch.global_position.distance_to(u.global_position) <= 1400:
 				ch.rune_state.count("growth")
+		var killer_team: int = killer.team if is_instance_valid(killer) and killer is Unit else -1
+		for ch in champions.values():
+			if ch.team == killer_team and ch.team != u.team and not ch.dead and ch.rune_state != null \
+					and ch.rune_state.has(6262) and ch.global_position.distance_to(u.global_position) <= 1400:
+				ch.rune_state.strength_of_ages(u)
 	var credit = killer
 	if is_instance_valid(credit) and credit is Summon and is_instance_valid(credit.owner_unit):
 		credit = credit.owner_unit
 	if u is Champion:
 		var ck = credit if is_instance_valid(credit) and credit is Champion and credit.team != u.team else null
-		if ck == null and is_instance_valid(u.last_champion_hit) and time - u.last_champion_hit_time < 10.0 and u.last_champion_hit.team != u.team:
+		if ck == null and is_instance_valid(u.last_champion_hit) and time - u.last_champion_hit_time <= MatchEconomy.CREDIT_TIME and u.last_champion_hit.team != u.team:
 			ck = u.last_champion_hit
-		if u.team <= 1:
+		if ck != null and u.team <= 1:
 			kills[1 - u.team] += 1
 		var helpers := []
 		for id in u.damagers:
 			var h = entities.get(id)
-			if h is Champion and h != ck and h.team != u.team and time - float(u.damagers[id]) < 10.0:
+			if ck != null and h is Champion and h != ck and h.team != u.team and time - float(u.damagers[id]) <= MatchEconomy.CREDIT_TIME:
 				helpers.append(h)
+		if ck != null:
+			for contributor: Champion in [ck] + helpers.duplicate():
+				for id in contributor.supporters:
+					var h = entities.get(id)
+					if h is Champion and h != ck and h.team == ck.team and not helpers.has(h) \
+							and time - float(contributor.supporters[id]) <= MatchEconomy.CREDIT_TIME:
+						helpers.append(h)
 		# Killed by a teammate's friendly fire (Ava): an execution. Nobody but a recent enemy gets credit.
 		var ally_exec = credit if is_instance_valid(credit) and credit is Champion and credit.team == u.team and credit != u else null
 		if ally_exec != null and ally_exec.hooks.has("ally_kill"):
 			ally_exec.hooks.ally_kill.call(ally_exec, u)
 		if ck != null:
 			ck.kills += 1
-			ck.add_gold(KILL_GOLD, u.global_position)
+			economy.champion_killed(u, ck, helpers)
 			ck.on_kill(u)
 			ck.on_takedown(u, false)
+			if ck.is_bot:
+				bot_emote(ck)
 			if jungle != null:
 				jungle.transfer_buffs(u, ck)
 		for h in helpers:
-			h.add_gold(ASSIST_GOLD / helpers.size(), u.global_position)
 			h.on_takedown(u, true)
 		var killer_kind := ""
 		if ck == null and is_instance_valid(killer):
@@ -1397,27 +1719,39 @@ func on_unit_died(u: Unit, killer) -> void:
 		fx("kill", {"k": ck.net_id if ck != null else 0, "v": u.net_id, "a": helpers.map(func(h): return h.net_id),
 			"kk": "champion" if ck != null else killer_kind, "kt": ck.team if ck != null else (killer.team if is_instance_valid(killer) else 2),
 			"x": ally_exec.net_id if ally_exec != null else 0})
-		_give_xp(u.global_position, u.team, 90.0 + 30.0 * u.level, ck)
+		if ck != null or (is_instance_valid(killer) and (killer is Minion or killer is Tower) and killer.team != u.team):
+			_give_champion_xp(u, ck, helpers)
 	else:
+		if u is Minion:
+			_minion_gold(u, credit)
 		if is_instance_valid(credit) and credit is Champion and credit.team != u.team:
-			if u.gold_value > 0.0:
-				credit.add_gold(u.gold_value, u.global_position)
+			if u.gold_value > 0.0 and not (u is Minion):
+				credit.add_gold(u.gold_value, u.global_position, "farm" if u is Monster else "other")
 			credit.on_kill(u)
+			if treeline != null:
+				treeline.on_kill(credit, u)
+				TreelineItems.on_kill(credit, u)
 		if u is Monster:
-			# Monster experience goes to the killer's team nearby.
 			if is_instance_valid(credit) and credit is Champion and u.xp_value > 0.0:
-				_give_xp(u.global_position, 1 - credit.team, u.xp_value, credit)
+				if not u.epic:
+					credit.gain_xp(u.xp_value)
+				elif bool(map.data.get("historical_economy", false)):
+					economy.epic_experience(u, credit.team)
+				else:
+					_give_xp(u.global_position, 1 - credit.team, u.xp_value, credit)
+				economy.claim_objective(u, credit.team)
 			if jungle != null:
 				jungle.on_monster_died(u, credit)
 		elif u.xp_value > 0.0:
-			_give_xp(u.global_position, u.team, u.xp_value, null, u is Minion)
+			_give_xp(u.global_position, u.team, u.xp_value,
+				credit if credit is Champion and credit.team != u.team else null, u is Minion)
+	if treeline != null:
+		treeline.on_death(u, credit)
 	if u is Tower:
 		fx("announce", {"text": "%s %s destroyed!" % [Game.TEAM_NAMES[u.team], u.display_name], "color": Game.TEAM_COLORS[1 - u.team]})
 		if u.is_inhibitor:
 			return
-		for c in champions.values():
-			if c.team != u.team:
-				c.add_gold(TOWER_GOLD, u.global_position if c.global_position.distance_to(u.global_position) < 1200.0 else null)
+		economy.tower_destroyed(u, credit)
 		if not u.is_nexus:
 			fx("kill", {"k": 0, "v": u.net_id, "tower": true, "t": u.team})
 		if u.is_nexus:
@@ -1436,9 +1770,47 @@ func _give_xp(pos: Vector2, victim_team: int, amount: float, killer, lane_minion
 	var total_multiplier := 1.0 + 0.2 * (near.size() - 1)
 	if lane_minion:
 		total_multiplier = SHARED_MINION_XP_MULTIPLIER if near.size() > 1 else MINION_XP_MULTIPLIER
+		if treeline != null:
+			total_multiplier = 1.2 if near.size() > 1 else 1.0
 	var share := amount * total_multiplier / near.size()
 	for c in near:
 		c.gain_xp(share)
+
+
+func _minion_gold(u: Minion, killer) -> void:
+	if killer is Champion and killer.team != u.team:
+		killer.add_gold(u.gold_value, u.global_position, "farm")
+		return
+	if treeline != null:
+		return
+	var assistant := u.assist_candidate()
+	if assistant != null:
+		assistant.add_gold(u.gold_value * 0.9, u.global_position, "farm")
+		return
+	var recipients: Array[Champion] = []
+	for c: Champion in champions.values():
+		var radius := maxf(700.0, float(c.stats.attack_range) + 100.0)
+		if c.team == 1 - u.team and not c.dead and c.global_position.distance_to(u.global_position) <= radius:
+			recipients.append(c)
+	for c in recipients:
+		c.add_gold(u.gold_value * 0.5 / recipients.size(), u.global_position, "farm")
+
+
+func _give_champion_xp(victim: Champion, killer, helpers: Array) -> void:
+	var recipients: Array[Champion] = []
+	for c: Champion in champions.values():
+		if c.team != 1 - victim.team:
+			continue
+		if c == killer or helpers.has(c) or ((not c.dead or time - c.death_time <= 10.0) \
+				and c.global_position.distance_to(victim.global_position) <= CHAMPION_XP_RANGE):
+			recipients.append(c)
+	var amount: float = MatchEconomy.KILL_XP[clampi(victim.level - 1, 0, 17)]
+	var shared := 1.0 if recipients.size() == 1 or victim.level >= 9 else (0.82 if victim.level >= 7 else 0.666)
+	var victim_level := victim.level + victim.xp / victim.xp_to_next()
+	for c in recipients:
+		var difference := victim_level - c.level - c.xp / c.xp_to_next()
+		var multiplier := maxf(0.4, 1.0 + difference * 0.16) if absf(difference) >= 1.0 else 1.0
+		c.gain_xp(amount * shared * multiplier / recipients.size())
 
 
 func end_match(win_team: int) -> void:
@@ -1569,6 +1941,7 @@ func pick_champion(pos: Vector2, team: int, tolerance: float) -> Unit:
 # ------------------------------------------------------- input & camera ---
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not loaded or not started: return
 	if hud != null and hud.modal_open():
 		return
 	if event is InputEventMouseButton:
@@ -2027,7 +2400,7 @@ func _draw_action(n: Node2D, c: Champion) -> void:
 func send_build() -> void:
 	if local_champion == null or ended:
 		return
-	var b = Game.prefs.builds.get(local_champion.char_id, [])
+	var b = Game.prefs.builds.get(local_champion.char_id, local_champion.build)
 	send_command("build", [b if b is Array else []])
 	send_command("autobuy", [bool(Game.prefs.autobuy), str(Game.prefs.get("rec_mode", "dynamic"))])
 
@@ -2076,6 +2449,8 @@ func aim_ability(slot: String):
 	if local_champion == null:
 		return null
 	if slot == "t":
+		if jungle != null and jungle.eye_available(local_champion):
+			return {"name": "Eye of the Herald", "slot": "trinket", "targeting": "point", "range": 600.0, "cast_time": 1.0}
 		return local_champion.trinket_def()
 	if slot.begins_with("i"):
 		var it = local_champion.item_def(int(slot.substr(1)))
@@ -2088,9 +2463,15 @@ func aim_ability(slot: String):
 
 
 func _right_click(with_fx: bool) -> void:
+	var m := get_global_mouse_position()
+	inspect_at(m)
 	if local_champion == null or local_champion.dead:
 		return
-	var m := get_global_mouse_position()
+	var inspected := hud.inspected_unit
+	if is_instance_valid(inspected) and inspected is SiegeHerald and inspected.team == local_team:
+		send_command("ride_herald", [inspected.net_id])
+		rmb_held = false
+		return
 	var t := pick_unit(m, local_team, true, 14.0, true, target_champions_only(), true)
 	if t != null:
 		send_command("attack", [t.net_id])
@@ -2116,7 +2497,7 @@ func _cast(slot: String, at := Vector2.INF, tid_override := -1) -> void:
 		return
 	var m := at if at.is_finite() else (cursor_world() if action_mode() else get_global_mouse_position())
 	if c.sion != null and slot in Champion.SLOTS:
-		if c.sion.form == SionKit.ZOMBIE or (slot == "r" and c.sion.action == SionKit.CHARGE):
+		if c.sion.form == SionKit.ZOMBIE or c.sion.action == SionKit.CHARGE:
 			send_command("cast", [slot, m, 0])
 			return
 	var tid := 0
@@ -2131,7 +2512,9 @@ func _cast(slot: String, at := Vector2.INF, tid_override := -1) -> void:
 		if t != null:
 			tid = t.net_id
 	if slot == "t":
-		if c.trinket_kind == "farsight" and c.level < Champion.FARSIGHT_LEVEL:
+		if jungle != null and jungle.eye_available(c):
+			send_command("trinket", [m])
+		elif c.trinket_kind == "farsight" and c.level < Champion.FARSIGHT_LEVEL:
 			hud.notice("Farsight Alteration unlocks at level %d" % Champion.FARSIGHT_LEVEL)
 		elif c.trinket_charges > 0:
 			send_command("trinket", [m])
@@ -2217,7 +2600,39 @@ func _stream_aim(delta: float) -> void:
 		send_command("aim", [m])
 
 
+var _status_rows_t := 0.0
+
+
+func _send_status_rows() -> void:
+	for peer in champions:
+		if peer <= 1 or not Game.players.has(peer):
+			continue
+		var rows := []
+		for id in entities:
+			var u = entities[id]
+			if u is Unit and not u.dead and can_see(u, champions[peer].team):
+				rows.append([id, u.status_rows()])
+		_rpc_status_rows.rpc_id(peer, rows)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_status_rows(rows: Array) -> void:
+	if closing:
+		return
+	for entry in rows:
+		var u = entities.get(int(entry[0]))
+		if u is Unit:
+			u.remote_status_rows = entry[1]
+
+
 func _process(delta: float) -> void:
+	if not loaded or hud == null or camera == null:
+		return
+	if online and is_server and started and not closing:
+		_status_rows_t -= delta
+		if _status_rows_t <= 0.0:
+			_status_rows_t = 0.25
+			_send_status_rows()
 	var perf_t := Time.get_ticks_usec() if Perf.on else 0
 	if hud.scores.visible and not keys_free():
 		hud.show_scores(false)
@@ -2226,6 +2641,8 @@ func _process(delta: float) -> void:
 		pings.cancel()
 	if relic_art != null:
 		relic_art.queue_redraw()
+	if treeline != null:
+		treeline.art.queue_redraw()
 	_update_slowmo(delta)
 	# Bullet time leans in a little (6% closer at full slow-down).
 	camera.zoom = camera.zoom.lerp(Vector2.ONE * cam_zoom * (1.0 + 0.06 * slowmo), minf(10.0 * delta, 1.0))
@@ -2276,6 +2693,11 @@ func _process(delta: float) -> void:
 		# an ability (e.g. Clorinde's R) points the caster's camera at its target for a moment
 		_cam_focus_t -= delta
 		camera.global_position = camera.global_position.lerp(focus.global_position, minf(16.0 * delta, 1.0))
+		_cam_return = 0.3
+	elif _cam_follow_t > 0.0 and local_champion != null and not local_champion.dead:
+		_cam_follow_t -= delta
+		var lead := Vector2.from_angle(local_champion.face_angle) * _cam_follow_lead
+		camera.global_position = camera.global_position.lerp(local_champion.global_position + lead, minf(16.0 * delta, 1.0))
 		_cam_return = 0.3
 	elif (cam_locked or _cam_hold) and local_champion != null:
 		_cam_return = maxf(_cam_return - delta, 0.0)

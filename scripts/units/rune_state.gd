@@ -34,6 +34,7 @@ func ready(id: int) -> bool:
 
 
 func proc(id: int, cooldown: float) -> void:
+	_log("proc %d %s (cooldown %.1fs)" % [id, _name(id), cooldown])
 	timers[id] = c.world.time + cooldown
 	cd_total[id] = cooldown
 	_visual(id)
@@ -47,8 +48,25 @@ func proc(id: int, cooldown: float) -> void:
 
 
 ## Sends the rune's visual (RuneFx) to every client, at most every so often per rune.
-const FX_GAP := {8008: 2.0, 8010: 3.0, 8992: 1.0, 8359: 1.0, 8021: 0.8}
-const FX_NONE := [8351, 8137, 8304, 8345, 8313, 8324, 8360, 8317]
+const FX_GAP := {8008: 2.0, 8010: 3.0, 8992: 1.0, 8359: 1.0, 8021: 0.8, 6162: 1.0, 6161: 1.0, 6263: 1.2, 6363: 0.8, 6265: 0.5}
+const FX_NONE := [8214, 8351, 8137, 8304, 8345, 8313, 8324, 8360, 8317]
+const COMET_FLIGHT := 0.825   # League: the comet lands 0.825 s after it is thrown
+const COMET_RADIUS := 140.0
+
+
+## Itemtest log line (only with --itemtest / Game.debug_log).
+func _log(text: String) -> void:
+	if Game.debug_log:
+		print("[rune] t=%.2f %s: %s" % [c.world.time, c.display_name, text])
+
+
+static func _name(id: int) -> String:
+	for tree in Runes.TREES:
+		for i in 4:
+			for choice in Runes.row(tree, i):
+				if choice[0] == id:
+					return choice[1]
+	return ""
 
 
 func _visual(id: int) -> void:
@@ -57,9 +75,10 @@ func _visual(id: int) -> void:
 		return
 	_fx_last[id] = now
 	var d := {"id": id, "s": c.net_id, "pos": c.global_position}
-	if is_instance_valid(_fx_t) and not _fx_t.dead and _fx_t.global_position.distance_to(c.global_position) < 2500.0:
-		d.t = _fx_t.net_id
-		d.tp = _fx_t.global_position
+	if is_instance_valid(_fx_t) and not _fx_t.dead:
+		d.tp = _fx_t.global_position   # where the target stood at the proc (Arcane Comet aims here)
+		if _fx_t.global_position.distance_to(c.global_position) < 2500.0:
+			d.t = _fx_t.net_id
 	c.world.fx("rune", d)
 
 
@@ -75,13 +94,15 @@ func keystone_view() -> Array:
 	var left := maxf(float(timers.get(id, 0.0)) - now, 0.0)
 	var stacks := 0
 	match id:
-		8005: stacks = int(state.get("pta", 0))
+		8005: stacks = int(state.get("pta", 0)) if now <= float(state.get("pta_hit", -INF)) + 4.0 else 0
 		8008: stacks = int(state.get("tempo", 0)) if now < float(state.get("tempo_end", 0.0)) else 0
 		8010: stacks = int(state.get("conqueror", 0)) if now < float(state.get("conqueror_end", 0.0)) else 0
 		8021: stacks = int(float(state.get("fleet", 0.0)))
 		8128: stacks = int(state.get("souls", 0))
 		8437: stacks = int(state.get("grasp", 0))
 		9923: stacks = int(state.get("blades", 0))
+		6162: stacks = int(state.get("fervor", 0)) if now < float(state.get("fervor_end", 0.0)) else 0
+		6262: stacks = int(state.get("strength", 0))
 	return [id, left, maxf(float(cd_total.get(id, left)), 0.01), stacks]
 
 
@@ -162,6 +183,8 @@ func stats(add: Dictionary, mult: Dictionary) -> void:
 	if has(8138): force += vision_stacks + (10 if vision_stacks >= 20 else 0)
 	if has(8136) or has(8120): force += vision_stacks * 2 + (10 if vision_stacks >= 10 else 0)
 	if has(8339): add.max_hp += 100
+	if has(6262): add.max_hp += int(state.get("strength", 0))
+	if has(6265): mult.max_hp = float(mult.get("max_hp", 1.0)) * 1.05
 	if has(8472):
 		if int(state.get("takedowns", 0)) < 4: add.max_hp += 60
 		else: force += 15
@@ -215,11 +238,11 @@ func progress() -> float:
 func pre_damage(t: Unit, info: Dictionary, tags: Dictionary) -> void:
 	if t.team == c.team:
 		return
+	if t is Minion:
+		info.amount *= minion_damage_multiplier(t, tags)
+		return
 	if has(8224) and tags.get("ability") == "r": info.amount *= 1.09 if tags.get("aoe", false) else 1.14
 	if has(8339) and c.world.time < 600.0 and (t.is_champion or t is Monster): info.amount *= 0.90
-	if t is Minion:
-		var uses: int = state.get("demat_" + t.minion_type, 0)
-		if uses > 0: info.amount *= 1.03 + 0.01 * uses
 	if not t.is_champion:
 		return
 	if has(8014) and t.hp < t.stats.max_hp * 0.4: info.amount *= 1.10
@@ -234,18 +257,30 @@ func pre_damage(t: Unit, info: Dictionary, tags: Dictionary) -> void:
 		info.amount *= 1.08
 
 
+func minion_damage_multiplier(t: Minion, tags: Dictionary) -> float:
+	var mult := 1.0
+	if has(8224) and tags.get("ability") == "r":
+		mult *= 1.09 if tags.get("aoe", false) else 1.14
+	var uses: int = state.get("demat_" + t.minion_type, 0)
+	if uses > 0:
+		mult *= 1.03 + 0.01 * uses
+	return mult
+
+
 func conqueror_active() -> bool:
 	return has(8010) and int(state.get("conqueror", 0)) == 5 and c.world.time < float(state.get("conqueror_end", 0.0))
 
 
 func check_orb(amount: float, dtype: String) -> void:
 	if ready(8225) and dtype == "magic" and c.hp - maxf(amount - c.shield, 0.0) < c.stats.max_hp * 0.30:
+		_fx_t = c
 		proc(8225, 60.0)
 		c.add_status({"type": "shield", "time": 4.0, "dtype": "magic", "amount": lerpf(40.0, 120.0, progress()) + 0.10 * c.stats.ability_power + 0.15 * bonus_ad()}, c, "rune:orb")
 		return
 
 
 func defend(src: Unit, info: Dictionary, tags: Dictionary, dtype: String) -> void:
+	if has(6263) and src.team != c.team: info.amount *= 0.96
 	check_orb(float(info.amount), dtype)
 	if not src.is_champion or src.team == c.team or tags.get("proc", false):
 		return
@@ -253,13 +288,16 @@ func defend(src: Unit, info: Dictionary, tags: Dictionary, dtype: String) -> voi
 		var deadline := float(state.get("first_response", INF))
 		if deadline == INF: state.first_response = c.world.time + 0.25
 	if ready(8473):
+		_fx_t = c
 		proc(8473, 45.0)
 		state.plate_end = c.world.time + 5.0
 		state.plate_target = src.net_id
 		state.plates = 3
+		_plate_visual()
 	elif c.world.time < float(state.get("plate_end", 0.0)) and src.net_id == state.get("plate_target") and int(state.get("plates", 0)) > 0:
 		count("plates", -1)
 		info.amount -= lerpf(20.0, 50.0, progress())
+		_plate_visual()
 	if c.world.time < float(state.get("glacial_%d" % src.net_id, 0.0)): info.amount *= 0.85
 	for ally in c.world.champions.values():
 		if ally != c and not ally.dead and ally.team == c.team and ally.rune_state != null and ally.rune_state.ready(8465) and ally.rune_state.is_guarding(c):
@@ -269,6 +307,81 @@ func defend(src: Unit, info: Dictionary, tags: Dictionary, dtype: String) -> voi
 			if ally != c and not ally.dead and ally.team == c.team and is_guarding(ally):
 				guard(ally, float(info.amount), c.hp)
 				break
+
+
+## Stoneborn Pact (7.5): an allied champion's basic attack on a branded enemy champion heals the attacker for
+## 2 + 1% of the holder's max health on hit plus 3 + 1.5% over 2 s (half for a ranged holder). Called by Unit for
+## every champion attack, so allies without runes heal too.
+static func stoneborn_heal(attacker: Champion, victim: Unit) -> void:
+	for mark in victim.statuses:
+		if mark.get("id") != "stoneborn" or not is_instance_valid(mark.source) or not mark.source is Champion or mark.source.team != attacker.team:
+			continue
+		var holder: Champion = mark.source
+		var m := 0.5 if holder.attack_def.ranged else 1.0
+		var max_hp: float = holder.stats.max_hp
+		attacker.heal((2.0 + 0.01 * max_hp) * m, holder)
+		attacker.add_status({"type": "hot", "time": 2.0, "tick": 0.5, "interval": 0.5,
+			"amount": (3.0 + 0.015 * max_hp) * m / 2.0}, holder, "rune:stoneborn_heal:%d" % holder.net_id)
+		return
+
+
+## Bond of Stone (6.1): 6% of champion damage dealt to a nearby allied champion is redirected to the holder,
+## unless that would take the holder below 5% health.
+const BOND_RANGE := 1000.0
+
+
+## Called by Unit for every enemy champion hit on a champion (allies without runes count too).
+static func bond_of_stone(victim: Champion, src: Unit, info: Dictionary, hit: Dictionary) -> void:
+	if hit.get("proc", false) or not src.is_champion or src.team == victim.team:
+		return
+	for holder in victim.world.champions.values():
+		if holder != victim and not holder.dead and holder.team == victim.team and holder.rune_state != null and holder.rune_state.has(6263):
+			holder.rune_state.bond(victim, src, info)
+
+
+func bond(ally: Champion, src: Unit, info: Dictionary) -> void:
+	if c.global_position.distance_to(ally.global_position) > BOND_RANGE:
+		return
+	var moved := float(info.amount) * 0.06
+	if moved <= 0.0 or c.hp - moved < c.stats.max_hp * 0.05:
+		return
+	info.amount -= moved
+	_fx_t = ally
+	proc(6263, 0.0)
+	c.take_damage(moved, src, "true", {"proc": true, "raw": true})
+
+
+## Windspeaker's Blessing (5.24): heals and shields on allies give 5-22 armor and 2.5-11 magic resistance for 3 s,
+## by the higher level of the two.
+func windspeaker(ally: Unit) -> void:
+	if not has(6363) or ally == c or not ally.is_champion or ally.team != c.team:
+		return
+	var f := clampf((maxi(c.level, int(ally.get("level"))) - 1) / 17.0, 0.0, 1.0)
+	ally.add_status({"type": "buff", "id": "Windspeaker's Blessing", "time": 3.0,
+		"add": {"armor": lerpf(5.0, 22.0, f), "magic_resist": lerpf(2.5, 11.0, f)}, "mult": {}}, c, "rune:6363:%d" % c.net_id)
+	_fx_t = ally
+	proc(6363, 0.0)
+
+
+## Strength of the Ages (6.3): siege minions (+20) and large monsters (+10) your team kills near you give
+## permanent health up to 300; once full, each restores 6% of your maximum health.
+func strength_of_ages(u: Unit) -> void:
+	var gain := 20 if u is Minion and u.minion_type == "siege" else (10 if u is Monster and u.large else 0)
+	if gain == 0:
+		return
+	_fx_t = c
+	if int(state.get("strength", 0)) < 300:
+		count("strength", gain, 300)
+		_log("Strength of the Ages: %d permanent health" % int(state.strength))
+	else:
+		c.heal(c.stats.max_hp * 0.06, c)
+	proc(6262, 0.0)
+
+
+func _plate_visual() -> void:
+	c.world.fx("rune", {"id": 8473, "k": "plates", "s": c.net_id, "t": c.net_id,
+		"pos": c.global_position, "stacks": int(state.plates),
+		"dur": maxf(float(state.plate_end) - c.world.time, 0.0)})
 
 
 func guard(ally: Champion, damage: float, victim_hp: float) -> void:
@@ -316,6 +429,7 @@ func dealt(t: Unit, amount: float, tags: Dictionary) -> void:
 		var key := "tower_%d" % t.net_id
 		if now - float(state.get(key, now)) >= 4.0:
 			state.erase(key)
+			_fx_t = t
 			proc(8446, 45)
 			hit(t, 175.0 + c.stats.max_hp * 0.30, "physical")
 	if attack and ready(8021) and float(state.get("fleet", 0.0)) + 6.0 >= 100.0 and not t.is_structure:
@@ -326,6 +440,12 @@ func dealt(t: Unit, amount: float, tags: Dictionary) -> void:
 		c.heal(heal_amount, c)
 		buff(8021, 1, {"move_speed_bonus": 0.30})
 		proc(8021, 0)
+	if attack and has(6161) and (t.is_champion or t is Minion) and amount > 0.0:
+		# Warlord's Bloodlust (6.4): 0-20% life steal from missing health (full at 80% missing), half on minions.
+		var steal := 0.20 * clampf((1.0 - c.hp / c.stats.max_hp) / 0.8, 0.0, 1.0) * (1.0 if t.is_champion else 0.5)
+		if steal > 0.0:
+			c.heal(amount * steal, c, false)
+			if t.is_champion and steal >= 0.05: proc(6161, 0.0)
 	if not t.is_champion:
 		return
 	if attack:
@@ -340,7 +460,7 @@ func dealt(t: Unit, amount: float, tags: Dictionary) -> void:
 		proc(8128, 45)
 		var souls := int(state.get("souls", 0))
 		count("souls")
-		hit(t, lerpf(50.0, 80.0, progress()) + 8 * souls + 0.15 * c.stats.ability_power + 0.25 * bonus_ad())
+		hit(t, lerpf(40.0, 80.0, progress()) + 5 * souls + 0.15 * c.stats.ability_power + 0.25 * bonus_ad())
 	if ready(8139):
 		proc(8139, 20)
 		c.heal(lerpf(18.0, 35.0, progress()) + 0.10 * c.stats.ability_power + 0.20 * bonus_ad(), c)
@@ -351,12 +471,14 @@ func dealt(t: Unit, amount: float, tags: Dictionary) -> void:
 		proc(8143, 4)
 		buff(8143, 5, {"lethality": 10.0, "magic_pen": 8.0})
 	if (attack or spell) and ready(8214):
-		proc(8214, 2.5)
-		hit(t, lerpf(20.0, 60.0, progress()) + 0.10 * c.stats.ability_power + 0.15 * bonus_ad())
+		send_aery(t, false)
 	if spell:
 		if ready(8229):
+			# League: the comet is thrown from the champion at where the target stood when hit,
+			# and lands 0.825 s later. It doesn't track: a target that walks out of the circle dodges it.
 			proc(8229, lerpf(20.0, 8.0, progress()))
-			state.comet = {"at": t.global_position, "when": now + 0.65}
+			state.comet = {"at": t.global_position, "from": c.global_position, "when": now + COMET_FLIGHT}
+			_log("Arcane Comet launched from %s toward %s (lands in %.3fs)" % [str(c.global_position.round()), str(t.global_position.round()), COMET_FLIGHT])
 		elif has(8229):
 			var reduction := 0.05 if tags.get("dot", false) else (0.10 if tags.get("aoe", false) else 0.20)
 			timers[8229] = now + (float(timers[8229]) - now) * (1.0 - reduction)
@@ -376,8 +498,16 @@ func dealt(t: Unit, amount: float, tags: Dictionary) -> void:
 			state.conqueror_end = now + (2.0 if ranged else 8.0)
 			if (attack or not tags.get("dot", false)) and count("conqueror", 1, 5) == 5 and ready(8010):
 				proc(8010, 0)
+			if int(state.get("conqueror", 0)) > 0:
+				c.world.fx("rune", {"id": 8010, "k": "stacks", "s": c.net_id, "t": c.net_id,
+					"pos": c.global_position, "stacks": int(state.conqueror), "dur": float(state.conqueror_end) - now})
 		if ready(8112) or ready(8231):
 			multi_hit(t, amount, "attack" if attack else slot)
+		if ready(6362) and not tags.get("dot", false):
+			thunderlord(t)
+		if spell and has(6162) and not tags.get("dot", false) and now >= float(state.get("fervor_spell", 0.0)):
+			state.fervor_spell = now + 2.0
+			fervor_stacks(2)
 	if ready(8230):
 		var key := "burst_%d" % t.net_id
 		var burst: Array = state.get(key, [])
@@ -388,6 +518,39 @@ func dealt(t: Unit, amount: float, tags: Dictionary) -> void:
 			state.erase(key)
 			proc(8230, lerpf(20.0, 10.0, progress()))
 			buff(8230, 4.0, {"move_speed_bonus": 0.36 if ranged else 0.48, "slow_resist": 0.50})
+
+
+## Thunderlord's Decree (6.1): any 3 hits (attacks or abilities) on one champion within 5 s strike it and enemies
+## around it for 10 x level (+30% bonus AD) (+10% AP) magic damage. 20 s cooldown, shared by all targets.
+const THUNDER_RADIUS := 250.0
+
+
+func thunderlord(t: Unit) -> void:
+	_fx_t = t
+	var now: float = c.world.time
+	var key := "thunder_%d" % t.net_id
+	var recent: Array = state.get(key, [])
+	recent = recent.filter(func(when): return now - float(when) <= 5.0)
+	recent.append(now)
+	state[key] = recent
+	if recent.size() < 3:
+		return
+	state.erase(key)
+	proc(6362, 20.0)
+	var amount: float = 10.0 * mini(c.level, 18) + 0.30 * bonus_ad() + 0.10 * float(c.stats.ability_power)
+	var struck := 0
+	for u in c.world.query(t.global_position, THUNDER_RADIUS, c.team):
+		hit(u, amount, "magic")
+		struck += 1
+	_log("Thunderlord's Decree struck %d for %.1f" % [struck, amount])
+
+
+## Fervor of Battle (6.1): stacks last 6 s (refreshed), up to 8.
+func fervor_stacks(n: int) -> int:
+	var now: float = c.world.time
+	if now >= float(state.get("fervor_end", 0.0)): state.fervor = 0
+	state.fervor_end = now + 6.0
+	return count("fervor", n, 8)
 
 
 func multi_hit(t: Unit, amount: float, slot: String) -> void:
@@ -423,6 +586,11 @@ func attack_champion(t: Unit) -> void:
 			proc(8005, 6)
 			hit(t, lerpf(30.0, 120.0, progress()))
 			t.add_status({"type": "mark", "id": "press_the_attack", "time": 6.0}, c, "rune:pta")
+			c.world.fx("rune", {"id": 8005, "k": "exposed", "s": c.net_id, "t": t.net_id,
+				"pos": c.global_position, "tp": t.global_position, "dur": 6.0})
+		else:
+			c.world.fx("rune", {"id": 8005, "k": "stack", "s": c.net_id, "t": t.net_id,
+				"pos": c.global_position, "tp": t.global_position, "stacks": int(state.pta), "dur": 4.0})
 	if has(8008):
 		if now >= float(state.get("tempo_end", 0.0)): state.tempo = 0
 		state.tempo_end = now + 6.0
@@ -434,6 +602,11 @@ func attack_champion(t: Unit) -> void:
 			bonuses.attack_speed_cap = 100.0
 			if ready(8008): proc(8008, 0)
 		buff(8008, 6, bonuses)
+	if has(6162):
+		# Fervor of Battle (6.1): 2 stacks per melee attack, 1 per ranged; each stack adds 0.9-13.99 physical damage.
+		var stacks := fervor_stacks(1 if ranged else 2)
+		hit(t, stacks * lerpf(0.9, 13.99, progress()), "physical")
+		if stacks >= 8: proc(6162, 0.0)
 	if ready(8437) and now - float(state.get("grasp_start", now)) >= 4.0:
 		proc(8437, 4)
 		var m := 0.6 if ranged else 1.0
@@ -463,9 +636,8 @@ func launch_attack(t: Unit) -> void:
 	buff(9923, 3.0, {"bonus_attack_speed": speed, "attack_speed_cap": 100.0})
 	state.blades_end = c.world.time + 3.0
 	count("blades", -1)
+	c.recompute_stats()
 	var effective_speed := float(c.stats.attack_speed)
-	if c.stats.attack_speed_cap < 100.0:
-		effective_speed *= (1.0 + c.stats.bonus_attack_speed + speed) / maxf(1.0 + c.stats.bonus_attack_speed, 0.1)
 	c.attack_cd = minf(c.attack_cd, 1.0 / maxf(effective_speed, 0.05))
 	if int(state.blades) == 0:
 		state.blades_end = INF
@@ -492,6 +664,17 @@ func crowd_control(t: Unit, hard: bool, duration := 0.0) -> void:
 		return
 	if has(8463) and not t.dead:
 		t.add_status({"type": "mark", "id": "font_of_life", "time": 4.0}, c, "rune:font:%d" % c.net_id)
+	if has(6265) and not t.dead:
+		t.add_status({"type": "mark", "id": "stoneborn", "time": 4.0}, c, "rune:stoneborn:%d" % c.net_id)
+		proc(6265, 0.0)
+	if hard and ready(6264):
+		# Courage of the Colossus (6.22): 20-190 + 7% max health per nearby enemy champion, 4 s. 30 s cooldown.
+		proc(6264, 30.0)
+		var foes := 0
+		for u in c.world.query(c.global_position, 1000.0, c.team):
+			if u.is_champion: foes += 1
+		give_shield(c, lerpf(20.0, 190.0, progress()) + 0.07 * c.stats.max_hp * maxi(foes, 1), 4.0, 6264)
+		_log("Courage of the Colossus: %d nearby enemy champions" % maxi(foes, 1))
 	if hard and ready(8439):
 		proc(8439, 20)
 		buff(8439, 2.5, {"armor": 20.0, "magic_resist": 20.0}, {"armor": 1.30, "magic_resist": 1.30})
@@ -514,11 +697,83 @@ func crowd_control(t: Unit, hard: bool, duration := 0.0) -> void:
 
 func support(t: Unit) -> void:
 	_fx_t = t
+	windspeaker(t)
 	if t != c and t.team == c.team and t.is_champion and has(8465):
 		state["guard_%d" % t.net_id] = c.world.time + 2.5
 	if t != c and t.team == c.team and t.is_champion and ready(8214):
-		proc(8214, 2.5)
-		give_shield(t, lerpf(30.0, 80.0, progress()) + 0.25 * c.stats.ability_power + 0.40 * bonus_ad(), 2, 8214)
+		send_aery(t, true)
+
+
+## Summon Aery (League): Aery flies from the champion to the target (0.45 s to an enemy, 0.35 s to an ally) and
+## only damages or shields when she arrives. She lingers on the target for 2 s, then flies home, slowly at
+## first and faster and faster. She can't be sent again until she is back, so her "cooldown" is that trip.
+const AERY_OUT_ENEMY := 0.45
+const AERY_OUT_ALLY := 0.35
+const AERY_LINGER := 2.0
+const AERY_BACK_SPEED := 250.0   # starting speed home...
+const AERY_BACK_ACCEL := 1800.0  # ...gaining this much speed per second
+
+
+func send_aery(t: Unit, shield: bool) -> void:
+	if state.has("aery"):
+		return
+	_fx_t = t
+	var fly := AERY_OUT_ALLY if shield else AERY_OUT_ENEMY
+	proc(8214, fly + AERY_LINGER + 0.8)
+	var amount: float = lerpf(20.0, 60.0, progress()) + 0.10 * c.stats.ability_power + 0.15 * bonus_ad()
+	if shield:
+		amount = lerpf(30.0, 80.0, progress()) + 0.25 * c.stats.ability_power + 0.40 * bonus_ad()
+	var now: float = c.world.time
+	state.aery = {"t": t.net_id, "shield": shield, "amount": amount, "pos": c.global_position, "phase": "out",
+		"arrive": now + fly, "leave": now + fly + AERY_LINGER, "speed": AERY_BACK_SPEED}
+	c.world.fx("rune", {"id": 8214, "k": "out", "s": c.net_id, "t": t.net_id, "pos": c.global_position,
+		"tp": t.global_position, "dur": fly, "linger": AERY_LINGER, "shield": shield})
+	_log("Aery sent toward %s (%s)" % [t.display_name, "shield" if shield else "damage"])
+
+
+func _tick_aery(delta: float) -> void:
+	var a: Dictionary = state.aery
+	var now: float = c.world.time
+	var target = c.world.entities.get(int(a.t))
+	var target_ok: bool = is_instance_valid(target) and target is Unit and not target.dead
+	match a.phase:
+		"out":
+			if not target_ok:
+				_aery_home(a)
+				return
+			a.pos = target.global_position
+			if now >= float(a.arrive):
+				if a.shield:
+					give_shield(target, float(a.amount), 2, 8214)
+				elif not c.dead:
+					hit(target, float(a.amount))
+				_log("Aery reached %s" % target.display_name)
+				a.phase = "linger"
+		"linger":
+			if target_ok:
+				a.pos = target.global_position
+			if now >= float(a.leave) or not target_ok:
+				_aery_home(a)
+		"back":
+			a.speed = float(a.speed) + AERY_BACK_ACCEL * delta
+			a.pos = Vector2(a.pos).move_toward(c.global_position, float(a.speed) * delta)
+			if Vector2(a.pos).distance_to(c.global_position) <= 12.0:
+				# Home: she can be sent again right away.
+				state.erase("aery")
+				timers[8214] = now
+				_log("Aery is back")
+
+
+func _aery_home(a: Dictionary) -> void:
+	a.phase = "back"
+	a.speed = AERY_BACK_SPEED
+	# HUD estimate of the flight home (the real one ends when she reaches the champion).
+	var dist := Vector2(a.pos).distance_to(c.global_position)
+	var est := (-AERY_BACK_SPEED + sqrt(AERY_BACK_SPEED * AERY_BACK_SPEED + 2.0 * AERY_BACK_ACCEL * dist)) / AERY_BACK_ACCEL
+	timers[8214] = c.world.time + est
+	cd_total[8214] = maxf(float(cd_total.get(8214, est)), est)
+	c.world.fx("rune", {"id": 8214, "k": "back", "s": c.net_id, "pos": a.pos, "shield": a.shield, "dur": est})
+	_log("Aery flies home (%.0f units)" % dist)
 
 
 func sustain(healed: float, consumable := false) -> void:
@@ -551,7 +806,7 @@ func takedown(t: Unit) -> void:
 	count("takedowns")
 	if not unique.has(t.net_id):
 		unique[t.net_id] = true
-		if has(8135): c.add_gold(70.0 + 20.0 * (unique.size() - 1))
+		if has(8135) and c.world.treeline == null: c.add_gold(70.0 + 20.0 * (unique.size() - 1))
 	if has(9111):
 		state.triumph = c.world.time + 1.0
 		count("triumph_pending")
@@ -588,13 +843,22 @@ func tick(delta: float) -> void:
 			c.add_gold(25)
 		state.erase("triumph_pending")
 		state.erase("triumph")
+	if state.has("aery"):
+		_tick_aery(delta)
 	if state.has("comet") and now >= state.comet.when:
-		for t in c.world.query(state.comet.at, 140, c.team):
-			hit(t, lerpf(30.0, 130.0, progress()) + 0.05 * c.stats.ability_power + 0.1 * bonus_ad())
+		# The comet fizzles if its champion died while it was in the air.
+		if not c.dead:
+			var struck := 0
+			for t in c.world.query(state.comet.at, COMET_RADIUS, c.team):
+				hit(t, lerpf(30.0, 130.0, progress()) + 0.05 * c.stats.ability_power + 0.1 * bonus_ad())
+				struck += 1
+			_log("Arcane Comet landed at %s, hit %d" % [str(Vector2(state.comet.at).round()), struck])
 		state.erase("comet")
 	if state.has("scorch") and now >= state.scorch.when:
 		var target = c.world.entities.get(state.scorch.id)
-		if is_instance_valid(target): hit(target, lerpf(30, 60, progress()), "magic")
+		if is_instance_valid(target) and not target.dead:
+			hit(target, lerpf(30, 60, progress()), "magic")
+			c.world.fx("rune", {"id": 8237, "k": "burn", "s": c.net_id, "t": target.net_id, "tp": target.global_position, "pos": c.global_position})
 		state.erase("scorch")
 	if state.has("aftershock") and now >= state.aftershock:
 		c.world.fx("rune", {"id": 8439, "k": "boom", "s": c.net_id, "pos": c.global_position})
@@ -637,9 +901,15 @@ func periodic(now: float) -> void:
 			if t is Tower and not t.is_inhibitor and not t.is_nexus and not t.is_protected():
 				var key := "tower_%d" % t.net_id
 				nearby[key] = true
-				if not state.has(key): state[key] = now
+				if not state.has(key):
+					state[key] = now
+					c.world.fx("rune", {"id": 8446, "k": "charge", "s": c.net_id, "t": t.net_id,
+						"pos": c.global_position, "dur": 4.0})
 		for key in state.keys():
-			if key.begins_with("tower_") and not nearby.has(key): state.erase(key)
+			if key.begins_with("tower_") and not nearby.has(key):
+				var target_id := int(key.trim_prefix("tower_"))
+				state.erase(key)
+				c.world.fx("rune", {"id": 8446, "k": "cancel", "s": c.net_id, "t": target_id})
 	if state.has("predator"):
 		if now >= float(state.predator.end):
 			state.erase("predator")
@@ -732,7 +1002,9 @@ func action(name: String, args: Array) -> bool:
 			state.predator = {"start": c.world.time + 1.0, "end": c.world.time + 10.0}
 			proc(8124, lerpf(90.0, 60.0, progress()) * 100.0 / (100.0 + c.stats.item_haste))
 		"stopwatch":
-			if not has(8324) or c.world.time < 360.0 or state.get("stopwatch_used", false) or not c.can_use_summoner({}): return false
+			if not has(8324) or c.world.time < 360.0 or state.get("stopwatch_used", false) or not c.can_use_summoner({}) \
+					or c.attack_action_locked() or c.forced != null or c.has_status("stun") \
+					or (c.casting != null and c.casting.has("summoner")): return false
 			state.stopwatch_used = true
 			c.command("stop", [])
 			c.add_status({"type": "stasis", "time": 2.5}, c, "rune:stopwatch")

@@ -34,6 +34,7 @@ func _ready() -> void:
 func _host(port: int) -> void:
 	if not _check(Game.host(port).is_empty(), "host opened"):
 		return
+	print("[suggestions] hosting")
 	_open_lobby()
 	var loader = Game.CharacterSuggestions
 	_check(loader.inspect(ID, {"character.json": "[]".to_utf8_buffer()}).has("error"), "reject invalid JSON")
@@ -55,8 +56,9 @@ func _host(port: int) -> void:
 	if not _check(Game.characters.has(ID) and Game.pending_suggestions.is_empty(), "approved roster and queue"):
 		return
 	print("[suggestions] approved")
-	await _wait_for(func(): return Game.players.size() >= 3 and Game.players.get(peer, {}).get("character") == ID,
-		"guest selected approved character and late peer joined")
+	await _wait_for(func(): return Game.players.size() >= 3 and Game.players.get(peer, {}).get("character") == ID \
+		and Game.players.get(peer, {}).get("runes", {}) == Runes.preset("bruiser"),
+		"guest selected approved character with their own saved runes and late peer joined")
 	Game.start_match()
 	await get_tree().create_timer(1.5).timeout
 	Game.leave()
@@ -94,8 +96,10 @@ func _guest(port: int, late: bool) -> void:
 	_check("Suggestion Test" in roster_names, "approved character appears in lobby grid")
 	if not late:
 		await _wait_for(func(): return Game.suggestion_status.contains("available"), "guest notified of approval")
+		Game.prefs.selected_runes[ID] = Runes.preset("bruiser")
 		_lobby._pick(ID)
-	await _wait_for(func(): return Game.in_match, "match started with synchronized roster")
+	if await _wait_for(func(): return Game.in_match, "match started with synchronized roster"):
+		await _wait_for(func(): return not Game.in_match, "host finished the synchronized session")
 
 
 func _open_lobby() -> void:

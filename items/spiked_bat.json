@@ -1,0 +1,17 @@
+{
+  "name": "Spiked Bat",
+  "cost": 375,
+  "rarity": "starter",
+  "tags": ["Health", "Damage"],
+  "group": "fleshraker",
+  "glyph": "spiked_bat",
+  "color": "#b13c79",
+  "display": "counter('flesh')",
+  "stats": {"max_hp": 30, "attack_damage": "10 + 2.5 * min(counter('flesh'), 10)"},
+  "passives": [
+    {"name": "Bloodlust", "description": "Champion kills grant 2 stacks; assists grant 1, up to 10. Death removes 5 stacks. Stacks transfer to Mejai's Fleshraker, independently of AP Glory.", "on": "takedown",
+      "effects": [{"type": "counter", "id": "flesh", "add": "1 + amount", "max": "max(10, counter('flesh'))"}]},
+    {"name": "Bloodlust", "on": "death", "effects": [{"type": "counter", "id": "flesh", "add": -5}]},
+    {"name": "Spiked edge", "description": "Gain 2.5 attack damage per stack, up to 25 bonus AD."}
+  ]
+}

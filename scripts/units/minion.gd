@@ -14,6 +14,7 @@ const HELP_RANGE := 1000.0        # allied champions this close call for help ag
 const AGGRO_MEMORY := 2.0         # seconds a champion's attack or targeted spell keeps calling for help
 const RETARGET_EVERY := 0.25
 const STANDARD_HEALTH_MULTIPLIER := 1.15
+const PREVIEW_RANGE := 1800.0
 
 const BODY_ART := [
 	{
@@ -50,6 +51,78 @@ var chase_start := Vector2.ZERO
 var chasing_champion := false
 var returning_to_lane := false
 var body_texture: Texture2D
+var assist_damage := {}
+var pending_attacks := {}
+var pending_leaps := {}
+var attack_previews := {}
+
+
+func note_damage(c: Champion) -> void:
+	if c.team != team:
+		assist_damage[c.net_id] = {"time": world.time, "sequence": world.economy.next_sequence()}
+
+
+func note_attack(p: Projectile, c: Champion) -> void:
+	if c.team != team:
+		pending_attacks[p.net_id] = {"source": c.net_id, "sequence": world.economy.next_sequence()}
+
+
+func note_leap(c: Champion) -> void:
+	if c.team != team:
+		pending_leaps[c.net_id] = world.economy.next_sequence()
+
+
+func assist_candidate() -> Champion:
+	var candidate: Champion
+	var latest := -1
+	for id in assist_damage:
+		var entry: Dictionary = assist_damage[id]
+		var c = world.entities.get(id)
+		if c is Champion and c.team != team and world.time - float(entry.time) <= 0.5 + World.CLOCK_EPSILON \
+				and int(entry.sequence) > latest:
+			candidate = c
+			latest = int(entry.sequence)
+	for id in pending_attacks:
+		var entry: Dictionary = pending_attacks[id]
+		var p = world.entities.get(id)
+		var c = world.entities.get(entry.source)
+		if p is Projectile and not p.done and not p.reflected and p.target == self and p.source == c \
+				and c is Champion and c.team != team and int(entry.sequence) > latest:
+			candidate = c
+			latest = int(entry.sequence)
+	for id in pending_leaps:
+		var c = world.entities.get(id)
+		if c is Champion and c.team != team and c.forced != null and c.forced.get("leap_attack") is Array \
+				and c.forced.leap_attack[0] == self and int(pending_leaps[id]) > latest:
+			candidate = c
+			latest = int(pending_leaps[id])
+	return candidate
+
+
+func last_hit_damage(c: Champion) -> float:
+	if not preview_relevant(c):
+		return 0.0
+	return float(attack_previews.get(c.peer, 0.0)) if puppet else c.minion_attack_damage(self)
+
+
+func preview_relevant(c: Champion) -> bool:
+	var reach := maxf(PREVIEW_RANGE, float(c.stats.attack_range) + c.radius + radius + 200.0)
+	return not dead and not c.dead and c.team != team and global_position.distance_squared_to(c.global_position) <= reach * reach
+
+
+func net_state() -> PackedFloat32Array:
+	var s := super.net_state()
+	for c: Champion in world.champions.values():
+		if not c.is_bot and preview_relevant(c):
+			s.append_array([c.peer, c.minion_attack_damage(self)])
+	return s
+
+
+func apply_net_state(s: PackedFloat32Array) -> void:
+	super.apply_net_state(s)
+	attack_previews.clear()
+	for i in range(NET_BASE, s.size() - 1, 2):
+		attack_previews[int(s[i])] = s[i + 1]
 
 
 ## Health, attack damage, armor and gold of a minion type after `upgrades` upgrades (one every
@@ -88,7 +161,7 @@ func setup(d: Dictionary) -> void:
 	var t: Dictionary = TYPES[minion_type]
 	var upgrades := clampi(int(d.get("upgrades", 0)), 0, 25)
 	var grown := league_stats(minion_type, upgrades)
-	base_stats.max_hp = float(grown.max_hp) * (1.0 if minion_type == "super" else STANDARD_HEALTH_MULTIPLIER)
+	base_stats.max_hp = float(grown.max_hp) * (1.0 if minion_type == "super" or world.treeline != null else STANDARD_HEALTH_MULTIPLIER)
 	base_stats.attack_damage = grown.attack_damage
 	base_stats.armor = grown.armor
 	base_stats.magic_resist = float(t.get("magic_resist", 0.0))
@@ -103,6 +176,17 @@ func setup(d: Dictionary) -> void:
 	base_radius = float(t.radius)
 	xp_value = t.xp
 	gold_value = grown.gold
+	if world.treeline != null:
+		if minion_type == "melee":
+			xp_value = 64.0
+		elif minion_type == "ranged":
+			base_stats.attack_damage += 0.5
+		var upgrade := floorf(world.time / 90.0)
+		gold_value = (20.0 if minion_type == "melee" else 17.0) + 0.125 * upgrade
+		if minion_type in ["siege", "super"]:
+			gold_value = 45.0 + 0.35 * upgrade
+		if minion_type == "siege":
+			base_stats.max_hp = 828.0 + 23.0 * minf(upgrade, 5.0) + 32.0 * maxf(upgrade - 5.0, 0.0)
 	base_stats.vision = 650.0
 	color = Game.TEAM_COLORS[team].lerp(Color.WHITE, 0.15)
 	attack_def = {"ranged": t.ranged, "speed": 900.0, "color": color.lightened(0.4), "size": 5.0, "sprite": "", "char": "", "on_hit": []}
@@ -142,7 +226,15 @@ func _think(delta: float) -> void:
 		return
 	while wp < lane.size() - 1:
 		var seg := lane[wp + 1] - lane[wp]
-		if global_position.distance_to(lane[wp]) < WAYPOINT_DISTANCE or (global_position - lane[wp]).dot(seg) > 0.0:
+		var reach := WAYPOINT_DISTANCE
+		for tower in world.structures:
+			if tower.team != team:
+				continue
+			var clearance: float = tower.pathing_radius() + pathing_radius()
+			var offset: float = tower.global_position.distance_to(lane[wp])
+			if offset < clearance:
+				reach = maxf(reach, clearance + offset + 8.0)
+		if global_position.distance_to(lane[wp]) < reach or (global_position - lane[wp]).dot(seg) > 0.0:
 			wp += 1
 		else:
 			break
@@ -299,6 +391,9 @@ func attack_damage_against(t) -> float:
 
 
 func _draw_body() -> void:
+	if world.treeline != null and not dead and world.treeline.empowered(self):
+		draw_circle(Vector2(0, radius * 0.4), radius * 1.35, Color(0.65, 0.45, 0.9, 0.18))
+		draw_arc(Vector2(0, radius * 0.4), radius * 1.3, life * 0.4, life * 0.4 + TAU * 0.8, 32, Color("b09be3"), 3.0, true)
 	if body_texture != null:
 		var size := Vector2.ONE * radius * ART_SCALE
 		var tint := Color(0.8, 0.9, 1.0) if flags & F_SLOW else Color.WHITE

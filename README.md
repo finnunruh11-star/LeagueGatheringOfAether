@@ -3,22 +3,167 @@
 A small top-down MOBA for playing with friends, built around **custom characters**:
 drop a folder with a JSON file (and optional sprites) into `characters/` and it's playable.
 
-The G., Wynn, Hackan, Margulon and Lilly packs from
+The finished custom packs from
 [CusOba-Characters](https://github.com/finnunruh11-star/CusOba-Characters) require the
 matching gameplay kits included in this game version. Updating only their character
 folders in an older game is not enough: pull this game too, then run **Play.bat**.
 Keep each pack directly under `characters/` (for example `characters/margulon/character.json`).
-**Play.bat installs the matching G., Wynn, Hackan, Margulon, Lilly, Link and Sion
-packs automatically.** Both players only need to pull this game and run it.
+**Play.bat installs the matching finished custom packs automatically.**
+Clorinde, Fih, Sion, and Yareli are bundled with this game.
+Both players only need to pull this same game version and run it.
 The first launch after a pack update needs internet; subsequent launches work offline.
 Archive extraction supports older Windows .NET Framework installations, without
 requiring a PowerShell upgrade.
-Clorinde, Fih and Sir Bonk stay at the versions bundled with the game. Existing versions of
-replaced packs are preserved under `.godot/character-backups/`; other packs are untouched.
-With those five packs installed, the focused integration check is
+Existing versions of replaced packs are preserved under `.godot/character-backups/`;
+other packs are untouched. Publish the matching character-repository revision before
+publishing this game update, so the first-launch download is available.
+With the packs installed, the focused integration check is
 `godot --headless --path . res://tests/custom_character_support.tscn`.
 
 Godot 4.7 (tested with 4.7.1), GDScript, Compatibility renderer.
+
+### Local fixes in progress
+- Rune feedback includes the historical keystones, PTA stack/exposure markers,
+  screen-readable stack badges and Conqueror's actual five-stack buff window,
+  Bone Plating's three consumable plates, and Demolish's tower charge, ready marker
+  and correctly targeted empowered-hit burst. Damage procs, shields and movement
+  keystones have dedicated procedural effects; passive/stat and utility choices use
+  their HUD, status, ward or selection feedback rather than invented explosions.
+  Visuals are original, League-inspired rendering, not identical official assets.
+- Ghost has cyan motion trails and haste chevrons; Ignite has orange/red flames,
+  Exhaust an hourglass, and Heal/Barrier clearer healing/shield cues. Persistent
+  spell labels keep their screen size when zooming out and follow replicated
+  status lifetimes and unit visibility.
+- Match loading shows player/champion names, both summoner spells and all nine
+  selected runes/shards with hover descriptions. Large team rows scroll horizontally;
+  previews still leave gameplay sheets deferred until selected-match preparation.
+  **Tab** retains KDA, CS, items, summoners and mute controls, adds all selected runes
+  with detailed hover text, and scrolls vertically with the mouse wheel.
+- Sion retains the artwork and sheet dimensions from CusOba-Characters. His native
+  kit uses the reviewed Scion patch-12.8 timing, Q cone, W radius, E hitbox, R
+  steering/leap, zombie decay and action locks. Contact-frame metadata is adapted
+  to his existing sheets; the shared installer must not replace this bundled pack.
+- Bot configuration is lane/position plus Brick, Normal or Scripting intelligence;
+  personality presets and their command-line overrides are removed.
+- Champion select now has portrait-based team cards, highlighted picks and explicit
+  **Lock in**. Everyone locks in before the host starts. Random-card maps retain their draft.
+- **Runes** opens primary/secondary path icons and selectable rows, with selected-state
+  highlighting and all current/historical choices, including all five Hunter runes.
+  Hover for a summary; hold **Shift** for detailed values and patch information.
+  Rune panels scroll independently; the three stat-shard rows remain visible.
+- Every loaded champion has at least **three rune pages and three six-item builds**.
+  Class-specific plans cover bruisers, marksmen, mages, assassins, tanks and supports;
+  authored champion builds remain available (including Link's AD/AP and Sion's siege).
+  Save named rune pages in the picker; save and switch item builds in the shop's
+  **Preset** row. Switching changes the shopping plan, never your owned inventory.
+  Bots choose a legal rune page and a full preset plan, with their normal lane/jungle starters.
+- The **+** badge on each lobby player opens positive bonuses: damage/gold percentages,
+  starting gold and flat stats. Gold/damage bonuses apply once; flat stats survive
+  leveling and respawns. Bright gold badges expose changed values to everyone.
+  **Only host may edit bonuses** is enforced by the server. There are no balance caps;
+  non-finite/negative values and values beyond the numerical safety bound of 10^12 are
+  explicitly rejected. Cooldown bonuses are **ability haste**, so +500 is valid.
+- Turrets are original hooded, shield-bearing stone guardians with an 88.4-unit
+  footprint. Their bases are permanent terrain for movement/pathing, even after destruction.
+- **Spiked Bat** (375g): 30 HP, 10 AD, +2.5 AD per stack (10 maximum).
+  **Mejai's Fleshraker** (1525g, upgrades Bat): 120 HP, 10 AD, +3 AD per stack
+  (25 maximum), +20 lethality at 10 stacks. Bat gains 2/1 stacks for kills/assists and
+  loses 5 on death; Fleshraker gains 4/2 and loses 10. Upgrade carries stacks.
+  Their AD counter is separate from Dark Seal/Mejai's AP Glory; artwork is original
+  reddish-purple bat and spiked-rake rendering.
+- Rift keeps **11.24 economy**, with **14.10-inspired objective mechanics**:
+  elemental Soul effects, Baron-enhanced minions, rideable summoned Herald and
+  Void Grub siege stacks. No elemental map transformations are added.
+- All active status effects have an authored or fallback icon, stack count and
+  hover description above unit bars and beneath inspected-unit stats. Hidden combat
+  buffs and permanent objectives are included; visible non-owner status details
+  replicate to guests. Right-click inspects units while keeping attack/move behavior;
+  right-click an allied Herald to ride it.
+- Health/status bars keep their screen size when zooming out, with heavier 1000-HP
+  divisions. Minion attack previews fill the actual HP removed, not a lethal threshold.
+  Inspection includes a portrait and live HP/mana bars. The bottom HUD shows enemy
+  visibility and the gold still needed for the next planned item; **funded** means
+  enough gold, not that inventory, location or purchase restrictions are satisfied.
+- **Settings** has Display, Accessibility, Gameplay, Camera, Audio and Keys tabs.
+  Display offers Windowed, Borderless fullscreen and Exclusive fullscreen, VSync,
+  and an FPS limit of Unlimited, 30, 60, 120, 144 or 240. Defaults are windowed,
+  VSync on and unlimited FPS. F11/Alt+Enter toggles the last fullscreen mode
+  (initially borderless); older fullscreen preferences migrate to borderless.
+  Audio separates Master, champion/sound effects, team pings and announcements.
+  **Tab** exposes M/X buttons to mute/unmute each player's pings and emotes locally;
+  combat sounds remain audible. Bots send rate-limited tactical pings, emote after
+  kills and respond to nearby human team pings without adding personality presets.
+- Available abilities buffer through the champion's own action/recovery animation;
+  long cooldowns are not queued. Melee bot execution preserves committed attacks,
+  and cannon minions skip inaccessible allied-turret lane waypoints. Shared bot
+  threat lists are cached once per physics frame; historical item processing runs
+  only for owned Treeline-exclusive items, without redundant stat rebuilds.
+  Three-minute native bot runs were checked; occasional rendering/cold-start
+  spikes remain, so this is not a claim that all stutter has been eliminated.
+- Affordable item prices are brighter; active items have a gold inset and **A**
+  badge. Tiamat/Ravenous cleave circles and Titanic's cone show their gameplay area.
+  Positional spell effects require local sight; persistent procedural effects recheck
+  fog visibility. Leaving a match while dead immediately clears the grayscale layer.
+
+Focused feature checks:
+`godot_console --headless --max-fps 120 --path . res://tests/loadout_features.tscn --quit-after 3600`
+and
+`godot_console --headless --max-fps 120 --path . res://tests/rift_objectives.tscn --quit-after 3600`.
+
+Focused checks:
+`godot_console --headless --path . res://tests/rune_feedback.tscn -- --compact=0`,
+`godot_console --headless --path . res://tests/bot_configuration.tscn -- --compact=0`,
+and `godot_console --headless --path . -- --auto=practice --map=arena --char=sion --selftest=sion --compact=0`.
+
+### Engine audit: completed work and deliberate limitations
+
+Items marked deferred keep the existing implementation. They were not replaced with
+untested shortcuts that could change movement feel, combat timing or smoothness.
+
+| # | Area | Result |
+|---|---|---|
+| 1 | Fast projectiles | Fixed: swept circle contacts in travel order, piercing/return/reflection preserved, exact wall contacts. Homing basic attacks retain their separate delivery rules. |
+| 2 | Unreachable / temporary terrain | Fixed: partial paths stop at a reachable frontier; no forced blocked segment or empty-path direct steering. Active routes notice temporary-wall changes. An order already completed at an unreachable frontier needs a new click after terrain changes. |
+| 3 | Last-hit damage | Fixed missing Baron reductions and chance filtering; Dematerializer was already implemented. Existing deterministic items, shields, penetration and empowered attacks remain included. Random outcomes, burns, independent follow-ups and unimplemented custom-kit previews are not guaranteed. |
+| 4 | Client movement prediction | Deferred: host-authoritative movement retained. Prediction needs real latency/loss and reconciliation tests before risking rubber-banding. |
+| 5 | First-use rendering | Selected roster, minion bodies and common effects/sounds warm behind the loading barrier. This is not exhaustive warming of every future spell/material. |
+| 6 | Decode / upload memory | Prospective 512 MB concurrent decode estimate and 2 ms upload scheduling; selected audio preloaded. Oversized single images and driver work cannot be preempted; final VRAM is unchanged. |
+| 7 | Full world replication | Deferred: retain the 20 Hz full snapshot format. Delta baselines/resynchronization need real loss tests. |
+| 8 | Distant minion previews | Fixed: nearby living human opponents only, with authoritative updates and stale-remote clearing. No unsafe frame cache. |
+| 9 | Combat-query indexing | Deferred: linear queries remain. A stale same-frame index could miss units that just moved. |
+| 10 | Fog rendering / source cap | Deferred: continuous mask rendering and the GPU source cap remain. A source-selection overhaul needs crowded CPU/GPU visibility comparisons. |
+| 11 | HUD / effects churn | Earlier retained minimap terrain and reused status emitters remain. Further HUD dirty-state throttling is deferred rather than delaying live cues. |
+| 12 | Cosmetic network priority | Deferred: reliable FX delivery unchanged; channel changes need ordering/loss tests. |
+| 13 | Reconnection | Deferred: existing-champion reassignment is not implemented. Needs identity, ownership and disconnect/rejoin coverage. |
+| 14 | Callback scheduler | Deferred: no new cancellation/ownership abstraction. Existing callbacks must still guard their own captured entities. |
+| 15 | Temporary vision clock | Fixed: sight lifetime follows simulation time, not wall-clock time. |
+| 16 | Early custom-content validation | Full formula/schema preflight remains deferred. The network regression did uncover and fix memory-backed sprite hashing, which previously broke approved custom packs. |
+| 17 | Strict / network regressions | Added one runner requiring an expected PASS, clean error log and successful exit. Includes a three-process host/guest/late-join content/lobby test; not a latency, combat-replication or reconnection test. |
+| 18 | Worst-case performance coverage | Opt-in native profiling separates preparation from gameplay, retaining averages, worst frames and over-budget counts. No brittle shared-machine performance threshold or claim that all stutter is gone. |
+
+Run the current-roster checks in PowerShell:
+
+```powershell
+.\tests\run_regressions.ps1
+.\tests\run_regressions.ps1 -Native -Fixture match_loading,display_settings
+.\tests\run_regressions.ps1 -Network
+```
+
+The default suite contains 14 fixtures; the optional network mode launches and cleans up
+only its own three processes. Logs default to `.godot/regression-logs`; `-LogDirectory`
+selects another folder. Godot can exit zero with script errors, so exit status alone is
+never a pass. The absent historical Shadowsniper pack is not covered by the default suite.
+Use `-Godot` if the Godot console executable has a different name.
+
+`--perf=15` reports native timing every 15 seconds. Tables before
+`match: gameplay timing begins (loading excluded)` include preparation; subsequent
+tables measure gameplay. Compare equivalent native rosters/maps, not headless drawing.
+The checked five-bot Treeline run had zero over-budget simulation ticks in five
+15-second gameplay windows (worst 7.44 ms). Drawing averaged 3.49-4.63 ms; the first
+window still had one 64.02 ms frame, while the next four had no frames over 16.7 ms.
+Preparation itself still had 16 over-budget frames, including a 91.62 ms worst frame.
+These are observations on a shared Windows/NVIDIA machine, not universal guarantees
+or a controlled percentage-speedup claim.
 
 ## Beginner guides
 
@@ -42,19 +187,37 @@ changed since the last one (`tools/import_stamp.ps1` takes the fingerprint); oth
 straight away. Whatever is written after it goes to the game: `Play.bat --perf`, `Play.bat --models`.
 
 ### Loading
-- **Characters** are read at launch, but their sprite sheets are only loaded when a match needs them, in the
-  background: a champion whose art is still on the way is drawn as its plain circle, and the HUD says
-  *Loading characters... N%*. Only the characters of the current match stay in video memory.
+- **Startup** reads character metadata, small icons and previews, not full gameplay sheets, sounds or models.
+  A missing portrait uses a champion symbol until its small portrait has been cached after match loading.
+  Joining still reads the raw shared files for content verification/transfer; it does not decode their sheets.
+- **After champion select**, a dedicated loading screen prepares the chosen map and selected champions,
+  including summons, models, effects and item artwork. Each player has a percentage and current stage.
+  The host waits for **every connected human, including itself**; bots use the host's loading progress.
+  There is no timeout that silently starts an unfinished match. Errors stay visible; the host can return
+  everyone to the lobby, or a guest can leave. Disconnected players become bots without blocking the others.
+  Cancelling stops pending preparation, and old-match progress cannot release a new match.
+  Native clients also draw temporary, non-simulating copies of the selected champions,
+  both teams' minion bodies and common effects behind the loading screen. These copies
+  never receive entity IDs, enter combat registries or send network events, and are
+  removed before readiness. Selected WAV/OGG audio is decoded here too; common
+  procedural sound and sprite-fidget randomness is separate from gameplay randomness.
+  Headless servers skip GPU warmup. All peers need **protocol 32**.
+  Decoding admits the next sheet only when the concurrent decoded-image estimate stays
+  within 512 MB; one oversized sheet is allowed alone so it cannot deadlock. Texture
+  uploads use a 2 ms per-frame scheduling budget. This does not reduce final texture
+  quality or resident VRAM, and one upload/driver compilation can still exceed that budget.
 - **Compact character textures** (Settings > Display, on by default): the game keeps a copy of every sheet in
   the graphics card's own compressed format (BPTC). Such a copy takes a quarter of the video memory, loads
-  several times faster than the image file and looks a touch softer up close. The copies are made in the
-  background while you are in the menu or the lobby - the menu shows the progress, all bundled characters
-  take a few minutes, once - and a sheet that has none yet is loaded the old way. They live in Godot's user
+  several times faster than the image file and looks a touch softer up close. Existing copies are used
+  when a selected sheet is needed; missing copies no longer trigger all-champion compression in the lobby.
+  A sheet that has none yet is decoded for the loading screen. Copies live in Godot's user
   folder under `cache/sheets` (delete the folder at any time; it is made again). `Play.bat --compact_now`
   makes all of them in one go, `--compact=0` runs without them.
 - **Maps**: how a map's cliffs, trees and ground clutter are laid out is worked out the first time the map is
   played and kept under `cache/map_art` in the user folder; it is made again when the map or the scripts that
-  lay it out change.
+  lay it out change. Layout generation runs on a worker; rendering/baking stays on the main thread, behind
+  the loading screen. Twisted Treeline uses a colder, darker haunted palette, bare trees, low mist and spirit
+  motes without adding downloaded gameplay art.
 
 **Practice** starts an offline lobby: add bots to either team, pick a map, start.
 The *Training Arena* map has dummies that show your DPS.
@@ -169,8 +332,9 @@ Each bot in the lobby has a difficulty (the host picks it next to the bot; new b
 Bots understand abilities by reading their effects (`scripts/ai/bot_kit.gd`), so custom characters
 work too; the bundled ones also have curated builds and skill orders.
 
-### Bot positions and personalities
-Next to its difficulty, every bot has a **position** and a **personality** (host picks them in the lobby).
+### Bot lanes and intelligence
+Each bot has only a **position** and **difficulty/intelligence** (host picks them in the lobby).
+Difficulty remains Brick, Normal or Scripting. There are no personality presets.
 
 | Position | |
 |---|---|
@@ -178,16 +342,6 @@ Next to its difficulty, every bot has a **position** and a **personality** (host
 | Toplane / Midlane / ADC | goes to that lane (on maps that have it) |
 | Jungle | jungles (maps with a jungle) |
 | Support | sticks to its ADC, leaves the farm, helps allies fighting nearby |
-
-| Personality | |
-|---|---|
-| Standard | baseline |
-| Teamplayer | supportive: joins allies' fights, peels for them, bolder with them around |
-| E-Kitten | takes no resources (no farm, no kills), follows the richest ally and pushes them up; enchanter items |
-| Draven | only cares about itself: steals kills, holds its damage until it can kill alone, ignores allies and their calls, and ? pings them while dead |
-| Loner | keeps a bit of distance from teammates and stays in its own lane |
-| Mastermind | macro first: towers, objectives, invades the enemy jungle when it's safe; avoids even skirmishes; pings On My Way, Assist Me and jungle timers |
-| Goofball | plays for clips: off-meta builds (AP on AD champions...), level 1 invades, flashy Flash plays, wanders lanes - but reacts and dodges a bit better to make up for it |
 
 Normal and Scripting bots also play by their champion's **class** (`BotKit.CLASSES`, or
 `"rules": {"class": ...}` in character.json): assassins pick off low-health squishies and wait until
@@ -198,6 +352,7 @@ the enemy is down a champion), respect turrets more but dive for certain kills, 
 when the enemy team is down a champion. A jungler that falls behind farms a lane to catch up;
 supports and junglers switch to Oracle Lens from level 7. After their first three core items, bots
 buy what the item suggestions recommend (see Autobuy).
+Jungle bots start with an available companion and potion on both Rift and Twisted Treeline.
 
 ## Controls
 Default keys - **every key can be changed in Settings** (main menu, lobby, or Esc in a match).
@@ -215,7 +370,7 @@ units are gray. The HUD health bar and ground rings use the same palette.
 | Ctrl + Q W E R | spend a skill point (or click the **+** above an ability) |
 | Alt + Q W E R | spend an empower point, for characters that have them (or click **UP**) |
 | Shift | show detailed ability numbers and scaling in champion select or while hovering the ability bar |
-| D / F | summoner spells (Flash, Ignite... picked in the lobby). Flash works while an ability charges or channels: the ability goes off from where you land. |
+| D / F | summoner spells (Flash, Ignite... picked in the lobby). Most instant summoners work through attacks, channels and crowd control, including suppression, without cleansing it. Flash and Teleport cannot start while stunned or suppressed. Stasis, explicit summoner locks and death still block summoners; channelled summoners have stricter start conditions. Flash during an ability channel moves its origin. |
 | 1 2 3 5 6 7 | use item actives (aimed ones work like abilities). Drag an item onto another slot to move it - anywhere, not only in the shop. |
 | 4 | Trinket (swap it in the shop). **Stealth Ward** (default): 2 charges, recharging in 210-120 s by average level; wards turn invisible to enemies after 1 second, see 900 around them for 90-120 s and take 3 basic attacks; at most 3 per player. **Oracle Lens**: an 8 s sweep around you that reveals and blinds hidden enemy wards within 600 and shows stealthed enemies as outlines; recharges in 90-60 s. **Farsight Alteration** (level 9+): a visible ward up to 4000 away that sees 500 until killed (1 basic attack), at most 3; recharges in 198-99 s. A swapped-in trinket starts recharging (at most 60 s; ready at once in the first 90 s). Not available in ARAM. |
 | P | shop (buy and sell at your base or while dead, including in Practice). **Undo** (or Ctrl+Z) takes back your last buys/sells while you're still shopping. Click for details; right-click or double-click to buy, including from the build row. Right-click an item you can't afford yet to **quick buy** its parts: the combination of components that uses the most gold. Shift+right-click removes a build entry. |
@@ -229,7 +384,7 @@ units are gray. The HUD health bar and ground rings use the same palette.
 | Tab (jungle timers) | the scoreboard lists every jungle camp's respawn time on maps with a jungle; click one to ping its timer to your team ("Dragon spawns at 12:30"), which also shows in the kill feed |
 | G / V / H | hold G for the tactical ping wheel, V for an immediate retreat ping, hold H for the vision wheel. Flick toward an option and release, or tap for Attention / Enemy Vision. Aim at the battlefield or minimap; only teammates see the markers. Artwork is temporary. |
 | Esc | menu (Resume / **Settings** / leave) |
-| F11 or Alt+Enter | fullscreen on/off anywhere (also Settings > Display; saved). Fullscreen keeps the cursor on the game screen for edge panning; Alt+Tab releases it. |
+| F11 or Alt+Enter | toggle windowed / last chosen borderless or exclusive fullscreen (also Settings > Display; saved). Fullscreen keeps the cursor on the game screen for edge panning; Alt+Tab releases it. |
 | F1 / F2 / F3 / F4 | Practice only: level up / +1000 gold / reset cooldowns & mana / max ability ranks |
 | Minimap | left-click and drag to look around without changing camera lock; right-click to move there |
 
@@ -313,7 +468,8 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
   (blue's top side), Raptors, Red Brambleback and Krugs (bot side), mirrored for red.
   Monsters fight whoever hits them (the whole camp),
   return home and heal if pulled beyond their leash, grow with the average champion level and give
-  gold and experience to the killer's team. Buffs respawn after 5:00, other camps after 2:15.
+  gold and experience to the killer. Epic monsters have separate local/global rewards.
+  Buffs respawn after 5:00, other camps after 2:15.
 - **Buffs:** Blue Sentinel grants Crest of Insight (2 min: ability haste, mana regen), Red Brambleback
   Crest of Cinders (2 min: attacks burn and slow, health regen). Killing a holder takes the buff over.
 - **Rift Scuttler** (river, from 3:15): both sides spawn the first time. After both are killed,
@@ -332,7 +488,9 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
 
 - **Levels & abilities:** XP comes from nearby kills, not elapsed time. The level cap is 21.
   In solo lane, a regular wave plus one melee minion grants level 2. Like League, a lone champion
-  gets 95% of a lane minion's XP and nearby allies split 124%.
+  gets 93% of a lane minion's XP and nearby allies split 116% (patch 11.24).
+  Minion XP reaches 1,400 units; champion-death XP reaches 1,600.
+  Actual last hitters and champion kill/assist contributors retain their XP regardless of distance.
   You start with one skill point and earn one per level up to 18; levels 19-21 only give stats. Q/W/E go to rank 5, R to rank 3
   (at levels 6/11/16).
 - **Minions** get upgrades every 90 seconds. Melee, caster and cannon minions have 15% more max HP
@@ -352,22 +510,79 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
 - **Abilities and terrain/structures:** skillshots and dashes go over walls (a dash ending inside
   one lands next to it); knockbacks and charges like Sion's R still stop at walls. Abilities don't
   damage turrets, inhibitors or the Nexus unless they say so - basic attacks and their on-hit effects
-  do. Basic attacks hit structures for AD + 60% AP (magic damage when 60% AP beats your bonus AD), so
-  AP champions can siege, and never crit them.
-- **Gold & items:** you start with 500 gold and earn 16 passive gold per 10 seconds from 1:50 (a bit
-  less than League's 20.4). Melee/caster/cannon last hits grant 21/14/60-90 gold, champion kills
-  grant 300 (assists share 150), and turret kills grant 50 to each enemy player. The shop has ~180 League of
-  Legends items from patches 10.23-13.24 (mythics, legendaries, components, boots, potions, elixirs,
+  do. On Rift, basic attacks hit structures for base AD + max(bonus AD, 60% AP)
+  (magic damage when 60% AP beats your bonus AD), and never crit them.
+- **Gold & items:** you start with 500 gold and earn 20.4 passive gold per 10 seconds from 1:50.
+  Melee/caster/cannon last hits grant 21/14/60-90 gold. Champion and turret rewards follow the
+  historical economy described below. The shop has a mixed-era League-inspired catalog
+  (mythics, legendaries, components, boots, potions, elixirs,
   jungle items) with their stats and effects; recipes subtract owned components, only one Mythic and
-  one pair of boots. Sell for 70%.
+  one pair of boots. Normal items sell for 70%; Prismatic items sell for 2000g.
+  **Mythic classifications/passive bonuses follow 11.24:** Infinity Edge, Navori, Guinsoo's
+  and Youmuu's are Legendary; Kraken Slayer, Shieldbow, Mandate, Sunfire and Chemtank are Mythic.
+  Later items such as Heartsteel, Jak'Sho and Radiant Virtue remain as Legendary extras.
+  Existing mixed-era item stats/mechanics are retained; this is not a complete 11.24 item rewrite.
+- **Minion last-hit assist (custom):** the amber portion of an enemy minion's HP bar shows the
+  health removed by your guaranteed basic attack; pale yellow means lethal. Crit is assumed only
+  at 100%, never at 99%. Armor, penetration, typed shields and authored base attack damage are
+  included along with guaranteed passive, item and status on-hits. Spellblade readiness, next-hit
+  counters, Energize, short attached echoes, Lilly's loaded cards, Night Vigil and Margulon's
+  full burst are evaluated without consuming anything. Mixed damage packets share shields and
+  use the health remaining after earlier packets (including current-health on-hits). Bots'
+  unused previews are not replicated; living human opponents receive authoritative
+  predictions within max(1800, attack range + both unit radii + 200) world units.
+  Distant predictions are cleared and return when the player comes back; there is no
+  stale damage cache or reduced nearby refresh rate. Baron-enhanced minion reductions
+  use the same pure modifier in the real hit and preview, including proc/AoE penalties.
+  Minion Dematerializer is already available and its absorbed-type damage bonus applies.
+  Chance-based effects below 100% are not promised as guaranteed damage.
+  Ongoing burns and independent follow-up projectiles/summons are not part of this next-attack
+  readout. Custom scripted attack replacements can provide a read-only `attack_preview` hook;
+  the consuming `attack_override` hook is never called by the indicator.
+  If no champion actually last-hits, the most recent champion who damaged it within 0.5 seconds
+  or has an already-released attack still travelling to it gets 90% gold. Otherwise 50% gold is
+  split among living nearby opponents. Each champion's center-to-center radius is
+  max(700, current attack range + 100). Assist/nearby gold grants no CS or last-hit effects.
+- **Historical economy (11.24):** champion kills use first blood, kill/death streaks, farming
+  bounties, losing-team reductions, a 1,000g per-kill cap and excess-shutdown carry.
+  Damage/CC and indirect heal/shield/buff assists use 15-second credit. Executions do not
+  award a team kill, first blood or a shutdown. Negative streaks recover through kills,
+  assists and each 1,000 farm gold, so farming between Sion deaths still matters.
+  The existing 12.8-style Sion kit is retained, without the later zombie-turret penalty.
+  Rift outer towers have five 160g plates until 14:00, per-plate resistance, 20-second
+  Bulwark, ranged/minion reductions, early Top/Mid fortification and historical backdoor protection.
+  Tower local gold reaches 1,200 units; a recent contributor within 2,500 or the actual killer
+  also qualifies. Local rewards and the 150g first-tower bonus are shared; each teammate gets
+  50g globally. Outer/inner/base tower local pools are 250/300/50g; side inner towers add 250g.
+- **Objective bounties:** after 14:00, a disadvantaged Rift team receives 15-second activation
+  warnings and 15-second linger. Outer towers award 250-400g, other towers 400-640g and
+  supported epic monsters 500-800g, split across all teammates including dead/distant players.
+  Eligible towers/monsters are highlighted on the minimap; tower bars and Tab show the state.
+  **Activation is approximate, not Riot's private formula:** deficit = earned-gold difference +
+  0.25 x XP difference + 400 x turret difference + 250 x drake difference.
+  Threshold = max(2,000, 10% of the richer team's earned gold); the bonus scales from 1x to 1.6x
+  as the deficit rises from one to two thresholds. Historical timers/payouts are separate from
+  this approved approximation. Item versions and custom jungle combat/buff rules remain mixed-era.
+  All multiplayer peers need the current update (protocol 32).
 - **Fog of war:** you only see what your team sees (champions, minions, towers, wards; walls block
   sight). The host can turn it off in the lobby; the Training Arena has none.
 - **Autobuy:** turn it on in the shop (or Settings). Whenever you're in your base or dead, it buys your
-  build for that character in order (the item, or its most expensive affordable component). Make a
+  build for that character in order. It validates Mythic/unique conflicts before spending gold,
+  buys a finished item directly when affordable, and otherwise selects the best combination of
+  missing components that fits the inventory, including repeated components and upgrades.
+  A slot-blocked goal can yield to a later combining purchase; an unaffordable goal keeps its
+  priority. Level/Footwear restrictions defer the goal. Invalid goals are skipped with an
+  explicit notice. Make a
   build in the shop (Ctrl+click items or "Add to build") - until then it follows the shop's
   **suggested items** (default) or the character's **preset build** (switch it next to the
   suggestions). Builds are saved per character.
-- **Suggested items:** the top of the shop's lower panel shows the 3 best items to buy next, like
+
+- **Recommended items:** the shop opens to groups of up to three suggestions. The **All items** tab
+  keeps the full catalog, and search/categories work in either tab. Fresh inventories get starting
+  item suggestions; Smite users are shown the three jungle companions until they own one, including
+  on Twisted Treeline.
+  Hover an item for its reason; these are approximate suggestions, not guaranteed optimal builds.
+  The top of the shop's lower panel also shows the 3 best items to buy next, like
   League's recommended items, with the reason ("core build", "mythic first", "boots",
   "anti-heal vs Mender", "vs magic damage", "vs tanky enemies"...). They follow your champion's
   class, its preset build, what you own and the enemy team (their damage type, healing and
@@ -380,6 +595,8 @@ a bot jungler swaps a summoner spell for Smite and starts with a jungle pet.
 
 ## Rune pages
 Choose **Runes** in the lobby to set your primary and secondary paths and three stat shards.
+Applying a page saves the selected runes for that champion, including unnamed custom edits;
+they are restored when you pick the champion again or restart the game.
 The host can select a bot's name to edit its page. Unedited pages use a preset for the champion's role.
 Champions whose spells scale with AD (Gizmo, Zeri...) count as marksmen or bruisers even with mana,
 so their preset and Adaptive Force give attack damage. In a match your keystone sits on your portrait
@@ -420,8 +637,6 @@ See **[characters/MODDING.md](characters/MODDING.md)** - stats, abilities, the e
 blocks (projectiles, explosions, dashes, teleports, shields, heals, stuns, slows, DoTs, summons,
 traps, knockbacks, beams, zones...), passives and sprites. The bundled characters show most of it:
 
-- **Sir Bonk** - melee bruiser (dash, shield, spin, leap-slam, every-3rd-hit stun). Animated 8-direction
-  knight sprites with alternating swings, a 3rd-hit "BONK" finisher and an animation per ability.
 - **Ember** - fire mage (fireball, burning ground, blink, meteor shower; abilities in separate files)
 - **Gizmo** - marksman (piercing bolt, hidden bear traps, rocket jump, turret)
 - **Mender** - support (heal-or-damage orb, hook, healing zone, team shield)
@@ -486,7 +701,137 @@ Quick test of a character from the command line:
 godot --path . -- --auto=practice --map=arena --selftest --only=ember
 ```
 
+### Adjusted Prismatic items
+
+Buy **Prismatic Item Anvil (4000g)** in the shop. It is consumed immediately and opens
+**three distinct, semi-random offers**, biased toward useful champion stats. Choose one
+at no additional cost. **Each offer can be refreshed once**, independently; refreshed
+offers do not repeat items already shown by that anvil. Owned/invalid items are excluded.
+The exact Riot weighting is private, so the stat-weighted draw is an approximation.
+The per-offer refresh rule is our chosen adaptation, not current Arena's shared reroll bank.
+
+One free item slot is required and reserved until selection. Hide/reopen the picker from
+the shop; leaving the shop retains the offers but pauses selection. Rolls and selections
+cannot be undone. Prismatic items cannot be purchased directly, can coexist with your
+Mythic, **count as Legendary items for Mythic passives**, and sell for **2000g**.
+Bots automatically resolve an anvil in their build while shopping.
+
+The 25-item pool uses original procedural icons and adjusted stats/passives for this economy:
+
+- **Armor/frontline:** Cloak of Starry Night, Darksteel Talons, Eleisa's Miracle,
+  Force of Entropy, Hemomancer's Helm, Reverberation, Shield of Molten Stone.
+- **Attacks/hybrid:** Diamond-Tipped Spear, Flesheater, Fulmination, Hamstringer,
+  Hexbolt Companion, Kinkou Jitte, Mirage Blade, Reality Fracture, Sword of the Divine.
+- **Spells:** Cruelty, Detonation Orb, Lightning Rod, Moonflair Spellblade, Pyromancer's Cloak.
+- **Team support:** Empyrean Promise, Puppeteer, Sanguine Gift, Twin Mask.
+
+Existing normal items have no duplicate Arena versions. Round-dependent items are excluded:
+Black Hole Gauntlet, Demon King's Crown, Dragonheart, Decapitator, Gambler's Blade,
+Innervating Locket, Reaper's Toll, Regicide, Runecarver, Talisman of Ascension and Twilight's Edge.
+Reverberation continuously converts attack speed to capped HP instead of taking a round snapshot;
+Sanguine Gift's residual bank resets on death. Twin Mask uses the nearest living teammate,
+with copy caps and no recursive mirrored-stat scaling.
+
+Source mechanics: [Arena selections](https://wiki.leagueoflegends.com/en-us/Arena#Selection_screens_&_rerolling)
+and [Prismatic item list](https://wiki.leagueoflegends.com/en-us/Prismatic_Item).
+Focused regression: `godot_console --headless --path . --max-fps 120 res://tests/prismatic_shop.tscn --quit-after 3600`.
+
 ## Maps
+**Twisted Treeline** is available in the normal map selector. Its 12,000 x 5,600
+layout follows the supplied horizontal Treeline reference: rounded stone bases, a shallow
+top-lane dip, an almost straight bottom lane, curved base-side walls, a central ridge,
+five lower jungle islands and the crescent beneath the northern Vilemaw pocket.
+There are three turrets and an inhibitor per lane, and one Nexus turret per base.
+Camp, altar and Ghost Relic positions follow the revised, compact jungle.
+Each side has wolves (one giant/two lesser) in the upper jungle clearing, wraiths
+(one large/two lesser) in the inner lower clearing, and golems (one big/one lesser)
+in the outer clearing beside bottom lane, matching the supplied monster-location reference.
+The earlier camp-location reference places all three inside island-shaped pockets;
+the enclosing collision walls leave those camp pockets open and reachable.
+The map now reconstructs its final **9.22** version, before removal:
+
+- **Turrets:** original Treeline-only armored sentinels with hollow helmets,
+  layered shoulder plates, torn robes, circular stone plinths and tall crystal staffs.
+  Staff glow/projectile origins match the artwork; blue/violet energy identifies teams.
+  This small illustration is loaded during match preparation, not lobby startup.
+  [Historical turret statistics](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline#Inner_turret):
+  outer/inner/inhibitor/Nexus HP is 900/1100/1500/1900 plus 250 per enemy champion;
+  base AD is 152/160/170/150, increasing by 4 per minute up to 180/188/250/250.
+  Attack speeds are 0.833/0.833/1.25/2.083, with 100 base armor/MR.
+  Only Nexus turrets regenerate 1 HP per second. Each turret grants 100 gold to
+  every allied champion, without local gold or XP. Existing backdoor defenses remain.
+- **Altars:** unlock at 2:30; nine-second solo capture, contested capture pauses,
+  abandoned progress decays, 90-second seal, and 80 gold per teammate. One grants
+  10% movement speed; both restore 1% maximum health on minion/monster kills.
+- **Ghost Relic:** unlocks at 2:30 and respawns after 90 seconds; restores level-scaled
+  health/mana and grants a decaying five-second movement-speed boost.
+- **Vilemaw:** spawns in the north pit at 10:00, respawns six minutes after death,
+  attacks with resistance corrosion, web pulls and warned line slams.
+  Living allies receive three minutes of **Crest of Crushing Wrath**: ghosting,
+  empowered nearby minions and enemy-minion fear. The crest is lost on death.
+- **Shared shop (intentional customization):** the normal item catalog, including
+  Mythics and Prismatics, plus Wooglet's Witchcap, original legendary Moonflair
+  Spellblade, Lord Van Damm's Pillager and all nine Timeworn support items.
+  Shared items keep their normal stats/effects and are not processed a second time
+  by the historical item helper; champion builds no longer substitute old items.
+  Corrupting Potion uses its high-health **5.22 launch** version in every mode:
+  150 HP/50 mana over 12 seconds and 15-30 level-scaled burn damage.
+- **Map rules:** 850 starting gold, waves at 0:45, ordinary camps at 1:05 and
+  75-second full-clear respawns; historical XP progression, 40% CDR cap (45% with
+  Cosmic Insight), turret stats/backdoor defenses and global turret rewards.
+  Custom last-hit-assist/shared-minion-gold rules are disabled here.
+  Arcane Sweeper replaces ward trinkets. Bots can capture safe, unlocked altars.
+  Bot positions offer **Top / Jungle / Bottom**; old Mid/Support choices map to Bottom.
+  No Dragon, Baron, Herald, grubs, river shrines or plants belonged to this map.
+- **Death timers:** the [archived 2019 League curve](https://wiki.leagueoflegends.com/en-us/Death?oldid=2856248)
+  replaces the overly short generic timer on Treeline only: 6-16 seconds at levels
+  1-6, 21 at level 7, and 27.5-52.5 at levels 8-18, with the historical late-game
+  increase capped at 50%. The source does not independently establish a
+  Treeline-exclusive formula, so this is not claimed as an exact TT-only match.
+- **Terrain/brush reference:** the supplied unedited in-game perspective is the
+  primary visual guide; the hand-edited outline is only a checklist. The flat map
+  now includes the fountain-front crescent, elongated upper island, altar-side
+  rock, separate upper-camp brush, ridge-edge brush, altar flanks and the lower
+  camp connector/southern island brush. Both halves share mirrored collision and
+  brush contours. Elevation is intentionally omitted. Perspective, occlusion and
+  the early-preview image prevent a verified pixel-exact final-patch reconstruction;
+  its older stat/timer labels do not replace the established 9.22 gameplay rules.
+
+The champion level cap is **18** here (including practice level-ups), without
+changing the other maps' level cap. Per-level monster health/AD comes from the
+wiki's detailed [wolf](https://wiki.leagueoflegends.com/en-us/Wolf_camp),
+[wraith](https://wiki.leagueoflegends.com/en-us/Wraith_camp) and
+[golem](https://wiki.leagueoflegends.com/en-us/Golem_camp) tooltip tables, not the
+generic monster growth formula. Health caps at monster level 12; AD continues
+through 18. Their native gold/XP bounties do not inherit the generic XP multiplier.
+Treeline minions do not inherit the custom 15% health increase; melee minions use
+the pre-9.23 **64 XP**, and caster attack damage starts at **24.5**.
+[Wrath minion bonuses](https://wiki.leagueoflegends.com/en-us/Crest_of_Crushing_Wrath)
+and [Ghost Relic](https://wiki.leagueoflegends.com/en-us/Ghost_Relic) values use their
+historical pages. The Treeline wiki's cumulative XP column becomes arithmetically
+inconsistent at level 16; this implementation uses its stated per-level increments
+and sums them correctly: **13935 / 16290 / 19245** total XP for levels 16 / 17 / 18.
+
+This is a **historical reconstruction, not an exact League executable port**.
+Unpublished altar radii/multi-capturer rates, Vilemaw combat timings/distances,
+Wrath aura/fear details and some support-item tuning are reconstructed.
+Camp-level averaging/leashing, passive gold, champion-kill/farm bounties,
+custom champion kits and most rune balance remain this game's shared baseline;
+some common-item interactions also retain shared engine behavior.
+Energy/fury restoration is not modeled because current champions have no such resource.
+All artwork is original rather than copied from League.
+
+Sources: [Treeline](https://wiki.leagueoflegends.com/en-us/Twisted_Treeline),
+[Altars](https://wiki.leagueoflegends.com/en-us/Altar),
+[Ghost Relic](https://wiki.leagueoflegends.com/en-us/Ghost_Relic),
+[Vilemaw](https://wiki.leagueoflegends.com/en-us/Vilemaw),
+[Wrath](https://wiki.leagueoflegends.com/en-us/Crest_of_Crushing_Wrath),
+and [official 9.22 item facts](https://ddragon.leagueoflegends.com/cdn/9.22.1/data/en_US/item.json).
+Regenerate the fact-only catalog with
+`node tools/build_treeline_items.js <downloaded-9.22-item-json>`.
+All multiplayer peers need the current update (**protocol 32**).
+Focused verification: `godot_console --headless --path . tests\twisted_treeline.tscn --max-fps 120 --quit-after 3600`.
+
 `maps/*.json`: size, walls, spawn, nexus, lanes (lists of points from blue to red),
 towers (lane + order: 0 = outermost) and minion wave settings. A tower entry can use
 `"kind": "inhibitor"` for a lane inhibitor or `"kind": "nexus_turret"` for a base turret.
@@ -498,7 +843,8 @@ describe the blue half (copied left-right); `"mirror": "rotate"` copies it rotat
 around the centre (diagonal maps - mirrored turrets join the lane they land on). Optional `"tower_stats"`, `"nexus_stats"` and
 `"inhibitor_stats"` and `"minion_stats": {"melee": {...}, "ranged": {...}}` override the default stats (same names as
 character stats). Also `"fog": false` (no fog of war), `"start_gold"`, `"start_level"`,
-`"gold_per_second"` (default 1.6), `"gold_start"` (seconds, default 110), `"shop_anywhere"` and `"cheats"` (F1-F4 online). See `two_lanes.json`, `bridge.json` and `arena.json`.
+`"gold_per_second"` (default 2.04), `"gold_start"` (seconds, default 110), `"shop_anywhere"` and `"cheats"` (F1-F4 online). See `two_lanes.json`, `bridge.json` and `arena.json`.
+`"historical_economy": true` enables the Rift plate/defense and objective-bounty rules.
 
 Terrain and jungle (see `rift.json`):
 - `"walls"`: rectangles `[x, y, w, h]` or polygons `{"poly": [[x, y], ...]}`. Any wall, brush,
@@ -510,6 +856,8 @@ Terrain and jungle (see `rift.json`):
 - `"camps"`: `{"kind": "blue" | "red" | "gromp" | "wolves" | "raptors" | "krugs" | "scuttle" | "dragon" | "baron",
   "pos": [x, y]}`, optional `"path"` (Scuttler route), `"first"` / `"respawn"` (seconds). Monster stats
   are in `scripts/units/monster.gd`, camp contents and rewards in `scripts/world/jungle.gd`.
+  Twisted Treeline uses `treeline_wolves`, `treeline_wraiths`, `treeline_golems` and `vilemaw` so
+  its historical camp populations do not change the existing Rift camps.
 - `"plants"`: `{"plant": "blast_cone" | "scryers_bloom" | "honeyfruit", "pos": [x, y], "first": 75, "respawn": 300}`.
   The times are in seconds. A missing `first` spawns at match start; a missing `respawn` means it does not regrow.
 - `"minion_move_speed"` overrides the default time-scaled minion speed on that map; individual
@@ -545,7 +893,14 @@ and a 5,500 HP Nexus. Two Lanes uses the classic 1:05 first wave, a 30-second wa
 cannons that become more frequent later in the match. The [League of Legends Wiki](https://wiki.leagueoflegends.com/en-us/Minion)
 is a reference for scale, not a patch lock: custom spells, map layouts, minion growth, and the
 existing item catalog are not replicas. Camp monsters are tuned so a level 1 champion can clear
-them without a jungle item; turret plates and the Rift Herald are not included.
+them without a jungle item; the Rift Herald is not included.
+Rift's plates and economy target 11.24 rather than the item catalog's mixed eras.
+
+Focused economy regression (gold precedence/ranges, deterministic previews, XP, plates,
+shutdowns and objective activation):
+```
+godot_console --headless --fixed-fps 60 --path . res://tests/match_economy.tscn --quit-after 1200
+```
 
 Run the lane and base siege integration test, and the Aether Rift test (layout, brush, jungle):
 
@@ -564,16 +919,34 @@ Flash during casts, terrain and structure rules, minion stats and targeting, pas
 item swaps, ward trinket, runes, kill feed, replication of the new HUD values and the camera.
 
 ## Visual effects
+All 215 built-in items now have distinct original illustrated fallback icons: metal/enamel
+gradients, relief trim, gems, bindings and family-specific silhouette variants. Authored custom
+icons still take precedence. Mythic and Prismatic procs use replicated, throttled cosmetic
+feedback; Lightning Rod/Cruelty have timed warning circles, Detonation Orb has a fuse,
+Puppeteer shows stacks/strings, Pyromancer shows its blaze and Kinkou shows its timed weak side.
+Markers disappear when their status ends and do not reveal hidden units.
+
+Champion bonus attack speed now scales by `stats.attack_speed_ratio` independently of base AS.
+Sion uses 0.679; existing custom champions default to their original base AS to preserve balance.
+See `characters/ATTACK_SPEED_RATIOS.txt` for the placeholder list and examples.
+Sion's zombie AS and Zeri's existing special conversion are preserved.
+Focused verification: `godot_console --headless --path . --fixed-fps 60 res://tests/item_presentation.tscn`.
+For native screenshots, append `-- --item_shots=<existing absolute output directory>`.
+
+The local presentation pass uses a shared dark-blue, restrained-gold theme across champion select,
+runes, bonuses, shop and HUD. Missing ability artwork gets an original effect-aware emblem rather
+than initials; authored artwork is preserved. Rune/status emblems, stack labels and HUD buff timers
+use the same visual language. These are original League-inspired graphics, not extracted League assets.
+The HUD scales to stay clear of the minimap, and the shop stays inside the viewport at 1280x720.
+Terrain uses quieter grass/water, worn stone lanes and softer foliage; unit rings and hit flashes
+are less intrusive. This changes presentation only, not hitboxes, attack timing or effect ranges.
+
 Hit impacts, slashes, explosions and smoke use the pixel-art packs in the project root
 ("Pixel Art VFX Impacts", "Pixel Art VFX - Warlock", "Pixel Art Animations - Slashes"). The sprite
 sheets actually used are copied to `assets/vfx/`; the original pack folders have a `.gdignore` so Godot
 doesn't import their hundreds of extra files. Effects are listed in `scripts/vfx/vfx.gd`, and characters
 can choose them per ability (see MODDING.md, "Visual effects"). Everything else (rings, trails,
 particles, telegraphs, the map art) is drawn procedurally.
-
-Sir Bonk's sprites come from the "2D HD Character Knight" pack (also `.gdignore`d). Its
-`build_sir_bonk.py` (Python + Pillow) crops the sheets he uses into `characters/sir_bonk/knight/`
-(lossless WebP, about 3 MB, since characters are sent to every client) and makes his portrait.
 
 Clorinde's sprites are rendered from an original 3D model that Python scripts build, rig and animate in
 Blender 4.5 (`characters/clorinde/art/`: model, IK pose solver with cloth/hair simulation, 33
@@ -629,16 +1002,21 @@ Timing: `--perf` prints where the time goes - `[load]` lines for every step of l
 match (with memory and texture memory), and every 30 s (`--perf=60`: every 60) a `[tick]` table of what the
 simulation and the drawing cost per system, with the worst tick and how many ran over a frame; `[slow]` lines name
 single units or bots that took more than 5 ms in a tick (`--perf_slow=10`: 10 ms).
+The HUD retains static minimap terrain draw commands until resize; unit dots, camera/path markers,
+pings and fog still update normally. Status particles reuse their emitter and only change its
+configuration when the spell, strength, direction or unit radius changes.
 Looks: `--models` draws characters that have a 3D model from it (see MODDING.md, "Models"), `--compact=0|1`
 turns the compact character textures off or on, `--compact_now` makes all of them and quits.
-AI tests: `--aitest=dodge --difficulty=scripting --char=sir_bonk --shooter=gizmo --slot=q` (how many perfectly
+AI tests: `--aitest=dodge --difficulty=scripting --char=honk_lord --shooter=gizmo --slot=q` (how many perfectly
 led skillshots hit the bot) and `--aitest=watch` (bot stats and AI time per frame during a match).
 Settings and key bindings are saved in Godot's user folder (`settings.cfg`; on Windows
 `%APPDATA%\Godot\app_userdata\CusOba`).
 
 ## Known limitations
-- Only Aether Rift has a jungle and brush; on the other maps jungle items' monster effects also work on
-  minions and Smite hits minions/pets. Rift Herald and turret plates are not included.
+- Aether Rift and Twisted Treeline have jungles and brush. Jungle companions also gain progress from
+  minions on maps without jungle camps; Smite can hit minions and pets.
+- Objective-bounty activation is explicitly approximate. Minion attack previews omit random
+  procs, ongoing damage over time and independently delivered follow-up effects.
 - Item effects are faithful where the effect system allows; a few League mechanics are approximated
   (see the item descriptions in the shop).
 - Fog of war is visual + targeting rules; the host still sends every unit's position to clients

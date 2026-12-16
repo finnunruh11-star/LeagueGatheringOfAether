@@ -12,7 +12,7 @@ const DEFAULT_CAST_BUFFER := 0.25
 ## Events that item/passive effects can't set off again (no infinite proc chains) unless the
 ## trigger has "procs": true.
 const PROC_GUARDED := ["deal_damage", "deal_damage_pre", "heal_ally", "shield_ally", "buff_ally"]
-const JUNGLE_BUFFS := ["crest_of_insight", "crest_of_cinders", "hand_of_baron", "aspect_of_the_elder"]
+const JUNGLE_BUFFS := ["crest_of_insight", "crest_of_cinders", "hand_of_baron", "aspect_of_the_elder", "crest_of_crushing_wrath"]
 const HOMEGUARD_DURATION := 8.0
 const HOMEGUARD_SPEED := 0.5
 ## Every champion's free trinket (League's Stealth Ward): 2 charges, placed up to 600 away.
@@ -29,7 +29,7 @@ const FARSIGHT := {"name": "Farsight Alteration", "slot": "trinket", "targeting"
 	"cost": 0.0, "cost_type": "mana", "cooldown": 0.0, "effects": [], "indicator": {}, "indicator_radius": 0.0,
 	"description": "From level 9: place a visible ward up to 4000 away that sees 500 around it until it is killed (one basic attack). Recharges in 198 to 99 seconds (shorter at higher average levels). At most 3: a fourth replaces the oldest.",
 	"short_description": "Place a long-range visible ward."}
-const TRINKET_KINDS := ["ward", "oracle", "farsight"]
+const TRINKET_KINDS := ["ward", "oracle", "farsight", "sweeper"]
 const TRINKET_CHARGES := 2
 const TRINKET_WARD_LIMIT := 3
 const ORACLE_TIME := 8.0
@@ -64,9 +64,20 @@ var kills := 0
 var deaths := 0
 var assists := 0
 var gold := 0.0
+var shutdown_gold := 0.0
 var energy := 0.0
+var treeline_item_state := {}
 var items: Array = [null, null, null, null, null, null]  # {id, n, cd, cd_total}
 var shop_undo: Array = []     # host: snapshots {items, gold} before each buy/sell while shopping (the shop's Undo)
+var prismatic_owned: Array = []
+var prismatic_state: Dictionary = {}
+var prismatic_busy := false
+var item_fx_times: Dictionary = {}
+var anvil_offers: Array = []
+var anvil_seen: Array = []
+var anvil_rerolled: Array = []
+var anvil_serial := 0
+var _autobuy_issues := {}
 var counters := {}
 var respawn_timer := 0.0
 var recall_timer := 0.0
@@ -122,9 +133,9 @@ var sion: SionKit
 var bot_lane := 0
 var bot_plan: Array = []
 var rec_mode := "dynamic"       # autobuy without your own build: "dynamic" (ItemAdvisor) or "preset"
+var handicaps: Dictionary = {}
 var _dyn_goal := ""             # the item dynamic autobuy is working toward
 var bot_position := "auto"     # lobby position: top / jungle / mid / adc / support (auto = filled by the map)
-var bot_personality := "standard"   # see BotBrain.PERSONALITIES
 var bot_difficulty := "normal"  # brick / normal / scripting (see BotBrain)
 var brain: BotBrain = null     # host: the bot AI while is_bot
 var disabled_slots: Dictionary = {}   # ability slot -> true: can't be cast (set by a character kit, e.g. Ava's team vote)
@@ -149,7 +160,7 @@ var _buffered = null           # host: a cast pressed slightly too early
 var _retrying := false
 var _cast_serial := 0                 # host: numbers each cast (ctx.cast_id, passed on to its hits as hit.cast)
 var cs := 0                    # minions and summons killed (host)
-var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
+var jungle_times := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])  # clients: replicated JUNGLE_BUFFS timers
 var remote_hotbar_buffs: Array = []
 var last_champion_damage_at := -100.0
 var _was_in_home_fountain := false
@@ -176,7 +187,6 @@ func setup(d: Dictionary) -> void:
 	bot_difficulty = BotBrain.level_name(d.get("difficulty", "normal"))
 	bot_lane = int(d.get("lane", 0))
 	bot_position = BotBrain.position_name(d.get("position", "auto"))
-	bot_personality = BotBrain.persona_name(d.get("personality", "standard"))
 	def = Game.characters.get(char_id, {})
 	if def.is_empty():
 		def = {"id": char_id, "name": "???", "color": Color.MAGENTA, "stats": Content.DEFAULT_STATS.duplicate(),
@@ -198,8 +208,22 @@ func setup(d: Dictionary) -> void:
 		skill_points = 0
 		zeri_charge = 100.0
 	gold = float(d.get("gold", 0.0))
+	handicaps = d.get("handicaps", {}).duplicate(true)
+	build = d.get("build", []).duplicate()
+	if world.treeline != null:
+		trinket_kind = "sweeper"
+		trinket_charges = 0
+		trinket_cd = 30.0
+		trinket_cd_total = 30.0
+	if is_bot:
+		rec_mode = "preset"
+		bot_plan = build.duplicate() if not build.is_empty() else recommended_build(def, true)
 	if Runes.valid(d.get("runes")):
 		rune_page = Runes.canonical(d.runes)
+		if world.treeline != null:
+			for key in ["major", "minor"]:
+				for i in rune_page[key].size():
+					rune_page[key][i] = {8136: 8138, 8120: 8138, 8232: 8237}.get(rune_page[key][i], rune_page[key][i])
 		if not puppet:
 			rune_state = RuneState.new(self, rune_page)
 	summoners = []
@@ -213,9 +237,15 @@ func setup(d: Dictionary) -> void:
 			if cv is Dictionary and cv.has("from") and cv.has("to"):
 				stat_conversions.append({"from": str(cv.from), "to": str(cv.to), "ratio": float(cv.get("ratio", 1.0)),
 					"final": bool(cv.get("final", false))})
+	if rr is Dictionary and rr.get("size_from_stats") is Dictionary:
+		for k in rr.size_from_stats:
+			size_from_stats[str(k)] = float(rr.size_from_stats[k])
+	size_scales_range = rr is Dictionary and bool(rr.get("size_scales_range", false))
+	stats_dirty = true
 	if rr is Dictionary:
 		gold_gain = float(rr.get("gold_gain", 0.0))
 		item_stat_mult = float(rr.get("item_stats", 1.0))
+	gold_gain = (1.0 + gold_gain) * (1.0 + float(handicaps.get("gold_percent", 0.0)) / 100.0) - 1.0
 	_init_select()
 	Kits.install(self)
 	if sion != null:
@@ -308,8 +338,13 @@ func command(cmd: String, args: Array) -> void:
 				var err := buy(args[0])
 				if err != "":
 					world.fx("notice", {"peer": peer, "text": err})
-				else:
+				elif args[0] != PrismaticAnvil.ID:
 					_push_undo(snap)
+			return
+		"prismatic_pick", "prismatic_reroll":
+			var error := PrismaticAnvil.command(self, cmd, args)
+			if not error.is_empty():
+				world.fx("notice", {"peer": peer, "text": error})
 			return
 		"sell":
 			if args.size() > 0 and (args[0] is int or args[0] is float):
@@ -457,6 +492,8 @@ func command(cmd: String, args: Array) -> void:
 		pending_cast = null
 	match cmd:
 		"move":
+			if sion != null:
+				sion.move_during_q()
 			if args.size() > 0 and args[0] is Vector2:
 				cancel_attack_windup()
 				move_goal = world.map.clamp_inside(args[0])
@@ -474,6 +511,8 @@ func command(cmd: String, args: Array) -> void:
 				elif t is Unit and t.is_structure and valid_target(t):
 					world.fx("notice", {"peer": peer, "text": "That structure can't be damaged yet"})
 		"amove":
+			if sion != null and sion.action in [SionKit.SMASH, SionKit.STARTUP]:
+				sion.release_smash()
 			if args.size() > 0 and args[0] is Vector2:
 				cancel_attack_windup()
 				var p: Vector2 = world.map.clamp_inside(args[0])
@@ -527,14 +566,17 @@ func cast(slot: String, aim: Vector2, tid: int, approach := false, aim2 := Vecto
 			return false
 		if sion.form == SionKit.ZOMBIE:
 			return can_cast(true) and sion.death_surge()
-		if sion.action == SionKit.CHARGE and slot == "r":
-			if sion.elapsed < 0.5:
-				return false
-			sion.end_rush()
-			return true
-		if sion.action != SionKit.IDLE and slot != "w":
+		if sion.action == SionKit.CHARGE:
+			if slot == "r":
+				return sion.recast_r()
+			if slot in ["q", "e"]:
+				return sion.r_key(slot)
+		if sion.q_lock > 0.0 or (slot == "r" and sion.e_lock > 0.0):
+			var locked_ability = active_ability(slot)
+			if locked_ability != null and int(ranks.get(slot, 0)) > 0:
+				_buffer_cast(locked_ability, slot, aim, tid, false, approach, aim2)
 			return false
-		if slot == "r" and has_status("root"):
+		if sion.action != SionKit.IDLE and slot != "w":
 			return false
 		if slot == "w" and recasts.has(slot):
 			var furnace := sion.shield()
@@ -670,6 +712,10 @@ func ability_cost(ab: Dictionary, ctx := {}) -> float:
 
 
 static func sell_value(it: Dictionary) -> int:
+	if it.has("historical_sell"):
+		return int(it.historical_sell)
+	if it.rarity == "prismatic":
+		return 2000
 	return int(floorf(float(it.cost) * SELL_RATIO + 0.001))
 
 
@@ -732,6 +778,7 @@ func _execute(ab: Dictionary, ctx: Dictionary) -> void:
 			"w":
 				if is_same(ab, def.abilities.w):
 					Effects.run(ab.effects, ctx)
+					sion.fx("w_on", {"amount": float(sion.shield().get("amount", 0.0)), "dur": 6.0, "ready_in": 3.0})
 				else:
 					sion.detonate(ab, ctx)
 	else:
@@ -1067,6 +1114,8 @@ func _buffer_cast(ab: Dictionary, slot: String, aim: Vector2, tid: int, free: bo
 		return
 	var b := Effects.num(ab.get("buffer", DEFAULT_CAST_BUFFER), {"caster": self, "rank": maxi(int(ranks.get(slot, 1)), 1)}, 0.0)
 	var wait: float = 0.0 if free else float(cooldowns.get(slot, 0.0))
+	if b <= 0.0 or wait > b:
+		return
 	if casting != null:
 		wait = maxf(wait, float(casting.time))
 	if not bool(ab.get("cancels_attacks", false)):
@@ -1074,8 +1123,12 @@ func _buffer_cast(ab: Dictionary, slot: String, aim: Vector2, tid: int, free: bo
 		if attack_committed():
 			wait = maxf(wait, windup_left)
 	wait = maxf(wait, _own_action_left())
-	if b > 0.0 and wait <= b:
-		_buffered = {"slot": slot, "aim": aim, "aim2": aim2, "tid": tid, "approach": approach, "until": world.time + b}
+	if sion != null:
+		wait = maxf(wait, sion.q_lock)
+		if slot == "r":
+			wait = maxf(wait, sion.e_lock)
+	# Keep the latest press through our own animation, but never queue a long cooldown.
+	_buffered = {"slot": slot, "aim": aim, "aim2": aim2, "tid": tid, "approach": approach, "until": world.time + wait + b}
 
 
 ## Seconds until an action of the champion's own that buffers casts is over: a dash or a "busy" status whose
@@ -1480,6 +1533,10 @@ func _rebuild_triggers() -> void:
 func trigger(event: String, target = null, pos = null, extra := {}, only := "") -> bool:
 	if puppet or _trigger_depth > 3:
 		return false
+	if only.is_empty():
+		PrismaticItems.event(self, event, target, extra)
+		if world.treeline != null:
+			TreelineItems.event(self, event, target, extra)
 	var list = trig_by_event.get(event)
 	if list == null:
 		return _status_triggers(event, target, pos, extra) if only == "" else false
@@ -1514,8 +1571,10 @@ func trigger(event: String, target = null, pos = null, extra := {}, only := "") 
 			ctx.i = trigger_counts[r.key]
 			if int(trigger_counts[r.key]) % maxi(int(Effects.num(tr.every, ctx, 1.0)), 1) != 0:
 				continue
-		if tr.has("chance") and randf() > Effects.num(tr.chance, ctx, 1.0):
-			continue
+		if tr.has("chance"):
+			var chance := Effects.num(tr.chance, ctx, 1.0)
+			if chance <= 0.0 or randf() > chance:
+				continue
 		trigger_cds[r.key] = Effects.num(tr.get("cooldown", 0.0), ctx, 0.0) * (100.0 / (100.0 + stats.item_haste) if is_item else 1.0)
 		if r.src == "guardian_angel" and has_page_rune(8324):
 			trigger_cds[r.key] *= 0.85
@@ -1525,6 +1584,8 @@ func trigger(event: String, target = null, pos = null, extra := {}, only := "") 
 		_trigger_depth += 1
 		Effects.run(tr.get("effects"), ctx)
 		_trigger_depth -= 1
+		if is_item:
+			ItemFx.emit(self, r.src, event, tgt)
 		fired = true
 	if only == "" and _status_triggers(event, target, pos, extra):
 		fired = true
@@ -1533,6 +1594,10 @@ func trigger(event: String, target = null, pos = null, extra := {}, only := "") 
 
 ## Buffs/marks can carry their own "triggers" while they last (e.g. "your next 3 attacks
 ## stun", Ardent Censer). They run as the status' giver, aimed at the event's target.
+static func status_trigger_key(s: Dictionary, index: int) -> String:
+	return "s:%s:%d:%d" % [s.key, int(s.get("trig_sig", 0)), index]
+
+
 func _status_triggers(event: String, target, pos, extra: Dictionary) -> bool:
 	var fired := false
 	for s in statuses.duplicate():
@@ -1543,7 +1608,7 @@ func _status_triggers(event: String, target, pos, extra: Dictionary) -> bool:
 			var tr = trs[j]
 			if not (tr is Dictionary) or str(tr.get("on", "")) != event:
 				continue
-			var key := "s:%s:%d:%d" % [s.key, int(s.get("trig_sig", 0)), j]
+			var key := status_trigger_key(s, j)
 			if trigger_cds.get(key, 0.0) > 0.0:
 				continue
 			if extra.get("is_proc", false) and event in PROC_GUARDED and not tr.get("procs", false):
@@ -1567,6 +1632,10 @@ func _status_triggers(event: String, target, pos, extra: Dictionary) -> bool:
 			s.fired = int(s.get("fired", 0)) + 1
 			if tr.has("every") and int(s.fired) % maxi(int(Effects.num(tr.every, ctx, 1.0)), 1) != 0:
 				continue
+			if tr.has("chance"):
+				var chance := Effects.num(tr.chance, ctx, 1.0)
+				if chance <= 0.0 or randf() > chance:
+					continue
 			trigger_cds[key] = Effects.num(tr.get("cooldown", 0.0), ctx, 0.0)
 			_trigger_depth += 1
 			Effects.run(tr.get("effects"), ctx)
@@ -1729,7 +1798,15 @@ func check_buy(id: String) -> String:
 		return shop_closed_reason()
 	if level < int(it.min_level):
 		return "Requires level %d" % int(it.min_level)
+	if id == PrismaticAnvil.ID:
+		if not anvil_offers.is_empty():
+			return "Choose your pending Prismatic item first."
+		if PrismaticAnvil.pool(self).size() < 3:
+			return "Fewer than three eligible Prismatic items remain."
 	var p := price_for(id)
+	var rules := purchase_rules_error(id, p.uses)
+	if not rules.is_empty():
+		return rules
 	if it.rarity == "boots" and has_page_rune(8304) and not (rune_state.state.get("shoes", false) if rune_state != null else rune_shoes):
 		return "Magical Footwear: wait for your free boots"
 	var fee := 0 if gold >= p.cost else 50
@@ -1738,7 +1815,11 @@ func check_buy(id: String) -> String:
 		credit = 150.0 + 5.0 * floorf(world.time / 60.0)
 	if gold + credit + 0.01 < p.cost + (fee if credit > 0.0 and gold >= 0.0 else 0):
 		return "Not enough gold (%d needed)" % p.cost
-	var uses: Array = p.uses
+	return ""
+
+
+func purchase_rules_error(id: String, uses: Array, selecting := false) -> String:
+	var it: Dictionary = Game.items[id]
 	for s in ITEM_SLOTS:
 		var inst = items[s]
 		if inst == null or uses.has(s):
@@ -1750,6 +1831,9 @@ func check_buy(id: String) -> String:
 			return "You can only own one Mythic item"
 		if not (inst.id == id and it.stack > 1):
 			for g in it.groups:
+				if world.treeline != null and id != inst.id and id in ["hunters_machete", "hunters_talisman"] \
+						and inst.id in ["hunters_machete", "hunters_talisman"]:
+					continue
 				if other.groups.has(g):
 					return "You can only own one %s item" % str(g).replace("_", " ").capitalize()
 		if it.rarity == "boots" and other.rarity == "boots":
@@ -1758,6 +1842,8 @@ func check_buy(id: String) -> String:
 			return "You can only own %d of that" % it.limit
 	if _stack_slot(id) < 0 and _free_slot(uses) < 0:
 		return "Your inventory is full"
+	if not selecting and not anvil_offers.is_empty() and _stack_slot(id) < 0 and items.count(null) + uses.size() < 2:
+		return "One item slot is reserved for your Prismatic selection."
 	return ""
 
 
@@ -1794,6 +1880,11 @@ func buy(id: String) -> String:
 	if gold >= 0.0 and gold < p.cost:
 		gold -= 50.0
 	gold -= p.cost
+	if id == PrismaticAnvil.ID:
+		PrismaticAnvil.open(self)
+		world.fx("buy", {"v": net_id, "i": id})
+		trigger("buy", self, null, {"amount": float(p.cost)})
+		return ""
 	if rune_state != null and rune_state.has(8321) and Game.items[id].rarity == "legendary":
 		add_gold(Game.items[id].cost * 0.08)
 	var stack := _stack_slot(id)
@@ -1842,6 +1933,9 @@ func transform_item(slot: int, into: String) -> void:
 
 
 func _items_changed() -> void:
+	PrismaticItems.refresh(self)
+	if world.treeline != null:
+		TreelineItems.items_changed(self)
 	_rebuild_triggers()
 	_dynamic_stats = false
 	for inst in items:
@@ -1853,13 +1947,22 @@ func _items_changed() -> void:
 
 
 func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
-	if sion != null and sion.action != SionKit.IDLE:
+	if sion != null and (sion.action != SionKit.IDLE or sion.q_lock > 0.0):
 		return false
 	if attack_action_locked():
 		return false
 	var it = item_def(slot)
 	if it == null or it.active == null or has_status("stasis") or (dead and not it.active.get("while_dead", false)):
 		return false
+	if world.treeline != null and it.id == "timeworn_face_of_the_mountain" and tid in [0, net_id]:
+		var chosen: Champion
+		for ally: Champion in world.champions.values():
+			if ally != self and ally.team == team and not ally.dead and global_position.distance_to(ally.global_position) <= 600.0 \
+					and (chosen == null or ally.hp / ally.stats.max_hp < chosen.hp / chosen.stats.max_hp):
+				chosen = ally
+		if chosen != null:
+			tid = chosen.net_id
+			aim = chosen.global_position
 	if has_status("no_items") and not dead:   # e.g. Darkrai's W shadow form
 		return false
 	var inst: Dictionary = items[slot]
@@ -1894,6 +1997,7 @@ func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
 	if ab.targeting == "unit":
 		world.combat_reveal(self, ctx.target)
 	Effects.run(ab.effects, ctx)
+	ItemFx.emit(self, str(inst.id), "active", ctx.target)
 	if rune_state != null and (str(inst.id).ends_with("_potion") or str(inst.id).begins_with("elixir_")):
 		rune_state.sustain(0.0, true)
 	if ab.get("consume", false) and items[slot] == inst:
@@ -1901,11 +2005,14 @@ func use_item(slot: int, aim: Vector2, tid: int, approach := false) -> bool:
 		if inst.n <= 0 and it.charges <= 0:
 			items[slot] = null
 			_items_changed()
-	trigger("item_used", self, ctx.pos, {"cast_slot": ctx.item})
+	trigger("item_used", self, ctx.pos, {"cast_slot": ctx.item, "item_target": ctx.get("target", self)})
 	return true
 
 
 func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
+	for key in handicaps.get("stats", {}):
+		st[key] = float(st.get(key, 0.0)) + float(handicaps.stats[key])
+	mult.damage_mult = float(mult.get("damage_mult", 1.0)) * (1.0 + float(handicaps.get("damage_percent", 0.0)) / 100.0)
 	if world.urf:
 		st.ability_haste += 300.0
 		st.summoner_haste += 300.0
@@ -1920,7 +2027,7 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 		var it = Game.items.get(inst.id)
 		if it == null:
 			continue
-		if it.rarity == "legendary":
+		if it.rarity in ["legendary", "prismatic"]:
 			legendary += 1
 		elif it.rarity == "mythic":
 			mythic = it
@@ -1934,6 +2041,7 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 			var v = it.stats_mult[k]
 			var f: float = v if v is float else Effects.num(v, {"caster": self, "target": self, "rank": level}, 1.0)
 			mult[k] = float(mult.get(k, 1.0)) * (1.0 + (f - 1.0) * item_stat_mult)
+	PrismaticItems.extra_stats(self, st, mult)
 	if mythic != null and legendary > 0:
 		for k in mythic.mythic_stats:
 			var v = mythic.mythic_stats[k]
@@ -1943,6 +2051,9 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 				item_res[k] += add
 	if rune_state != null:
 		rune_state.stats(st, mult)
+	if world.treeline != null:
+		world.treeline.extra_stats(self, st, mult)
+		TreelineItems.extra_stats(self, st)
 	if hooks.has("item_stats"):
 		hooks.item_stats.call(self, st, mult, item_res)
 	for id in augments:
@@ -1959,12 +2070,15 @@ func _extra_stats(st: Dictionary, mult: Dictionary) -> void:
 		if sion.form == SionKit.ZOMBIE:
 			st.lifesteal += 1.0
 			st.hp_regen = 0.0
+		if sion.form == SionKit.ZOMBIE or sion.action in [SionKit.CHARGE, SionKit.LEAP]:
+			st.ghost = 1.0
 
 
 # -------------------------------------------------------------- summoners ---
 
 func summoner_def(i: int):
-	return Game.summoners.get(summoners[i]) if i >= 0 and i < summoners.size() else null
+	var spell = Game.summoners.get(summoners[i]) if i >= 0 and i < summoners.size() else null
+	return world.treeline.summoner(self, spell) if world.treeline != null and spell != null else spell
 
 
 func has_page_rune(id: int) -> bool:
@@ -1996,24 +2110,26 @@ func summoner_cooldown(i: int, ctx := {}) -> float:
 	return cd * 100.0 / (100.0 + maxf(stats.get("summoner_haste", 0.0), -50.0))
 
 
-## Summoner spells work while silenced or rooted - not while stunned (unless "while_cc", e.g.
-## Cleanse), dead (unless "while_dead"), knocked up or dashing, in stasis or channeling a summoner
-## spell. Instant ones (Flash...) also work while an ability charges or channels: the ability then
-## goes off from wherever you end up (see teleport()).
-func can_use_summoner(ab: Dictionary) -> bool:
+## Instant summoners work through most crowd control. Flash and channels cannot start while stunned.
+func can_use_summoner(ab: Dictionary, summoner_id := "") -> bool:
 	if has_status("no_summoners") and not dead:
 		return false
 	if dead:
 		return bool(ab.get("while_dead", false))
-	if attack_action_locked() or has_status("stasis") or forced != null:
+	if has_status("stasis"):
 		return false
-	if casting != null and (casting.has("summoner") or Effects.num(ab.cast_time, {"caster": self}, 0.0) > 0.0):
+	if summoner_id == "flash" and has_status("stun"):
 		return false
-	return not has_status("stun") or bool(ab.get("while_cc", false))
+	var channelled := Effects.num(ab.get("cast_time"), {"caster": self}, 0.0) > 0.0
+	if casting != null and channelled:
+		return false
+	if channelled and (forced != null or has_status("stun") or attack_action_locked() or has_status("busy")):
+		return false
+	return true
 
 
 func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
-	if sion != null and (sion.form != SionKit.ALIVE or not sion.action in [SionKit.IDLE, SionKit.SMASH]):
+	if sion != null and sion.form != SionKit.ALIVE:
 		return false
 	var sp = summoner_def(i)
 	if sp == null:
@@ -2023,13 +2139,17 @@ func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
 		casting = null
 		return false
 	var ab = summoner_ability(i)
-	if sion != null and sion.action == SionKit.SMASH and Effects.num(ab.cast_time, {"caster": self}, 0.0) > 0.0:
-		return false  # only instant spells (Flash) while Decimating Smash charges
+	if sion != null and (sion.action in [SionKit.SMASH, SionKit.STARTUP] or sion.e_lock > 0.0) \
+			and Content._moves_caster(ab.get("effects", [])):
+		return false
+	if sion != null and (sion.action != SionKit.IDLE or sion.q_lock > 0.0 or sion.e_lock > 0.0) \
+			and Effects.num(ab.cast_time, {"caster": self}, 0.0) > 0.0:
+		return false
 	var hex: bool = sp.id == "flash" and sum_cd[i] > 0.0 and rune_hexflash
 	if hex and (rune_state == null or not rune_state.ready(8306) or world.time - combat_t < 10):
 		return false
 	var is_recast: bool = ab != sp.active
-	if not can_use_summoner(ab) or (not is_recast and sum_cd[i] > 0.0):
+	if not can_use_summoner(ab, str(sp.id)) or (not is_recast and sum_cd[i] > 0.0):
 		return false
 	# Pinned (Stasis): Flash and other spells that move you don't work (and keep their cooldown).
 	if has_status("pin") and Content._moves_caster(ab.get("effects", [])):
@@ -2070,20 +2190,25 @@ func use_summoner(i: int, aim: Vector2, tid: int, approach := false) -> bool:
 		set_anim_lock(ANIM_CAST, ct)
 		start_action(ANIM_CAST, ACT_CHANNEL, ct)
 	else:
+		var displacement = forced
 		_run_summoner(ab, ctx)
+		if sp.id == "flash" and displacement != null and not bool(displacement.get("dash", false)) and forced == null:
+			forced = displacement
 	return true
 
 
 func _run_summoner(ab: Dictionary, ctx: Dictionary) -> void:
 	ctx.origin = global_position
 	world.fx("cast", {"p": global_position, "c": ctx.color, "v": net_id, "d": Vector2(ctx.dir).angle(), "s": "summoner"})
-	if ctx.summoner == "smite" and rune_state != null and rune_state.has(8360) and int(rune_state.state.get("swaps", 0)) >= 2:
+	if ctx.summoner == "smite" and world.treeline == null and rune_state != null and rune_state.has(8360) and int(rune_state.state.get("swaps", 0)) >= 2:
 		var upgraded: Array = ab.effects.duplicate(true)
 		for effect in upgraded:
 			if effect.get("type") == "damage": effect.amount = 900
 		Effects.run(upgraded, ctx)
 	else:
 		Effects.run(ab.effects, ctx)
+	if ctx.summoner == "smite" and world.treeline != null:
+		world.treeline.smite_used(self)
 	trigger("summoner", self, ctx.pos, {"cast_slot": str(ctx.summoner)})
 	if rune_state != null and not ctx.get("hexflash", false):
 		rune_state.used_summoner(int(ctx.summoner_slot))
@@ -2114,6 +2239,8 @@ func _tick_summoners(delta: float) -> void:
 			sum_cd[i] = maxf(sum_cd[i] - delta, 0.0)
 		var sp = summoner_def(i)
 		sum_recast[i] = sp != null and sp.recast != null and not find_status(sp.recast.status).is_empty()
+	if world.treeline != null:
+		world.treeline.tick_smite(self)
 
 
 # ---------------------------------------------------------------- trinket ---
@@ -2121,11 +2248,15 @@ func _tick_summoners(delta: float) -> void:
 ## Stealth Ward recharge: 210 seconds at an average champion level of 1 down to 120 at 18
 ## (League), shortened by item haste.
 func trinket_recharge() -> float:
+	if world.treeline != null:
+		return 90.0 * 100.0 / (100.0 + maxf(float(stats.get("item_haste", 0.0)), 0.0))
 	var base := {"oracle": [90.0, 60.0], "farsight": [198.0, 99.0]}.get(trinket_kind, [210.0, 120.0]) as Array
 	return lerpf(base[0], base[1], _average_level_progress()) * 100.0 / (100.0 + maxf(float(stats.get("item_haste", 0.0)), 0.0))
 
 
 func trinket_def() -> Dictionary:
+	if world.treeline != null:
+		return Treeline.SWEEPER
 	match trinket_kind:
 		"oracle":
 			return ORACLE
@@ -2141,6 +2272,10 @@ func trinket_max() -> int:
 ## Switches trinkets (in the shop, like League). The new one starts recharging (at most 60 seconds),
 ## except in the first 90 seconds of the game. Returns an error text, or "".
 func swap_trinket(kind: String) -> String:
+	if world.treeline != null:
+		return "" if kind == "sweeper" else "Twisted Treeline only allows Arcane Sweeper"
+	if kind == "sweeper":
+		return "Arcane Sweeper is exclusive to Twisted Treeline"
 	if not kind in TRINKET_KINDS or kind == trinket_kind:
 		return ""
 	if world.aram:
@@ -2187,8 +2322,17 @@ func _tick_trinket(delta: float) -> void:
 func use_trinket(aim: Vector2, approach := false) -> bool:
 	if dead or trinket_charges <= 0 or not aim.is_finite() or has_status("stasis") or forced != null or attack_action_locked():
 		return false
-	if sion != null and sion.action != SionKit.IDLE:
+	if sion != null and (sion.action != SionKit.IDLE or sion.q_lock > 0.0):
 		return false
+	if world.treeline != null:
+		if approach and _needs_approach(Treeline.SWEEPER, aim, 0):
+			return _queue_cast("trinket", 0, aim, 0, Treeline.SWEEPER)
+		var at := world.map.nearest_open(global_position + (aim - global_position).limit_length(800.0))
+		trinket_charges -= 1
+		_cancel_recall()
+		face(at)
+		world.treeline.sweep(self, at)
+		return true
 	if trinket_kind == "oracle":
 		trinket_charges -= 1
 		_cancel_recall()
@@ -2341,29 +2485,52 @@ func _recipe_has(parent: String, id: String) -> bool:
 	return false
 
 
-## Buys toward the first item of `plan` you don't own (the item, or its most expensive affordable
-## component) while gold allows. Returns the items that can't be bought at all (rules, not gold).
+## Finishes each legal goal directly when affordable; otherwise packs its missing components.
+## Permanent rule conflicts are skipped, but gold/slot shortages retain the ordered goal.
 ## `done` collects plan items bought completely: they aren't picked again in this pass even if a
 ## later item used them up (Sheen, then Lich Bane).
 func shop_toward(plan: Array, done: Array) -> Array:
 	var skip := []
-	for attempt in 8:
-		var goal := ""
-		for id in plan:
-			if not has_item(id) and Game.items.has(id) and not skip.has(id) and not done.has(id):
-				goal = id
-				break
-		if goal == "":
-			return skip
-		var step := _bot_step(goal)
-		var err := check_buy(goal) if step == "" else buy(step)
-		if err.begins_with("Not enough gold") or err.begins_with("Your inventory"):
-			return skip
-		if step == "" or err != "":
+	if not anvil_offers.is_empty() or not can_shop():
+		return skip
+	for value in plan:
+		var goal := str(value)
+		if has_item(goal) or built_into(goal) or done.has(goal):
+			continue
+		if not Game.items.has(goal) or not Game.items[goal].buyable:
+			_autobuy_problem(goal, "Item is unavailable.")
 			skip.append(goal)
-		elif step == goal:
-			done.append(goal)
+			continue
+		var rules := purchase_rules_error(goal, price_for(goal).uses)
+		if not rules.is_empty() and rules != "Your inventory is full":
+			_autobuy_problem(goal, rules)
+			skip.append(goal)
+			continue
+		_autobuy_issues.erase(goal)
+		for attempt in ITEM_SLOTS * 2:
+			if not anvil_offers.is_empty():
+				return skip
+			var step := _bot_step(goal)
+			if step.is_empty():
+				var reason := check_buy(goal)
+				if reason == "Your inventory is full" or reason.begins_with("Requires level") or reason.begins_with("Magical Footwear:"):
+					break
+				return skip
+			var err := buy(step)
+			if not err.is_empty():
+				world.fx("notice", {"peer": peer, "text": "Autobuy: " + err})
+				return skip
+			if step == goal:
+				done.append(goal)
+				break
 	return skip
+
+
+func _autobuy_problem(id: String, reason: String) -> void:
+	if _autobuy_issues.get(id, "") != reason:
+		_autobuy_issues[id] = reason
+		var name: String = Game.items[id].name if Game.items.has(id) else id
+		world.fx("notice", {"peer": peer, "text": "Autobuy skipped %s: %s" % [name, reason]})
 
 
 ## League's quick buy (right-click an item you can't afford yet): the parts of `id` you can buy
@@ -2371,7 +2538,7 @@ func shop_toward(plan: Array, done: Array) -> Array:
 ## components are counted as already built). Returns the item ids to buy, in buying order.
 func quick_buy_plan(id: String) -> Array:
 	var it = Game.items.get(id)
-	if it == null or it.from.is_empty():
+	if it == null or it.from.is_empty() or not check_buy_rules(id):
 		return []
 	var root := _missing_parts(id, [])
 	var free := items.count(null)
@@ -2389,8 +2556,11 @@ func quick_buy_plan(id: String) -> Array:
 func quick_buy(id: String) -> Array:
 	var bought := []
 	for part in quick_buy_plan(id):
-		if buy(part) == "":
-			bought.append(part)
+		var error := buy(part)
+		if not error.is_empty():
+			world.fx("notice", {"peer": peer, "text": error})
+			break
+		bought.append(part)
 	return bought
 
 
@@ -2444,8 +2614,10 @@ func _part_options(nodes: Array, budget: int) -> Array:
 
 ## check_buy() without the gold check: whether you could own `id` (level, unique groups...).
 func check_buy_rules(id: String) -> bool:
-	var err := check_buy(id)
-	return err == "" or err.begins_with("Not enough gold") or err.begins_with("Your inventory")
+	if not Game.items.has(id) or not Game.items[id].buyable or level < int(Game.items[id].min_level):
+		return false
+	var err := purchase_rules_error(id, price_for(id).uses)
+	return err.is_empty() or err == "Your inventory is full"
 
 
 ## "mage", "marksman" or "bruiser" - for bot builds, the recommended build, default summoners and
@@ -2489,8 +2661,7 @@ static func _count_word(text: String, word: String) -> int:
 
 ## A character's curated builds ("rules": {"builds": {"AD": [item ids], "AP": [...]}}), in JSON order.
 static func curated_builds(d: Dictionary) -> Dictionary:
-	var rr = d.get("rules")
-	return rr.builds if rr is Dictionary and rr.get("builds") is Dictionary else {}
+	return ChampionPresets.builds(d)
 
 
 ## The character's curated build (`pick`: which of its "builds", in JSON order), else its preset build
@@ -2500,6 +2671,8 @@ static func recommended_build(d: Dictionary, shuffle := false, pick := 0) -> Arr
 	var curated := curated_builds(d)
 	if not curated.is_empty():
 		var names := curated.keys()
+		if shuffle:
+			pick = randi() % mini(3, names.size())
 		var list = curated[names[clampi(pick, 0, names.size() - 1)]]
 		var out := []
 		if list is Array:
@@ -2556,11 +2729,12 @@ static func recommended_build(d: Dictionary, shuffle := false, pick := 0) -> Arr
 
 # ------------------------------------------------------------------- gold ---
 
-func add_gold(amount: float, at = null) -> void:
+func add_gold(amount: float, at = null, source := "other") -> void:
 	if amount == 0.0 or puppet:
 		return
 	if amount > 0.0:
 		amount *= 1.0 + gold_gain
+		world.economy.gold_earned(self, amount, source)
 	gold = gold + amount if gold < 0.0 and amount >= 0.0 else maxf(gold + amount, 0.0)
 	if amount >= 1.0 and at is Vector2:
 		world.fx("gold", {"peer": peer, "p": at, "a": amount})
@@ -2569,7 +2743,7 @@ func add_gold(amount: float, at = null) -> void:
 func cheat(what: String) -> void:
 	match what:
 		"level":
-			if level < MAX_LEVEL:
+			if level < max_level():
 				xp = 0.0
 				_level_up()
 		"gold":
@@ -2605,7 +2779,7 @@ func _think(delta: float) -> void:
 			return
 		var surge := find_status(SionKit.SURGE)
 		if not surge.is_empty():
-			surge.add.move_speed_bonus = 0.5 * float(surge.time) / 2.5
+			surge.add.move_speed_bonus = SionKit.surge_bonus(float(surge.time))
 			stats_dirty = true
 	else:
 		_tick_homeguard()
@@ -2698,7 +2872,7 @@ func _think(delta: float) -> void:
 			attack_target = t
 			if global_position.distance_to(t.global_position) > attack_reach(t):
 				sion.death_surge()
-	elif is_bot and (sion == null or sion.action == SionKit.IDLE):
+	elif is_bot and (sion == null or (sion.action == SionKit.IDLE and sion.q_lock <= 0.0)):
 		_bot().tick(delta)
 	if pending_cast != null:
 		_tick_pending_cast(delta)
@@ -2718,6 +2892,9 @@ func _think(delta: float) -> void:
 
 
 func _tick_items(delta: float) -> void:
+	PrismaticItems.tick(self)
+	if world.treeline != null:
+		TreelineItems.tick(self, delta)
 	for k in trigger_cds:
 		trigger_cds[k] -= delta
 	var home := -1.0
@@ -2735,14 +2912,19 @@ func _tick_items(delta: float) -> void:
 
 
 func _act(delta: float) -> void:
+	if not find_status("puppeteer_berserk").is_empty():
+		super._act(delta)
+		return
 	# A character kit can drive the movement itself: its "move" hook sets velocity and returns true
 	# (Darkrai's W: a glide with momentum toward the cursor). Move orders are then ignored.
 	if hooks.has("move") and bool(hooks.move.call(self, delta)):
 		return
-	if sion != null and sion.action != SionKit.IDLE:
+	if sion != null and (sion.action != SionKit.IDLE or sion.q_lock > 0.0 or sion.e_lock > 0.0):
 		velocity = Vector2.ZERO
 		if sion.action == SionKit.CHARGE:
 			sion.rush(delta)
+		elif sion.action == SionKit.LEAP:
+			sion.leap_tick(delta)
 		return
 	if (casting != null and not _zeri_nova_casting()) or recall_timer > 0.0 or has_status("stasis"):
 		velocity = Vector2.ZERO
@@ -2790,18 +2972,37 @@ func _zeri_nova_casting() -> bool:
 
 
 func can_attack() -> bool:
-	return (sion == null or sion.action == SionKit.IDLE) and not _zeri_nova_casting() and charging == null and super.can_attack()
+	return (sion == null or (sion.action == SionKit.IDLE and sion.q_lock <= 0.0 and sion.e_lock <= 0.0
+		and not sion.combat_attack_lock())) \
+		and not _zeri_nova_casting() and charging == null and super.can_attack()
 
 
 func crowd_control_immune() -> bool:
-	return sion != null and sion.action == SionKit.CHARGE
+	return (sion != null and sion.action in [SionKit.CHARGE, SionKit.LEAP]) or float(stats.get("cc_immune", 0.0)) > 0.0
 
 
 func land_attack(t, dmg: float, crit := false, a = null, pierce := false, shot_dir := Vector2.ZERO) -> void:
-	if sion != null and sion.form == SionKit.ZOMBIE and is_instance_valid(t) and not t.is_ward and not t.is_structure:
-		var bonus: float = t.stats.max_hp * 0.10
-		dmg += bonus if t.is_champion else minf(bonus, 75.0)
+	var bonus := 0.0
+	if sion != null and sion.form == SionKit.ZOMBIE and is_instance_valid(t) and not t.is_ward \
+			and not (t is Tower and not t.is_inhibitor and not t.is_nexus):
+		bonus = t.stats.max_hp * 0.10
+		bonus = bonus if t.is_champion else minf(bonus, 75.0)
+	if sion != null:
+		sion.lifesteal_heal = true
 	super.land_attack(t, dmg, crit, a, pierce, shot_dir)
+	if sion != null:
+		sion.lifesteal_heal = false
+	if bonus > 0.0 and is_instance_valid(t) and not t.dead:
+		t.take_damage(bonus, self, "physical", {"proc": true, "vfx": "none", "col": SionKit.IMPACT_COLOR})
+
+
+func heal(amount: float, _source = null, show := true, convert := true) -> float:
+	if sion != null and sion.form == SionKit.ZOMBIE and not sion.lifesteal_heal:
+		var boost := float(stats.get("heal_received", 0.0))
+		if world.treeline != null and has_item("spirit_visage"):
+			boost += 0.3
+		amount *= maxf(boost, 0.0) / maxf(1.0 + boost, 0.01)
+	return super.heal(amount, _source, show, convert)
 
 
 func attack_reach(t) -> float:
@@ -2810,13 +3011,20 @@ func attack_reach(t) -> float:
 	return super.attack_reach(t)
 
 
-## League's turret rule: unmodified basic attacks hit structures for AD + 60% AP (no crits, see
-## perform_attack), as magic damage when 60% AP beats bonus AD - so AP champions can siege too.
+## Rift uses the pre-13.10 rule: base AD + max(bonus AD, 60% AP), without crits.
 func attack_damage_against(t) -> float:
 	var dmg := super.attack_damage_against(t)
 	if t is Unit and t.is_structure:
-		dmg += 0.6 * float(stats.ability_power)
+		if world.map.data.get("historical_economy", false):
+			dmg = float(base_stats.attack_damage) + maxf(dmg - float(base_stats.attack_damage), 0.6 * float(stats.ability_power))
+		else:
+			dmg += 0.6 * float(stats.ability_power)
 	return dmg
+
+
+## Read-only next-hit evaluation, including guaranteed on-hits but never random crits.
+func minion_attack_damage(t: Minion) -> float:
+	return MinionAttackPreview.new(self, t).damage()
 
 
 func attack_damage_type(t, ad: Dictionary) -> String:
@@ -2830,6 +3038,8 @@ func attack_windup_ratio() -> float:
 
 
 func _finish_attack_speed(st: Dictionary) -> void:
+	if world.treeline != null:
+		world.treeline.final_stats(self, st)
 	if sion != null and sion.form == SionKit.ZOMBIE:
 		st.attack_speed = 1.75
 		return
@@ -2929,16 +3139,22 @@ func _interrupted() -> void:
 		clear_windup()
 
 
+func max_level() -> int:
+	return 18 if world != null and world.treeline != null else MAX_LEVEL
+
+
 func gain_xp(amount: float) -> void:
-	if level >= MAX_LEVEL:
+	if level >= max_level():
 		return
 	xp += amount
-	while level < MAX_LEVEL and xp >= xp_to_next():
+	while level < max_level() and xp >= xp_to_next():
 		xp -= xp_to_next()
 		_level_up()
 
 
 func xp_to_next() -> float:
+	if world.treeline != null and level <= Treeline.XP.size():
+		return Treeline.XP[level - 1]
 	return 280.0 + 100.0 * (level - 1)
 
 
@@ -2947,6 +3163,8 @@ func _level_up() -> void:
 	if level <= SKILL_POINT_LEVELS:
 		skill_points += 1
 	var growth := 0.65 + 0.035 * level
+	if def.get("rules") is Dictionary and bool(def.rules.get("linear_growth", false)):
+		growth = 1.0
 	if char_id not in ["zeri", "sion"] or level <= 18:
 		for k in def.per_level:
 			base_stats[k] = float(base_stats.get(k, 0.0)) + def.per_level[k] * growth
@@ -2974,8 +3192,17 @@ func die(killer = null) -> void:
 		damagers.clear()
 		last_champion_hit = null
 		sion.form = SionKit.ALIVE
-		world.fx("death", {"p": global_position, "r": radius, "c": color, "k": kind, "v": net_id})
+		sion.crumbled = true
+		sion.fx("z_crumble")
+		death_fx(killer)
 		return
+	if sion != null and not dead:
+		var furnace := sion.shield() if recasts.has("w") else {}
+		if not furnace.is_empty() and furnace.amount > 0.0:
+			var wab: Dictionary = def.abilities.w.recast
+			sion.detonate(wab, _make_ctx(wab, global_position, 0))
+		if sion.action in [SionKit.CHARGE, SionKit.LEAP]:
+			sion.end_rush("death")
 	super.die(killer)
 
 
@@ -2993,6 +3220,7 @@ func _update_statuses(delta: float) -> void:
 		_close_recast("w")
 	elif not furnace.is_empty() and furnace.amount <= 0.0 and recasts.has("w"):
 		_close_recast("w")
+		sion.fx("w_break")
 
 
 func _tick_homeguard() -> void:
@@ -3080,7 +3308,7 @@ func net_state() -> PackedFloat32Array:
 	var f := flags
 	if recall_timer > 0.0:
 		f |= F_RECALL
-	if casting != null or (sion != null and sion.action == SionKit.SMASH):
+	if casting != null or (sion != null and sion.action in [SionKit.SMASH, SionKit.STARTUP]):
 		f |= F_CAST
 	if energy >= 100.0 and trig_by_event.has("energized"):
 		f |= F_ENERGIZED
@@ -3112,7 +3340,8 @@ func net_state() -> PackedFloat32Array:
 	if char_id == "zeri":
 		s.append(zeri_charge)
 	if sion != null:
-		s.append_array([sion.form, sion.action, float(sion.surge_used), sion.bonus_health, sion.rise_left, sion.elapsed])
+		s.append_array([sion.form, sion.action, float(sion.surge_used), sion.bonus_health, sion.rise_left, sion.elapsed,
+			float(sion.crumbled)])
 	var spell_codes := Game.summoners.keys()
 	spell_codes.sort()
 	for i in 2:
@@ -3132,6 +3361,7 @@ func net_state() -> PackedFloat32Array:
 	for k in SLOTS:
 		s.append(1.0 if empowered[k] else 0.0)
 	s.append(passive_display)
+	s.append(shutdown_gold)
 	s.append_array(_ext_state())
 	return s
 
@@ -3156,6 +3386,8 @@ func _ext_state() -> PackedFloat32Array:
 		s.append_array([names.find(selected[slot]), lockout[slot], lockout_total[slot]])
 		for v in names:
 			s.append_array([banks[slot][v], bank_total[slot][v]])
+	if world.treeline != null:
+		s.append(float(treeline_item_state.get("smite_charges", 1)))
 	return s
 
 
@@ -3185,6 +3417,8 @@ func _apply_ext_state(s: PackedFloat32Array, o: int) -> void:
 			banks[slot][v] = s[o]
 			bank_total[slot][v] = s[o + 1]
 			o += 2
+	if world.treeline != null and o < s.size():
+		treeline_item_state.smite_charges = int(s[o])
 
 
 ## Seconds left on Crest of Insight, Crest of Cinders, Hand of Baron and Aspect of the Elder.
@@ -3307,14 +3541,15 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 	if char_id == "zeri" and o + JUNGLE_BUFFS.size() < s.size():
 		zeri_charge = s[o + JUNGLE_BUFFS.size()]
 	o += JUNGLE_BUFFS.size() + (1 if char_id == "zeri" else 0)
-	if sion != null and o + 6 <= s.size():
+	if sion != null and o + 7 <= s.size():
 		sion.form = int(s[o])
 		sion.action = int(s[o + 1])
 		sion.surge_used = s[o + 2] > 0.5
 		sion.bonus_health = s[o + 3]
 		sion.rise_left = s[o + 4]
 		sion.elapsed = s[o + 5]
-		o += 6
+		sion.crumbled = s[o + 6] > 0.5
+		o += 7
 	if o + 6 <= s.size():
 		var spell_codes := Game.summoners.keys()
 		spell_codes.sort()
@@ -3346,7 +3581,9 @@ func apply_net_state(s: PackedFloat32Array) -> void:
 		for i in 4:
 			empowered[SLOTS[i]] = s[o + 1 + i] > 0.5
 		passive_display = s[o + 5]
-	_apply_ext_state(s, o + 6)
+	if o + 6 < s.size():
+		shutdown_gold = s[o + 6]
+	_apply_ext_state(s, o + 7)
 	if changed:
 		_rebuild_triggers()
 
@@ -3460,15 +3697,7 @@ func _bot() -> BotBrain:
 
 ## Next thing to buy toward item `id`: the item itself, or its most expensive affordable component.
 func _bot_step(id: String) -> String:
-	if price_for(id).cost <= gold and check_buy(id) == "":
+	if check_buy(id).is_empty():
 		return id
-	var best := ""
-	var best_cost := 0
-	for c in Game.items[id].from:
-		if has_item(c):
-			continue
-		var s := _bot_step(c)
-		if s != "" and int(Game.items[s].cost) > best_cost:
-			best = s
-			best_cost = int(Game.items[s].cost)
-	return best
+	var parts := quick_buy_plan(id)
+	return str(parts[0]) if not parts.is_empty() else ""

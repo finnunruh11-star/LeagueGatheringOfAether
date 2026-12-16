@@ -29,7 +29,10 @@ func _process(delta: float) -> void:
 		var u = Game.world.entities.get(int(d.follow))
 		if is_instance_valid(u) and u is Node2D:
 			d.pos = u.global_position
-	queue_redraw()
+	if is_instance_valid(Game.world):
+		visible = Game.world._fx_visible(kind, d)
+	if visible:
+		queue_redraw()
 
 
 func _enemy_telegraph() -> bool:
@@ -40,6 +43,13 @@ func _draw() -> void:
 	var p := t / dur
 	var col: Color = d.get("color", Color.WHITE)
 	match kind:
+		"emote":
+			var fade := minf(1.0, (1.0 - p) * 4.0)
+			draw_circle(d.pos, 22.0, Color("101b29", fade))
+			draw_arc(d.pos, 22.0, 0, TAU, 36, Color(col, fade), 3.0, true)
+			for side in [-1, 1]:
+				draw_circle(d.pos + Vector2(side * 7, -5), 3, Color(col, fade))
+			draw_arc(d.pos + Vector2(0, -3), 12, 0.2, PI - 0.2, 20, Color(col, fade), 3, true)
 		"ring":
 			var r: float = d.get("radius", 50.0)
 			draw_arc(d.pos, r * (0.4 + 0.6 * p), 0, TAU, 48, Color(col, 1.0 - p), 4.0, true)

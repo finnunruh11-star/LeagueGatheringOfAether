@@ -13,25 +13,31 @@ var _compacting_shown := 100
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = UiKit.theme()
-	var bg := ColorRect.new()
-	bg.color = Color(0.07, 0.09, 0.12)
+	var bg := UiKit.Backdrop.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color("07131cf2"), UiKit.GOLD.darkened(0.15)))
+	center.add_child(panel)
 	var v := VBoxContainer.new()
-	v.custom_minimum_size = Vector2(560, 0)
+	v.custom_minimum_size = Vector2(580, 0)
 	v.add_theme_constant_override("separation", 12)
-	center.add_child(v)
+	panel.add_child(v)
 
 	var title := Label.new()
 	title.text = "CusOba"
 	title.add_theme_font_size_override("font_size", 64)
+	title.add_theme_color_override("font_color", UiKit.GOLD.lightened(0.2))
+	title.add_theme_color_override("font_shadow_color", Color("03090f"))
+	title.add_theme_constant_override("shadow_offset_y", 4)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
 	var sub := Label.new()
-	sub.text = "Custom MOBA Sandbox"
+	sub.text = "C U S T O M   M O B A   S A N D B O X"
+	sub.add_theme_font_size_override("font_size", 13)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.modulate = Color(1, 1, 1, 0.6)
 	v.add_child(sub)
@@ -44,7 +50,10 @@ func _ready() -> void:
 	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_edit)
 
-	UiKit.button(v, "Practice (offline, add bots in the lobby)", _practice)
+	var play_button := UiKit.button(v, "PRACTICE  /  PLAY WITH BOTS", _practice)
+	play_button.custom_minimum_size.y = 48
+	play_button.add_theme_font_size_override("font_size", 20)
+	play_button.add_theme_stylebox_override("normal", UiKit.panel_style(Color("153944"), UiKit.GOLD))
 	row = UiKit.row(v)
 	UiKit.button(row, "Host game", _host).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UiKit.label(row, "Port", 50)

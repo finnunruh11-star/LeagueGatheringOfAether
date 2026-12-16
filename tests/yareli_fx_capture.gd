@@ -97,8 +97,9 @@ func _ready() -> void:
 		cmd.merge({"bots_blue": "2", "bots_red": "2", "blue_char": "hackan,lilly", "red_char": "yareli", "bot_difficulty": "normal"}, true)
 	Game.cmdline = cmd
 	add_child(load("res://scenes/main.tscn").instantiate())
-	await frames(50)
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null:
+		return
 	y = world.local_champion
 	for c in world.champions.values():
 		_boost(c)

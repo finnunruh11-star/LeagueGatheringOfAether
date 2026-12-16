@@ -141,6 +141,10 @@ static func usable(sprite_info) -> bool:
 	return enabled() and sprite_info is Dictionary and sprite_info.get("model") is Dictionary
 
 
+static func prepare(sprite_info) -> bool:
+	return not usable(sprite_info) or _template(sprite_info.model) != null
+
+
 ## Frees the models read so far (they are kept outside the scene tree).
 static func clear() -> void:
 	for key in _templates:
@@ -328,7 +332,7 @@ static func _template(m: Dictionary):
 	var def = Game.characters.get(key)
 	if not (def is Dictionary):
 		return null
-	var bytes = def.pack.files.get(m.glb)
+	var bytes := Content.file_bytes(def.pack, str(m.glb))
 	# A reloaded character brings new files: the scene is kept with the bytes it was made from.
 	if _templates.has(key) and _templates[key].bytes == bytes:
 		return _templates[key].scene

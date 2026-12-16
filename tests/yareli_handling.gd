@@ -39,8 +39,9 @@ func _ready() -> void:
 	Content.wait_for_sprites = true
 	Game.cmdline = {"auto": "practice", "map": map_id, "char": "yareli", "compact": "0", "fog": "0"}
 	add_child(load("res://scenes/main.tscn").instantiate())
-	await frames(36)
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null:
+		return
 	y = world.local_champion
 	Engine.physics_ticks_per_second = 60 * rate
 	Engine.time_scale = float(rate)

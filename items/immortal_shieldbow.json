@@ -1,7 +1,7 @@
 {
   "name": "Immortal Shieldbow",
   "cost": 3000,
-  "rarity": "legendary",
+  "rarity": "mythic",
   "from": [
     "pickaxe",
     "cloak_of_agility",
@@ -20,6 +20,7 @@
     "crit_chance": 0.2,
     "lifesteal": 0.1
   },
+  "mythic_stats": {"attack_damage": 5, "max_hp": 50},
   "description": "",
   "passives": [
     {

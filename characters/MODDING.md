@@ -1,7 +1,7 @@
 # Making characters
 
 Every folder in `characters/` that contains a `character.json` is a playable character.
-Copy an existing folder (e.g. `sir_bonk`), rename it, edit the JSON, then press
+Copy an existing folder (e.g. `fih`), rename it, edit the JSON, then press
 **Reload content** in the main menu (or restart). Problems (typos, unknown effect types,
 bad JSON) are listed on the menu/lobby screen with the file and line.
 
@@ -77,7 +77,8 @@ Percent stats are fractions (`0.3` = 30%). Regen is per second.
 | `max_hp`, `hp_regen` | 650, 1.5 | `hp_regen_percent` adds a % of base regen (items) |
 | `max_mana`, `mana_regen` | 0, 0 | **0 mana = manaless**: abilities are free. `mana_regen_percent` like above |
 | `attack_damage`, `ability_power` | 60, 0 | |
-| `attack_speed` | 0.8 | base attacks/second. `bonus_attack_speed` (items, 0.3 = +30%) multiplies it; capped at `attack_speed_cap` 2.5 |
+| `attack_speed` | 0.8 | base attacks/second; final = base + `attack_speed_ratio` * `bonus_attack_speed`, capped at `attack_speed_cap` 2.5 |
+| `attack_speed_ratio` | base AS | attacks/second gained per +100% bonus attack speed; defaults to the character's original base AS, independently of later flat AS changes |
 | `attack_range` | 125 | melee ~70-125, ranged ~450-550 |
 | `move_speed` / `move_speed_bonus` | 330 / 0 | flat world units/s / percent. Positive raw speeds below 220 and speeds above 415 are soft-capped; zero stays zero. |
 | `armor`, `magic_resist` | 20, 30 | reduce physical / magic damage (100 = half). True damage ignores both |
@@ -657,6 +658,11 @@ stand-in sounds). The ability numbers are on the effects themselves: `link_step`
 `link_shot` (beams, the Light Arrow, ice shards). Props come from `characters/link/props/props.json`
 (`LinkVisuals.draw_prop`), with drawn stand-ins when they are missing.
 
+**New champion checklist:** set `"rules": {"class": "mage"}` (or `marksman`, `assassin`, `bruiser`,
+`tank`, `support`) for item recommendations and bots; review the suggested items in the shop.
+Bundled champions may instead be categorized in `BotKit.CLASSES`. An optional curated `build` or
+`rules.builds` gives the advisor a more specific core; otherwise it uses the class and stats.
+
 Roster rules (engine, any character): `"builds": {"AD Skirmisher": [item ids], "AP Hero of Magic": [...]}` are
 curated builds: the shop's recommended build uses the first and offers a choice between them (unknown items
 are skipped); `"bot_pick": false` keeps random bots (and ARAM bot cards) from ever getting the character.
@@ -867,15 +873,19 @@ ability (targeting, range, `cooldown`, `effects`, `requires`, `cast_time`, `star
   "cooldown": 180,                  // seconds (or an expression, e.g. "360 if time < 600 else 330")
   "targeting": "unit", "range": 600,
   "requires": "t_champion",         // checked before the cooldown starts
-  "while_cc": false,                // true: usable while stunned (Cleanse)
+  "while_cc": false,                // legacy hint; instant summoners work through crowd control
   "while_dead": false,
   "bot": "kill",                    // how bots use it (below)
   "effects": [ ... ],
   "recast": { "name": "Dash", "status": "snowball_dash", "targeting": "self", "effects": [ ... ] }
 }
 ```
-- Summoner spells work while silenced or rooted, not while stunned (unless `while_cc`), dashing or
-  knocked up. Inside them `rank` and `level` are your level; `src_slot` is `"summoner"`.
+- Most instant summoner spells work during attacks and crowd control, including suppression and displacement.
+  Flash cannot be used while stunned or suppressed.
+  They remain blocked by stasis and explicit `no_summoners`; movement effects are blocked by `pin`.
+  Channelled summoners cannot start during stun, suppression, forced movement, another channel or
+  attack/busy locks.
+  Inside them `rank` and `level` are your level; `src_slot` is `"summoner"`.
 - `recast`: while you have the status `status` (give it with a `buff` in the main spell, e.g. when a
   projectile hits), the slot casts the recast instead. The recast has no cooldown of its own -
   remove the status in its effects. See `mark.json` (ARAM snowball).
@@ -892,7 +902,7 @@ Test them with the item test harness: `--summoners=flash,ignite --steps=sum:0,su
 ## Testing items
 ```
 godot --headless --path . -- --auto=practice --map=arena --itemtest=kraken_slayer,sheen
-    [--char=gizmo] [--enemy=sir_bonk] [--ally=mender] [--enemy_items=thornmail] [--level=11]
+    [--char=gizmo] [--enemy=honk_lord] [--ally=mender] [--enemy_items=thornmail] [--level=11]
     [--steps=attack:4,cast:q,item:0,hurt:300,hurtm:300,enemy_attack:3,lowhp,kill,move:400,home,buy:boots,wait:2,stats]
 ```
 prints every damage/heal/status/proc with the item that caused it. All steps are listed at the top of
@@ -920,13 +930,14 @@ Without a sprite you get a colored circle. Options:
 Only `idle` is required. See `honk_lord/` for a working example.
 
 Sheets (PNG or WebP) are not loaded until a match needs the character, and then in the background, so a big set
-of sheets doesn't slow the game's start. The game also keeps a compressed copy of each sheet for the graphics
+of sheets doesn't slow startup. Selected sheets are prepared on the post-select loading screen, before
+anyone can play. Small explicit portraits are preferable for the lobby; otherwise a symbol/cached preview
+is used without decoding the idle sheet. The game can keep compressed copies for the graphics
 card (README, "Loading"): nothing to do for you, but leave a pixel or two of empty space between frames so
 neighbours don't bleed into each other.
 
 ### Directional sheets, more animations and transitions
-Sir Bonk (`sir_bonk/`) uses an 8-direction sheet set made from the "2D HD Character Knight" pack
-(`2D HD Character Knight/build_sir_bonk.py` crops and packs it). The extra options:
+Clorinde uses an 8-direction sheet set. The extra options for directional sheets:
 
 ```jsonc
 "sprite": {

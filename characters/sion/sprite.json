@@ -1,0 +1,386 @@
+{
+ "directions": 8,
+ "offset": [
+  0,
+  34
+ ],
+ "filter": "linear",
+ "blend": 0.12,
+ "top": 111,
+ "scale": 1.622,
+ "animations": {
+  "idle": {
+   "sheet": "sprites/idle.webp",
+   "frame_width": 218,
+   "frame_height": 185,
+   "frames": 16,
+   "fps": 8.73,
+   "anchor": [
+    94,
+    117
+   ]
+  },
+  "fidget": {
+   "sheet": "sprites/fidget.webp",
+   "frame_width": 292,
+   "frame_height": 250,
+   "frames": 40,
+   "fps": 5.13,
+   "anchor": [
+    132,
+    154
+   ]
+  },
+  "walk": {
+   "sheet": "sprites/walk.webp",
+   "frame_width": 217,
+   "frame_height": 195,
+   "frames": 14,
+   "fps": 12.0,
+   "anchor": [
+    101,
+    118
+   ],
+   "speed": 250
+  },
+  "run": {
+   "sheet": "sprites/run.webp",
+   "frame_width": 216,
+   "frame_height": 189,
+   "frames": 14,
+   "fps": 15.56,
+   "anchor": [
+    97,
+    115
+   ],
+   "speed": 345
+  },
+  "attack": [
+   {
+    "sheet": "sprites/attack.webp",
+    "frame_width": 388,
+    "frame_height": 329,
+    "frames": 16,
+    "fps": 15.0,
+    "anchor": [
+     182,
+     193
+    ],
+    "hit": 7,
+    "strike": 4
+   },
+   {
+    "sheet": "sprites/attack2.webp",
+    "frame_width": 330,
+    "frame_height": 283,
+    "frames": 16,
+    "fps": 15.0,
+    "anchor": [
+     157,
+     165
+    ],
+    "hit": 7,
+    "strike": 4
+   },
+   {
+    "sheet": "sprites/attack3.webp",
+    "frame_width": 357,
+    "frame_height": 311,
+    "frames": 16,
+    "fps": 15.0,
+    "anchor": [
+     154,
+     203
+    ],
+    "hit": 7,
+    "strike": 4
+   }
+  ],
+  "cast_q": {
+   "sheet": "sprites/cast_q.webp",
+   "frame_width": 357,
+   "frame_height": 319,
+   "frames": 24,
+   "fps": 11.5,
+   "anchor": [
+    155,
+    209
+   ],
+   "hit": 23
+  },
+  "cast_q_recast": {
+   "sheet": "sprites/cast_q_recast.webp",
+   "frame_width": 387,
+   "frame_height": 331,
+   "frames": 8,
+   "fps": 20.0,
+   "hit": 1,
+   "anchor": [
+    168,
+    211
+   ]
+  },
+  "cast_w": {
+   "sheet": "sprites/cast_w.webp",
+   "frame_width": 270,
+   "frame_height": 233,
+   "frames": 8,
+   "fps": 20.0,
+   "hit": 3,
+   "anchor": [
+    119,
+    147
+   ]
+  },
+  "cast_e": {
+   "sheet": "sprites/cast_e.webp",
+   "frame_width": 296,
+   "frame_height": 238,
+   "frames": 12,
+   "fps": 20.0,
+   "anchor": [
+    140,
+    133
+   ],
+   "hit": 5
+  },
+  "cast_r_recast": {
+   "sheet": "sprites/cast_r_recast.webp",
+   "frame_width": 290,
+   "frame_height": 250,
+   "frames": 10,
+   "fps": 20.0,
+   "hit": 3,
+   "anchor": [
+    136,
+    149
+   ]
+  },
+  "stun": {
+   "sheet": "sprites/stun.webp",
+   "frame_width": 222,
+   "frame_height": 189,
+   "frames": 16,
+   "fps": 8.73,
+   "anchor": [
+    97,
+    120
+   ]
+  },
+  "channel": {
+   "sheet": "sprites/channel.webp",
+   "frame_width": 227,
+   "frame_height": 200,
+   "frames": 12,
+   "fps": 12.0,
+   "anchor": [
+    94,
+    136
+   ],
+   "loop": true
+  },
+  "recall": {
+   "sheet": "sprites/recall.webp",
+   "frame_width": 281,
+   "frame_height": 269,
+   "frames": 48,
+   "fps": 5.42,
+   "anchor": [
+    109,
+    192
+   ],
+   "loop": false
+  },
+  "death": {
+   "sheet": "sprites/death.webp",
+   "frame_width": 252,
+   "frame_height": 205,
+   "frames": 30,
+   "fps": 18.56,
+   "anchor": [
+    121,
+    113
+   ]
+  }
+ },
+ "forms": {
+  "charge": {
+   "idle": {
+    "sheet": "sprites/charge.webp",
+    "frame_width": 251,
+    "frame_height": 210,
+    "frames": 16,
+    "fps": 8.0,
+    "anchor": [
+     112,
+     129
+    ],
+    "speed": 345
+   },
+   "walk": {
+    "sheet": "sprites/charge.webp",
+    "frame_width": 251,
+    "frame_height": 210,
+    "frames": 16,
+    "fps": 8.0,
+    "anchor": [
+     112,
+     129
+    ],
+    "speed": 345
+   },
+   "run": {
+    "sheet": "sprites/charge.webp",
+    "frame_width": 251,
+    "frame_height": 210,
+    "frames": 16,
+    "fps": 8.0,
+    "anchor": [
+     112,
+     129
+    ],
+    "speed": 345
+   }
+  },
+  "zombie": {
+   "idle": {
+    "sheet": "sprites/zombie_idle.webp",
+    "frame_width": 172,
+    "frame_height": 151,
+    "frames": 14,
+    "fps": 8.4,
+    "anchor": [
+     71,
+     100
+    ]
+   },
+   "walk": {
+    "sheet": "sprites/zombie_run.webp",
+    "frame_width": 198,
+    "frame_height": 174,
+    "frames": 12,
+    "fps": 15.0,
+    "anchor": [
+     80,
+     117
+    ],
+    "speed": 345
+   },
+   "run": {
+    "sheet": "sprites/zombie_run.webp",
+    "frame_width": 198,
+    "frame_height": 174,
+    "frames": 12,
+    "fps": 15.0,
+    "anchor": [
+     80,
+     117
+    ],
+    "speed": 345
+   },
+   "attack": [
+    {
+     "sheet": "sprites/zombie_attack.webp",
+     "frame_width": 217,
+     "frame_height": 187,
+     "frames": 12,
+     "fps": 13.75,
+     "anchor": [
+      96,
+      117
+     ],
+     "hit": 5
+    },
+    {
+     "sheet": "sprites/zombie_attack2.webp",
+     "frame_width": 221,
+     "frame_height": 193,
+     "frames": 12,
+     "fps": 13.75,
+     "anchor": [
+      97,
+      121
+     ],
+     "hit": 7
+    }
+   ],
+   "cast": {
+    "sheet": "sprites/zombie_dash.webp",
+    "frame_width": 201,
+    "frame_height": 181,
+    "frames": 12,
+    "fps": 13.75,
+    "anchor": [
+     83,
+     120
+    ]
+   },
+   "cast_q": {
+    "sheet": "sprites/zombie_dash.webp",
+    "frame_width": 201,
+    "frame_height": 181,
+    "frames": 12,
+    "fps": 13.75,
+    "anchor": [
+     83,
+     120
+    ]
+   },
+   "cast_w": {
+    "sheet": "sprites/zombie_dash.webp",
+    "frame_width": 201,
+    "frame_height": 181,
+    "frames": 12,
+    "fps": 13.75,
+    "anchor": [
+     83,
+     120
+    ]
+   },
+   "cast_e": {
+    "sheet": "sprites/zombie_dash.webp",
+    "frame_width": 201,
+    "frame_height": 181,
+    "frames": 12,
+    "fps": 13.75,
+    "anchor": [
+     83,
+     120
+    ]
+   },
+   "cast_r": {
+    "sheet": "sprites/zombie_dash.webp",
+    "frame_width": 201,
+    "frame_height": 181,
+    "frames": 12,
+    "fps": 13.75,
+    "anchor": [
+     83,
+     120
+    ]
+   },
+   "stun": {
+    "sheet": "sprites/zombie_idle.webp",
+    "frame_width": 172,
+    "frame_height": 151,
+    "frames": 14,
+    "fps": 8.4,
+    "anchor": [
+     71,
+     100
+    ]
+   },
+   "death": {
+    "sheet": "sprites/zombie_death.webp",
+    "frame_width": 191,
+    "frame_height": 172,
+    "frames": 20,
+    "fps": 9.5,
+    "anchor": [
+     75,
+     119
+    ]
+   }
+  }
+ }
+}

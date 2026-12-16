@@ -27,7 +27,7 @@ const DEFAULT_STATS := {
 	"attack_damage": 60.0,
 	"ability_power": 0.0,
 	"attack_speed": 0.8,         # base attacks per second
-	"bonus_attack_speed": 0.0,   # percent bonus; final = attack_speed * (1 + bonus)
+	"bonus_attack_speed": 0.0,   # percent bonus; champions scale it by attack_speed_ratio
 	"attack_speed_cap": 2.5,
 	"attack_range": 125.0,
 	"armor": 20.0,
@@ -77,7 +77,7 @@ const NESTED_KEYS := ["effects", "on_hit", "on_end", "on_tick", "on_expire", "on
 const ATTACK_EXTRA_KEYS := ["damage", "damage_type", "pierce", "pierce_range", "pierce_width", "pierce_silent", "pierce_line", "leap", "leap_speed", "look"]
 ## Optional basic-attack keys for how an attack feels (plain values, see MODDING.md "How a basic attack feels").
 const ATTACK_FEEL_KEYS := ["windup_ratio", "lunge", "hitstop", "knock", "impact", "punch"]
-const ITEM_RARITIES := ["basic", "epic", "legendary", "mythic", "boots", "starter", "consumable", "jungle", "transform"]
+const ITEM_RARITIES := ["basic", "epic", "legendary", "mythic", "prismatic", "boots", "starter", "consumable", "jungle", "transform"]
 
 
 static func root_dir() -> String:
@@ -104,7 +104,7 @@ static func summoners_dir() -> String:
 
 # ---------------------------------------------------------------- reading ---
 
-static func read_character_packs(errors: PackedStringArray) -> Dictionary:
+static func read_character_packs(errors: PackedStringArray, metadata_only := false) -> Dictionary:
 	var out := {}
 	var base := characters_dir()
 	var dir := DirAccess.open(base)
@@ -119,26 +119,56 @@ static func read_character_packs(errors: PackedStringArray) -> Dictionary:
 			errors.append("%s: missing character.json" % sub)
 			continue
 		var files := {}
-		_collect(path, "", files, errors, sub)
-		out[sub] = {"id": sub, "files": files}
+		var deferred := {}
+		_collect(path, "", files, errors, sub, deferred, metadata_only)
+		out[sub] = {"id": sub, "files": files, "deferred": deferred}
 	return out
 
 
-static func _collect(abs_dir: String, rel: String, files: Dictionary, errors: PackedStringArray, label: String) -> void:
+static func _collect(abs_dir: String, rel: String, files: Dictionary, errors: PackedStringArray, label: String,
+		deferred := {}, metadata_only := false) -> void:
 	var d := DirAccess.open(abs_dir)
 	if d == null:
 		return
 	for f in d.get_files():
 		if not ALLOWED_EXT.has(f.get_extension().to_lower()):
 			continue
-		var bytes := FileAccess.get_file_as_bytes(abs_dir + "/" + f)
-		if bytes.size() > MAX_FILE_BYTES:
+		var path := abs_dir + "/" + f
+		var file := FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			errors.append("%s: could not read %s" % [label, rel + f])
+			continue
+		var size := file.get_length()
+		if size > MAX_FILE_BYTES:
 			errors.append("%s/%s%s: file too big (max 8 MB)" % [label, rel, f])
 			continue
-		files[rel + f] = bytes
+		var lazy := metadata_only and f.get_extension().to_lower() in ["png", "webp", "jpg", "jpeg", "bmp", "wav", "ogg", "glb"]
+		files[rel + f] = file.get_buffer(mini(size, 8192) if lazy else size)
+		if lazy:
+			deferred[rel + f] = {"path": path, "size": size}
 	for sub in d.get_directories():
 		if not sub.begins_with("."):
-			_collect(abs_dir + "/" + sub, rel + sub + "/", files, errors, label)
+			_collect(abs_dir + "/" + sub, rel + sub + "/", files, errors, label, deferred, metadata_only)
+
+
+static func file_bytes(pack: Dictionary, key: String) -> PackedByteArray:
+	var deferred: Dictionary = pack.get("deferred", {})
+	if deferred.has(key):
+		var entry: Dictionary = deferred[key]
+		var bytes := FileAccess.get_file_as_bytes(str(entry.path))
+		if bytes.size() != int(entry.size):
+			push_error("[content] %s/%s changed or could not be read; reload content." % [pack.id, key])
+			return PackedByteArray()
+		pack.files[key] = bytes
+		deferred.erase(key)
+	return pack.files.get(key, PackedByteArray())
+
+
+static func materialize_pack(pack: Dictionary) -> bool:
+	for key in pack.get("deferred", {}).keys():
+		if file_bytes(pack, str(key)).is_empty():
+			return false
+	return true
 
 
 static func read_maps(errors: PackedStringArray) -> Dictionary:
@@ -165,7 +195,7 @@ static func read_item_pack(errors: PackedStringArray) -> Dictionary:
 	return {"id": "items", "files": files}
 
 
-static func build_items(pack: Dictionary, errors: PackedStringArray) -> Dictionary:
+static func build_items(pack: Dictionary, errors: PackedStringArray, prismatics := true) -> Dictionary:
 	var out := {}
 	var holder := {"id": "items", "pack": pack, "textures": {}}
 	for f in pack.files:
@@ -178,6 +208,10 @@ static func build_items(pack: Dictionary, errors: PackedStringArray) -> Dictiona
 		var it := _item(id, raw, holder, errors)
 		if not it.is_empty():
 			out[id] = it
+	for id in PrismaticItems.CATALOG:
+		if prismatics and not out.has(id):
+			out[id] = _item(id, PrismaticItems.definition(id), holder, errors)
+			out[id].dynamic = true
 	for id in out:
 		for c in out[id].from:
 			if not out.has(c):
@@ -217,7 +251,7 @@ static func _item(id: String, raw: Dictionary, holder: Dictionary, errors: Packe
 	elif g is Array:
 		for x in g:
 			it.groups.append(str(x))
-	it.limit = int(raw.get("limit", 1 if it.rarity in ["legendary", "mythic", "boots", "jungle"] else 0))
+	it.limit = int(raw.get("limit", 1 if it.rarity in ["legendary", "mythic", "prismatic", "boots", "jungle"] else 0))
 	it.stack = maxi(int(raw.get("stack", 1)), 1)
 	it.charges = maxi(int(raw.get("charges", 0)), 0)
 	it.refill = bool(raw.get("refill", it.charges > 0))
@@ -384,6 +418,10 @@ static func build_character(pack: Dictionary, errors: PackedStringArray):
 				stats[k] = float(rs[k])
 			else:
 				errors.append("%s: stat '%s' must be a number" % [id, k])
+	if not stats.has("attack_speed_ratio"):
+		stats.attack_speed_ratio = stats.attack_speed
+	if stats.attack_speed_ratio <= 0.0:
+		errors.append("%s: attack_speed_ratio must be positive" % id)
 	def.stats = stats
 
 	var per_level := DEFAULT_PER_LEVEL.duplicate()
@@ -780,15 +818,23 @@ static func _sprite(spec, def: Dictionary, errors: PackedStringArray):
 		"first_dir": 0.0, "blend": 0.0, "linear": false, "procedural": true, "shadow": true, "top": 0.0, "sets": [],
 		"turn_rate": 0.0, "blend_out": 0.0, "socket_names": [], "socket_index": {}, "load": loading}
 	if spec is String:
-		var tex := texture(def, spec)
-		if tex == null:
+		var rec = _sheet(def, spec)
+		if rec == null:
 			errors.append("%s: sprite '%s' not found" % [def.id, spec])
 			return null
 		frames.add_animation("idle")
-		frames.add_frame("idle", tex)
-		info.clips["idle"] = [_clip_info("idle", {}, tex.get_width(), tex.get_height(), 1, true)]
-		info.scale = CHAMPION_ART_HEIGHT / tex.get_height()
-		info.top = tex.get_height() * 0.5
+		var frame := AtlasTexture.new()
+		frame.atlas = rec.tex
+		frame.region = Rect2(Vector2.ZERO, Vector2(rec.size))
+		frames.add_frame("idle", frame)
+		info.clips["idle"] = [_clip_info("idle", {}, rec.size.x, rec.size.y, 1, true)]
+		info.clips.idle[0].sheet = spec
+		loading.sheets.append(spec)
+		if int(rec.state) != SHEET_LOADED:
+			loading.pending += 1
+		rec.users.append(loading)
+		info.scale = CHAMPION_ART_HEIGHT / rec.size.y
+		info.top = rec.size.y * 0.5
 		return info
 	if not (spec is Dictionary):
 		return null
@@ -1140,8 +1186,8 @@ static func texture(def: Dictionary, rel, _quiet := false) -> Texture2D:
 		load_sheet_now(def, key)
 		return def.sheets[key].tex
 	var tex: Texture2D = null
-	var bytes = def.pack.files.get(key)
-	if bytes is PackedByteArray:
+	var bytes = file_bytes(def.pack, key)
+	if bytes is PackedByteArray and not bytes.is_empty():
 		var t0 := Time.get_ticks_usec()
 		var img := Image.new()
 		if _decode(img, key, bytes) == OK:
@@ -1152,6 +1198,52 @@ static func texture(def: Dictionary, rel, _quiet := false) -> Texture2D:
 				Perf.decode_pixels += img.get_width() * img.get_height()
 	def.textures[key] = tex
 	return tex
+
+
+static func sprite_portrait(def: Dictionary) -> Texture2D:
+	var info = def.get("sprite")
+	if not info is Dictionary or not info.clips.has("idle") or info.clips.idle.is_empty():
+		return null
+	var sheet_name: String = info.clips.idle[0].get("sheet", "")
+	var rec = def.get("sheets", {}).get(sheet_name)
+	var stamp := str(rec.get("preview_stamp", "")) if rec != null else str(def.id)
+	var cache_path := "user://cache/portraits/" + (stamp + str(info.clips.idle[0])).sha256_text() + ".png"
+	if rec != null and int(rec.state) != SHEET_LOADED:
+		if FileAccess.file_exists(cache_path):
+			var cached := Image.new()
+			if cached.load(cache_path) == OK:
+				return ImageTexture.create_from_image(cached)
+			push_warning("[content] Could not read cached portrait: " + cache_path)
+		return null
+	var frames: SpriteFrames = info.frames
+	var animation := "idle/2" if frames.has_animation("idle/2") else "idle"
+	if not frames.has_animation(animation) or frames.get_frame_count(animation) == 0:
+		return null
+	var frame := frames.get_frame_texture(animation, 0)
+	if not frame is AtlasTexture:
+		return frame
+	var file: String = info.clips.idle[0].get("sheet", "")
+	if not def.pack.files.has(file):
+		return null
+	var pose := frame_image(frame)
+	if pose == null or pose.is_empty():
+		return null
+	var used := pose.get_used_rect()
+	if not used.has_area():
+		return null
+	pose = pose.get_region(used)
+	var scale := 176.0 / maxf(pose.get_width(), pose.get_height())
+	pose.resize(maxi(1, int(pose.get_width() * scale)), maxi(1, int(pose.get_height() * scale)), Image.INTERPOLATE_LANCZOS)
+	var portrait := Image.create(192, 192, false, Image.FORMAT_RGBA8)
+	for y in 192:
+		for x in 192:
+			var light := maxf(0.0, 1.0 - Vector2(x - 82, y - 72).length() / 140.0)
+			portrait.set_pixel(x, y, Color("07131c").lerp(def.color.lerp(Color("325768"), 0.6), light * 0.38))
+	portrait.blend_rect(pose, Rect2i(Vector2i.ZERO, pose.get_size()), (portrait.get_size() - pose.get_size()) / 2)
+	if DirAccess.make_dir_recursive_absolute("user://cache/portraits") == OK:
+		if portrait.save_png(cache_path) != OK:
+			push_warning("[content] Could not cache portrait: " + cache_path)
+	return ImageTexture.create_from_image(portrait)
 
 
 static func _decode(img: Image, file: String, bytes: PackedByteArray) -> Error:
@@ -1168,20 +1260,25 @@ static func _decode(img: Image, file: String, bytes: PackedByteArray) -> Error:
 ## compare these so that a guest only fetches the files it doesn't have.
 static func file_hashes(pack: Dictionary) -> Dictionary:
 	if not (pack.get("hashes") is Dictionary):
-		hash_packs({pack.id: pack})
+		if not hash_packs({pack.id: pack}):
+			return {}
 	return pack.hashes
 
 
 ## Fills in file_hashes() for all of `packs` (id -> pack) that lack them, on the worker threads.
-static func hash_packs(packs: Dictionary) -> void:
+static func hash_packs(packs: Dictionary) -> bool:
 	_hash_jobs = []
 	for id in packs:
+		if not materialize_pack(packs[id]):
+			push_error("[content] Could not prepare character pack for transfer: " + str(id))
+			_hash_jobs.clear()
+			return false
 		if packs[id].get("hashes") is Dictionary:
 			continue
 		for f in packs[id].files:
 			_hash_jobs.append({"pack": id, "file": f, "bytes": packs[id].files[f], "hash": ""})
 	if _hash_jobs.is_empty():
-		return
+		return true
 	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_hash_job, _hash_jobs.size(), -1, true, "File hashes"))
 	for job in _hash_jobs:
 		var pack: Dictionary = packs[job.pack]
@@ -1192,6 +1289,7 @@ static func hash_packs(packs: Dictionary) -> void:
 		if not (packs[id].get("hashes") is Dictionary):
 			packs[id].hashes = {}   # a pack without files
 	_hash_jobs = []
+	return true
 
 
 static var _hash_jobs: Array = []
@@ -1224,8 +1322,8 @@ const SHEET_QUEUED := 1
 const SHEET_DECODING := 2   # with the worker threads right now
 const SHEET_LOADED := 3
 const SHEET_FAILED := 4
-const SHEET_BUSY_PIXELS := 256 * 1000 * 1000   # decoded or being decoded at once (about 1 GB of memory)
-const SHEET_UPLOAD_USEC := 8000                # time per frame spent handing images to the graphics card
+const SHEET_BUSY_PIXELS := 128 * 1000 * 1000   # about 512 MB of concurrent decoded images
+const SHEET_UPLOAD_USEC := 2000
 
 static var _sheet_queue: Array = []
 static var _sheet_busy: Array = []   # with the worker threads, or decoded and waiting for their turn below
@@ -1251,6 +1349,12 @@ static func _sheet(def: Dictionary, file: String):
 		return null
 	var rec := {"char": def.id, "key": file, "bytes": bytes, "tex": null, "size": image_size(bytes, file.get_extension().to_lower()),
 		"state": SHEET_IDLE, "deferred": true, "users": []}
+	if def.pack.get("deferred", {}).has(file):
+		rec.path = def.pack.deferred[file].path
+		rec.file_size = def.pack.deferred[file].size
+		rec.preview_stamp = def.id + file + str(rec.file_size) + str(FileAccess.get_modified_time(rec.path))
+	else:
+		rec.preview_stamp = def.id + file + str(hash(bytes))
 	if rec.size.x > 0 and rec.size.y > 0:
 		rec.tex = ImageTexture.new()
 	else:
@@ -1269,6 +1373,20 @@ static func _sheet(def: Dictionary, file: String):
 
 ## Width and height of a PNG or WebP image from its header, without decoding it (zero if it can't be read).
 static func image_size(bytes: PackedByteArray, ext: String) -> Vector2i:
+	if ext in ["jpg", "jpeg"] and bytes.size() >= 4:
+		var offset := 2
+		while offset + 8 < bytes.size():
+			if bytes[offset] != 255: break
+			var marker := int(bytes[offset + 1])
+			var length := (int(bytes[offset + 2]) << 8) | int(bytes[offset + 3])
+			if marker in [192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207]:
+				return Vector2i((int(bytes[offset + 7]) << 8) | int(bytes[offset + 8]),
+					(int(bytes[offset + 5]) << 8) | int(bytes[offset + 6]))
+			if length < 2: break
+			offset += length + 2
+		return Vector2i.ZERO
+	if ext == "bmp" and bytes.size() >= 26 and bytes.slice(0, 2).get_string_from_ascii() == "BM":
+		return Vector2i(absi(bytes.decode_s32(18)), absi(bytes.decode_s32(22)))
 	if ext == "png":
 		if bytes.size() < 24 or bytes.slice(0, 8) != PackedByteArray([137, 80, 78, 71, 13, 10, 26, 10]) \
 				or bytes.slice(12, 16).get_string_from_ascii() != "IHDR":
@@ -1304,6 +1422,8 @@ static func request_sprite(info) -> void:
 		return
 	for file in info.load.sheets:
 		var rec = def.sheets.get(file)
+		if rec != null:
+			rec.erase("discard")
 		if rec != null and int(rec.state) == SHEET_IDLE:
 			_queue_sheet(rec)
 			_sheet_pixels += int(rec.size.x) * int(rec.size.y)
@@ -1351,6 +1471,8 @@ static func release_sprites(keep: Array) -> void:
 		if id in keep or not (def is Dictionary) or not (def.get("sheets") is Dictionary):
 			continue
 		for rec in def.sheets.values():
+			if int(rec.state) == SHEET_DECODING:
+				rec.discard = true
 			if int(rec.state) == SHEET_QUEUED:
 				_sheet_queue.erase(rec)
 				if rec.erase("swap"):
@@ -1381,6 +1503,28 @@ static func loading_progress() -> float:
 	if not _sheet_queue.any(waiting) and not _sheet_busy.any(waiting):
 		return 1.0
 	return clampf(float(_sheet_pixels_done) / maxf(float(_sheet_pixels), 1.0), 0.0, 0.99)
+
+
+static func match_loading_progress(ids: Array) -> float:
+	var total := 0.0
+	var done := 0.0
+	for id in ids:
+		var def: Dictionary = Game.characters[id]
+		var sprites: Array = def.summon_sprites.values()
+		if not ModelView.usable(def.sprite):
+			sprites.append(def.sprite)
+		var files := {}
+		for info in sprites:
+			if info is Dictionary:
+				for file in info.get("load", {}).get("sheets", []):
+					files[file] = true
+		for file in files:
+			var rec: Dictionary = def.sheets[file]
+			var pixels: float = maxi(rec.size.x * rec.size.y, 1)
+			total += pixels
+			if int(rec.state) == SHEET_LOADED:
+				done += pixels
+	return done / total if total > 0.0 else 1.0
 
 
 ## Loads one sheet of a character right now, on the calling (main) thread. For the rare spot that needs the
@@ -1442,6 +1586,9 @@ static func pump(budget_usec := SHEET_UPLOAD_USEC) -> void:
 	var threads := maxi(OS.get_processor_count() / 2, 2)
 	while not _sheet_queue.is_empty() and _sheet_busy.size() < threads \
 			and (_sheet_busy_pixels < SHEET_BUSY_PIXELS or _sheet_busy.is_empty()):
+		var next: Dictionary = _sheet_queue[0]
+		if not _sheet_busy.is_empty() and _sheet_busy_pixels + int(next.size.x) * int(next.size.y) > SHEET_BUSY_PIXELS:
+			break
 		var rec: Dictionary = _sheet_queue.pop_front()
 		rec.state = SHEET_DECODING
 		rec.want_compact = compact()
@@ -1477,6 +1624,12 @@ static func _decode_sheet(rec: Dictionary) -> void:
 ## file decoded. Leaves the outcome in rec.err and rec.compact. Any thread.
 static func _sheet_image(rec: Dictionary) -> Image:
 	rec.compact = false
+	if rec.has("path"):
+		rec.bytes = FileAccess.get_file_as_bytes(str(rec.path))
+		if rec.bytes.size() != int(rec.file_size):
+			rec.err = ERR_FILE_CANT_READ
+			return Image.new()
+		rec.erase("path")
 	if bool(rec.want_compact):
 		if not rec.has("copy"):
 			rec.copy = _compact_path(rec.bytes)
@@ -1496,6 +1649,9 @@ static func _finish_sheet(rec: Dictionary, counted: bool) -> void:
 	var px := int(rec.size.x) * int(rec.size.y)
 	if counted and not rec.has("swap"):
 		_sheet_pixels_done += px
+	if rec.erase("discard"):
+		rec.state = SHEET_LOADED if rec.erase("swap") else SHEET_IDLE
+		return
 	if int(rec.err) != OK or img == null or img.is_empty():
 		if rec.erase("swap"):
 			rec.state = SHEET_LOADED    # the exchange failed: the texture it has stays
@@ -1581,6 +1737,9 @@ static func compress_sheets_now() -> void:
 	var n := _compact_jobs.size()
 	var began := Time.get_ticks_msec()
 	for i in n:
+		if _compact_jobs[i].has("path"):
+			_compact_jobs[i].bytes = FileAccess.get_file_as_bytes(str(_compact_jobs[i].path))
+			_compact_jobs[i].erase("path")
 		var job := {"key": _compact_jobs[i].key, "bytes": _compact_jobs[i].bytes}
 		_compact_sheet(job)
 		if job.has("unavailable"):

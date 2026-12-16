@@ -35,16 +35,62 @@ class DrawControl extends Control:
 
 class Scoreboard extends DrawControl:
 	var item_cells: Array[Dictionary] = []
+	var rune_cells: Array[Dictionary] = []
+	var scroll_offset := 0.0
+	var content_height := 0.0
 
 	func _get_tooltip(at: Vector2) -> String:
+		at.y += scroll_offset
+		for cell in rune_cells:
+			if cell.rect.has_point(at):
+				return cell.tooltip
 		for cell in item_cells:
 			if cell.rect.has_point(at):
 				return cell.id
 		return ""
 
 	func _make_custom_tooltip(for_text: String) -> Object:
+		if rune_cells.any(func(cell): return cell.tooltip == for_text):
+			var label := Label.new()
+			label.text = for_text
+			label.custom_minimum_size.x = 360
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			return label
 		var item = Game.items.get(for_text)
 		return ItemUI.tooltip(item) if item != null else null
+
+
+class StatusStrip extends Control:
+	var unit: Unit
+	var cells: Array = []
+	var rows: Array = []
+
+	func update_unit(ch: Unit) -> void:
+		unit = ch
+		rows = ch.status_rows() if is_instance_valid(ch) else []
+		visible = not rows.is_empty()
+		var columns := maxi(1, int(size.x / 34.0))
+		size.y = maxf(34.0, ceilf(float(rows.size()) / columns) * 34.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		cells.clear()
+		if not is_instance_valid(unit):
+			return
+		var columns := maxi(1, int(size.x / 34.0))
+		for i in rows.size():
+			var rect := Rect2(Vector2((i % columns) * 34, int(i / columns) * 34), Vector2(30, 30))
+			StatusIcons.draw_entry(self, rect, rows[i], unit.world.time)
+			cells.append([rect, rows[i]])
+
+	func _get_tooltip(at: Vector2) -> String:
+		for cell in cells:
+			if cell[0].has_point(at):
+				return StatusIcons.tooltip(cell[1], unit.world.time)
+		return ""
+
+	func _has_point(at: Vector2) -> bool:
+		return cells.any(func(cell): return cell[0].has_point(at))
 
 
 const SLOT_KEYS := ["p", "q", "w", "e", "r"]
@@ -89,6 +135,18 @@ var scores: Scoreboard
 var rune_actions: Button
 var inspected_unit: Unit
 var inspect_label: Label
+var inspect_panel: PanelContainer
+var inspect_portrait: TextureRect
+var inspect_hp: ProgressBar
+var inspect_mana: ProgressBar
+var inspect_hp_text: Label
+var inspect_mana_text: Label
+var _purchase_at := -1.0
+var _purchase_text := ""
+var inspect_statuses: StatusStrip
+var own_statuses: StatusStrip
+var status_tooltip: PanelContainer
+var status_tooltip_label: Label
 var _score_boxes: Array = []   # scoreboard checkboxes from character kits: [Rect2, cmd, args]
 var end_panel: PanelContainer
 var end_label: Label
@@ -161,6 +219,8 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	ui_root = root
+	root.theme = UiKit.theme()
+	root.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	vignette = _vignette(root, Color(0, 0, 0, 0.55), 0.6)
 	slowmo_rect = _vignette(root, Color(0.1, 0.12, 0.32, 0.8), 0.35)
 	slowmo_rect.modulate.a = 0.0
@@ -179,8 +239,12 @@ func _ready() -> void:
 	banner.pivot_offset = Vector2(500, 35)
 	banner.modulate.a = 0.0
 
-	top_label = _label(root, 26, HORIZONTAL_ALIGNMENT_CENTER)
-	_place(top_label, 0.5, 0.0, -300, 8, 600, 40)
+	var team_panel := PanelContainer.new()
+	team_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	team_panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color("07131ced"), UiKit.GOLD.darkened(0.35)))
+	_place(team_panel, 0.5, 0.0, -244, 0, 488, 42)
+	root.add_child(team_panel)
+	top_label = _label(team_panel, 20, HORIZONTAL_ALIGNMENT_CENTER)
 	stats_panel = DrawControl.new()
 	stats_panel.draw_func = _draw_stats_panel
 	stats_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -213,6 +277,8 @@ func _ready() -> void:
 	help_label = _label(root, 13, HORIZONTAL_ALIGNMENT_LEFT)
 	help_label.text = Controls.help_text(Game.prefs.move_mode)
 	help_label.modulate = Color(1, 1, 1, 0.55)
+	help_label.clip_text = true
+	help_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_place(help_label, 0.0, 1.0, 12, -26, 1400, 20)
 
 	bar = DrawControl.new()
@@ -338,6 +404,7 @@ func _ready() -> void:
 
 	minimap = DrawControl.new()
 	minimap.draw_func = _draw_minimap
+	minimap.resized.connect(minimap.queue_redraw)
 	var mw := 300.0
 	var mh := mw * world.map.size.y / world.map.size.x
 	if mh > 270.0:
@@ -375,6 +442,8 @@ func _ready() -> void:
 	scores.draw_func = _draw_scores
 	scores.visible = false
 	scores.mouse_filter = Control.MOUSE_FILTER_STOP
+	scores.clip_contents = true
+	scores.z_index = 100
 	scores.gui_input.connect(_on_scores_input)
 	_place(scores, 0.5, 0.5, -380, -260, 760, 520)
 	root.add_child(scores)
@@ -382,12 +451,49 @@ func _ready() -> void:
 	_place(rune_actions, 0.5, 0.5, 208, 216, 152, 32)
 	rune_actions.hide()
 
-	var inspect_panel := PanelContainer.new()
+	inspect_panel = PanelContainer.new()
 	inspect_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(inspect_panel, 0.0, 0.0, 20, 100, 300, 90)
+	_place(inspect_panel, 0.0, 0.0, 20, 100, 350, 148)
+	inspect_panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color("07131cf2"), UiKit.GOLD.darkened(0.2)))
 	root.add_child(inspect_panel)
-	inspect_label = _label(inspect_panel, 16, HORIZONTAL_ALIGNMENT_CENTER)
+	var inspect_row := HBoxContainer.new()
+	inspect_row.add_theme_constant_override("separation", 10)
+	inspect_panel.add_child(inspect_row)
+	inspect_portrait = TextureRect.new()
+	inspect_portrait.custom_minimum_size = Vector2(68, 68)
+	inspect_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	inspect_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	inspect_portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	inspect_row.add_child(inspect_portrait)
+	var inspect_body := VBoxContainer.new()
+	inspect_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inspect_row.add_child(inspect_body)
+	inspect_label = _label(inspect_body, 14, HORIZONTAL_ALIGNMENT_LEFT)
+	inspect_hp = _inspect_bar(inspect_body, Color("59bf72"))
+	inspect_hp_text = _label(inspect_hp, 12, HORIZONTAL_ALIGNMENT_CENTER)
+	inspect_hp_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	inspect_mana = _inspect_bar(inspect_body, Color("58a0ed"))
+	inspect_mana_text = _label(inspect_mana, 12, HORIZONTAL_ALIGNMENT_CENTER)
+	inspect_mana_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	inspect_panel.hide()
+	inspect_statuses = StatusStrip.new()
+	inspect_statuses.mouse_filter = Control.MOUSE_FILTER_PASS
+	_place(inspect_statuses, 0.0, 0.0, 20, 260, 350, 102)
+	root.add_child(inspect_statuses)
+	own_statuses = StatusStrip.new()
+	own_statuses.mouse_filter = Control.MOUSE_FILTER_PASS
+	_place(own_statuses, 0.5, 1.0, -300, -220, 600, 68)
+	root.add_child(own_statuses)
+	status_tooltip = PanelContainer.new()
+	status_tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color("0b1722"), Color("bfa469")))
+	root.add_child(status_tooltip)
+	status_tooltip_label = UiKit.label(status_tooltip, "")
+	status_tooltip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_tooltip_label.custom_minimum_size.x = 340
+	status_tooltip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_tooltip_label.add_theme_font_size_override("font_size", 14)
+	status_tooltip.hide()
 
 	end_panel = _panel(root)
 	var ev := end_panel.get_child(0)
@@ -641,8 +747,11 @@ func flash_slot(slot: String) -> void:
 
 
 func show_scores(on: bool) -> void:
-	if on and world.jungle != null:
-		_place(scores, 0.5, 0.5, -515, -260, 1030, 520)   # room for the jungle timers
+	if on:
+		var width := 1030.0 if world.jungle != null else 760.0
+		var height := minf(740.0, get_viewport().get_visible_rect().size.y - 100.0)
+		_place(scores, 0.5, 0.5, -width * 0.5, -height * 0.5, width, height)
+		_place(rune_actions, 0.5, 0.5, -width * 0.5 + 10, height * 0.5 + 8, 180, 24)
 	scores.visible = on
 	var ch := world.local_champion
 	var picks: Array = ch.rune_page.major + ch.rune_page.minor if ch != null and not ch.rune_page.is_empty() else []
@@ -713,10 +822,18 @@ func _open_rune_actions() -> void:
 func _on_scores_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		for b in _score_boxes:
-			if b[0].has_point(event.position):
-				world.send_command(str(b[1]), b[2])
+			if b[0].has_point(event.position + Vector2(0, scores.scroll_offset)):
+				if str(b[1]) == "mute":
+					world.toggle_mute(int(b[2][0]))
+				else:
+					world.send_command(str(b[1]), b[2])
 				scores.accept_event()
 				return
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		scores.scroll_offset = clampf(scores.scroll_offset + (72.0 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -72.0),
+			0.0, maxf(scores.content_height - scores.size.y, 0.0))
+		scores.queue_redraw()
+		scores.accept_event()
 
 
 func show_end(t: int) -> void:
@@ -748,10 +865,14 @@ func _push_feed(e: Dictionary) -> void:
 func _process(_delta: float) -> void:
 	var pt := Time.get_ticks_usec() if Perf.on else 0
 	_update_inspection()
+	own_statuses.update_unit(world.local_champion)
+	own_statuses.offset_top = -180.0 - own_statuses.size.y
+	own_statuses.offset_bottom = -180.0
+	_update_world_status_hover()
 	top_label.text = "%s %d  :  %d %s" % [Game.TEAM_NAMES[0], world.kills[0], world.kills[1], Game.TEAM_NAMES[1]]
 	if world.urf:
 		top_label.text += "      ARURF"
-	if world.jungle != null:
+	if world.jungle != null and world.map.camps.any(func(camp): return camp.kind == "dragon"):
 		top_label.text += "      Drakes %d : %d" % [world.jungle.drakes[0].size(), world.jungle.drakes[1].size()]
 	var now := Time.get_ticks_msec()
 	feed = feed.filter(func(f): return now - int(f.t) < FEED_TIME)
@@ -800,7 +921,6 @@ func _process(_delta: float) -> void:
 		_flash_t -= _delta
 		flash_rect.modulate.a = clampf(_flash_t / _flash_len, 0.0, 1.0)
 		flash_rect.visible = _flash_t > 0.0
-	minimap.queue_redraw()
 	minimap_units.queue_redraw()
 	ping_overlay.queue_redraw()
 	if scores.visible:
@@ -1073,12 +1193,17 @@ func _item_drag(idx: int):
 ## Keeps the ability bar centered, but slides it left when it would cover the minimap.
 func _place_bar() -> void:
 	var vw := ui_root.size.x
-	var left := -BAR_W * 0.5
-	var limit := vw * 0.5 - minimap.size.x - 22.0 - BAR_W
+	var factor := minf(1.0, maxf(0.6, (vw - minimap.size.x - 32.0) / BAR_W))
+	bar.scale = Vector2.ONE * factor
+	bar.offset_top = -32.0 - 136.0 * factor
+	bar.offset_bottom = bar.offset_top + 136.0
+	var left := -BAR_W * factor * 0.5
+	var limit := vw * 0.5 - minimap.size.x - 22.0 - BAR_W * factor
 	left = maxf(minf(left, limit), 8.0 - vw * 0.5)
 	if not is_equal_approx(bar.offset_left, left):
 		bar.offset_left = left
 		bar.offset_right = left + BAR_W
+	help_label.size.x = vw - 24.0
 
 
 # ---------------------------------------------------------------- drawing ---
@@ -1257,8 +1382,12 @@ func _draw_select_wheel(c: Control) -> void:
 
 
 func _draw_bar(c: Control) -> void:
-	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.05, 0.06, 0.08, 0.92))
-	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.3, 0.32, 0.38), false, 2.0)
+	c.draw_rect(Rect2(Vector2.ZERO, c.size).grow(3), Color("02080dcc"))
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color("0a1721f5"))
+	c.draw_rect(Rect2(2, 2, c.size.x - 4, 4), Color("6d6249"))
+	c.draw_rect(Rect2(Vector2.ONE, c.size - Vector2(2, 2)), UiKit.GOLD.darkened(0.4), false, 1.0)
+	for x in [154.0, SLOT_X - 7.0, ITEM_X - 7.0, GOLD_X - 7.0]:
+		c.draw_line(Vector2(x, 12), Vector2(x, 125), Color("34424b"), 1.0)
 	var ch := world.local_champion
 	if ch == null:
 		return
@@ -1288,12 +1417,9 @@ func _draw_bar(c: Control) -> void:
 		c.draw_string(font, Vector2(10, 128), "  ".join(pen), HORIZONTAL_ALIGNMENT_LEFT, 145, 11, Color(1, 0.75, 0.55))
 	# Portrait
 	var pr := Rect2(160, 10, 92, 92)
-	if ch.def.get("portrait") != null:
-		c.draw_texture_rect(ch.def.portrait, pr, false)
-	else:
-		c.draw_rect(pr, ch.color.darkened(0.2))
-		c.draw_string(font, Vector2(pr.position.x, pr.position.y + 58), ch.display_name.substr(0, 2), HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 34)
-	c.draw_rect(pr, ch.team_color(), false, 3.0)
+	c.draw_texture_rect(UiKit.placeholder(ch.def), pr, false)
+	c.draw_rect(pr.grow(2), UiKit.GOLD.darkened(0.3), false, 2.0)
+	c.draw_rect(pr.grow(-1), Color("020a10"), false, 1.0)
 	if ch.rune_keystone != 0:
 		_draw_keystone(c, pr.position + Vector2(14, 14), 13.0, ch)
 	c.draw_circle(Vector2(250, 100), 14.0, Color(0.1, 0.1, 0.12))
@@ -1323,6 +1449,8 @@ func _draw_bar(c: Control) -> void:
 	var colorblind: bool = Game.prefs.colorblind_mode
 	c.draw_rect(hb, Unit.COLORBLIND_HP_TRACK if colorblind else Color(0.18, 0.06, 0.06))
 	c.draw_rect(Rect2(hb.position, Vector2(hb.size.x * ch.hp / total, hb.size.y)), ch.bar_color() if colorblind else Color(0.25, 0.75, 0.3))
+	c.draw_rect(Rect2(hb.position, Vector2(hb.size.x * ch.hp / total, 3)), Color(1, 1, 1, 0.18))
+	c.draw_rect(hb.grow(1), Color("01060b"), false, 1.0)
 	if ch.shield > 0.0:
 		c.draw_rect(Rect2(hb.position + Vector2(hb.size.x * ch.hp / total, 0), Vector2(hb.size.x * ch.shield / total, hb.size.y)), Color(0.9, 0.9, 0.95))
 	if ch.bond > 0.0:
@@ -1346,21 +1474,35 @@ func _draw_bar(c: Control) -> void:
 	if ch.stats.max_mana > 0.0:
 		c.draw_rect(mb, Color(0.06, 0.08, 0.2))
 		c.draw_rect(Rect2(mb.position, Vector2(mb.size.x * clampf(ch.mana / ch.stats.max_mana, 0.0, 1.0), mb.size.y)), Color(0.3, 0.55, 1.0))
+		c.draw_rect(mb.grow(1), Color("01060b"), false, 1.0)
 		c.draw_string(font, mb.position + Vector2(0, 11), "%d / %d" % [int(ch.mana), int(ch.stats.max_mana)], HORIZONTAL_ALIGNMENT_CENTER, mb.size.x, 11)
+	elif ch.def.get("rules") is Dictionary and ch.def.rules.get("resource_bar") is Dictionary:
+		var rb: Dictionary = ch.def.rules.resource_bar
+		var rv := float(ch.counters.get(str(rb.get("counter", "")), 0.0))
+		var rmax := maxf(float(rb.get("max", 100.0)), 1.0)
+		c.draw_rect(mb, Color(0.12, 0.12, 0.14))
+		c.draw_rect(Rect2(mb.position, Vector2(mb.size.x * clampf(rv / rmax, 0.0, 1.0), mb.size.y)), Content.parse_color(rb.get("color"), Color(0.95, 0.9, 0.75)))
+		var text := "%s %d / %d" % [str(rb.get("label", "")), int(rv), int(rmax)]
+		c.draw_string_outline(font, mb.position + Vector2(0, 11), text, HORIZONTAL_ALIGNMENT_CENTER, mb.size.x, 11, 3, Color.BLACK)
+		c.draw_string(font, mb.position + Vector2(0, 11), text, HORIZONTAL_ALIGNMENT_CENTER, mb.size.x, 11)
 	else:
 		c.draw_rect(mb, Color(0.12, 0.12, 0.14))
 		c.draw_string(font, mb.position + Vector2(0, 11), "no mana", HORIZONTAL_ALIGNMENT_CENTER, mb.size.x, 11, Color(0.6, 0.6, 0.65))
 	# Gold
 	var gx := GOLD_X
+	_update_purchase_hint(ch)
+	c.draw_string(font, Vector2(gx, 15), _purchase_text, HORIZONTAL_ALIGNMENT_LEFT, BAR_W - gx - 4, 11, Color("fff1ad"))
+	var seen := world.can_see(ch, 1 - ch.team)
+	var vision_text := "VISIBLE TO ENEMIES" if seen else "HIDDEN FROM ENEMIES"
+	c.draw_string(font, Vector2(8, -9), vision_text, HORIZONTAL_ALIGNMENT_LEFT, 228, 12,
+		Color("ffc28b") if seen else Color("91dbeb"))
 	c.draw_circle(Vector2(gx + 10, 32), 8.0, Color(1, 0.8, 0.2))
 	c.draw_circle(Vector2(gx + 10, 32), 5.0, Color(0.85, 0.6, 0.1))
 	c.draw_string(font, Vector2(gx + 22, 38), str(int(ch.gold)), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 0.88, 0.4))
 	if ch.can_shop():
 		c.draw_string(font, Vector2(gx, 60), "can shop", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 1, 0.6, 0.8))
-	_draw_jungle_pills(c, ch)
 	if ch.hooks.has("hud"):
 		ch.hooks.hud.call(ch, c)
-	_draw_hotbar_buffs(c, ch)
 
 
 func _draw_hotbar_buffs(c: Control, ch: Champion) -> void:
@@ -1478,6 +1620,8 @@ func _draw_kit_rows(c: Control, ch: Champion, y: float) -> float:
 
 func _trinket_tip() -> String:
 	var ch := world.local_champion if world != null else null
+	if ch != null and world.jungle != null and world.jungle.eye_available(ch):
+		return "Eye of the Herald (%s)\nSummon a rideable Herald after channeling. Right-click your allied Herald to ride; move normally to steer.\n%.0f seconds remaining." % [Controls.label("trinket"), world.jungle.eye_remaining(ch)]
 	var tdef: Dictionary = ch.trinket_def() if ch != null else Champion.TRINKET
 	return "%s (%s)\n%s\nSwap trinkets in the shop." % [tdef.name, Controls.label("trinket"), tdef.description]
 
@@ -1489,6 +1633,11 @@ func _draw_trinket(c: Control) -> void:
 	c.draw_rect(r, Color(0.08, 0.09, 0.12))
 	var ch := world.local_champion
 	if ch == null:
+		return
+	if world.jungle != null and world.jungle.eye_available(ch):
+		StatusIcons.draw_entry(c, r.grow(-3), {"kind": "eye_of_the_herald"}, world.time)
+		c.draw_string(font, Vector2(3, 12), Controls.label("trinket"), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("eee6d5"))
+		trinket_box.tooltip_text = _trinket_tip()
 		return
 	if world.aram:
 		c.draw_rect(r, Color(0.25, 0.27, 0.32), false, 1.0)
@@ -1539,6 +1688,7 @@ func _draw_slot(c: Control, slot: String) -> void:
 	if ch == null:
 		return
 	var icon: Texture2D = null
+	var icon_definition: Dictionary = ch.def.passive if slot == "p" else {}
 	var nm := ""
 	var recast_t: float = ch.recast_left.get(slot, 0.0) if slot != "p" else 0.0
 	if slot == "p":
@@ -1547,6 +1697,7 @@ func _draw_slot(c: Control, slot: String) -> void:
 	else:
 		var ab = ch.active_ability(slot)
 		if ab != null:
+			icon_definition = ab
 			icon = ab.icon
 			if ch.slot_marks.has(slot) and ab.get("icon_marked") != null:
 				icon = ab.icon_marked
@@ -1568,6 +1719,8 @@ func _draw_slot(c: Control, slot: String) -> void:
 		elif slot == "r" and ch.sion.action == SionKit.CHARGE:
 			cd = maxf(0.5 - ch.sion.elapsed, 0.0)
 			recast_t = 1.0
+	if icon == null and not icon_definition.is_empty():
+		icon = UiKit.ability_icon(icon_definition, ch.color, slot)
 	if icon != null:
 		c.draw_texture_rect(icon, r.grow(-3), false)
 	elif nm != "":
@@ -1601,7 +1754,7 @@ func _draw_slot(c: Control, slot: String) -> void:
 		c.draw_line(Vector2(8, 8), c.size - Vector2(8, 8), Color(1, 0.3, 0.3), 4.0)
 		c.draw_line(Vector2(c.size.x - 8, 8), Vector2(8, c.size.y - 8), Color(1, 0.3, 0.3), 4.0)
 	if not learned:
-		c.draw_rect(r, Color(0.02, 0.02, 0.04, 0.72))
+		c.draw_rect(r, Color(0.02, 0.02, 0.04, 0.48))
 		if ch.can_rank_up(slot):
 			c.draw_string(font, Vector2(0, 42), "+", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 26, Color(1, 0.85, 0.4))
 	elif slot != "p":
@@ -1699,7 +1852,8 @@ func _draw_summoner(c: Control, i: int) -> void:
 		var t := ("%.1f" % cd) if cd < 1.0 else str(ceili(cd))
 		c.draw_string_outline(font, Vector2(0, 32), t, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 17, 4, Color.BLACK)
 		c.draw_string(font, Vector2(0, 32), t, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 17)
-	elif ch.dead or ch.flags & Unit.F_STASIS or (ch.flags & Unit.F_STUN and not ab.get("while_cc", false)):
+	elif (ch.dead and not bool(ab.get("while_dead", false))) or ch.flags & Unit.F_STASIS \
+			or (ch.flags & Unit.F_STUN and (sp.id == "flash" or Effects.num(ab.cast_time, {"caster": ch}, 0.0) > 0.0)):
 		c.draw_rect(r, Color(0, 0, 0, 0.55))
 	var fl: float = _ready_flash.get("s%d" % i, 0.0)
 	if fl > 0.0:
@@ -1713,6 +1867,11 @@ func _draw_summoner(c: Control, i: int) -> void:
 		border = Color(0.85, 0.75, 0.45).lerp(Color.WHITE, fl)
 	c.draw_rect(r, border, false, 2.0 + 2.0 * fl)
 	_draw_key(c, Controls.label("summoner_%d" % (i + 1)))
+	if world.treeline != null and sp.id == "smite":
+		var charges := str(int(ch.treeline_item_state.get("smite_charges", 1)))
+		var at := Vector2(c.size.x - 16, c.size.y - 4)
+		c.draw_string_outline(font, at, charges, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 3, Color.BLACK)
+		c.draw_string(font, at, charges, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f3ddb0"))
 
 
 func _draw_minimap(c: Control) -> void:
@@ -1744,6 +1903,14 @@ func _draw_minimap_units(c: Control) -> void:
 	var lt := world.local_team
 	if world.jungle != null:
 		_draw_minimap_camps(c, sc)
+	if world.treeline != null:
+		for altar in world.treeline.altars:
+			var col: Color = Game.TEAM_COLORS[int(altar.owner)] if int(altar.owner) >= 0 else Color("adbbc8")
+			c.draw_arc(Vector2(altar.pos) * sc, 5.0, 0, TAU, 16, col, 2.0, true)
+			if world.time < float(altar.sealed):
+				c.draw_circle(Vector2(altar.pos) * sc, 2.0, col)
+		if world.time >= world.treeline.relic_ready:
+			c.draw_circle(world.treeline.relic_pos * sc, 3.5, Color("79e4d8"))
 	for i in world.relic_positions.size():
 		if world.time >= world.relic_ready[i]:
 			c.draw_circle(world.relic_positions[i] * sc, 4.0, World.RELIC_COLOR)
@@ -1780,6 +1947,9 @@ func _draw_minimap_units(c: Control) -> void:
 			c.draw_rect(Rect2(p - Vector2(2.5, 2.5), Vector2(5, 5)), col.lightened(0.3))
 		else:
 			c.draw_circle(p, 2.0, col)
+		if not u.dead and world.economy.objective_team >= 0 and world.economy.objective_value(u) > 0.0 \
+				and (not u.is_structure or u.team != world.economy.objective_team):
+			c.draw_arc(p, 6.5, 0, TAU, 20, Color("f0c45d"), 2.0, true)
 	# Your champion on top of everyone else.
 	champs.sort_custom(func(a, b): return a != me and b == me)
 	for u in champs:
@@ -1787,7 +1957,7 @@ func _draw_minimap_units(c: Control) -> void:
 		draw_portrait(c, u.global_position * sc, 8.5, u.def, ring)
 	var vs := get_viewport().get_visible_rect().size / world.camera.zoom
 	c.draw_rect(Rect2((world.camera.get_screen_center_position() - vs * 0.5) * sc, vs * sc), Color(1, 1, 1, 0.7), false, 1.0)
-	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.3, 0.32, 0.38), false, 2.0)
+	c.draw_rect(Rect2(Vector2.ONE, c.size - Vector2(2, 2)), UiKit.GOLD.darkened(0.25), false, 2.0)
 	_draw_minimap_pings(c, sc)
 
 
@@ -1999,12 +2169,7 @@ func _draw_keystone(c: Control, at: Vector2, r: float, ch: Champion) -> void:
 	var id := ch.rune_keystone
 	var col := Runes.tree_color(id)
 	c.draw_circle(at, r + 2.0, Color(0.03, 0.03, 0.05, 0.95))
-	c.draw_circle(at, r, col.darkened(0.55))
-	var abbr := ""
-	for word in Runes.keystone_name(id).split(" ", false):
-		if word[0] == word[0].to_upper() and abbr.length() < 2:
-			abbr += word[0]
-	c.draw_string(font, at + Vector2(-r, 4.0), abbr, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 11, col.lightened(0.35))
+	c.draw_texture_rect(RunePageEditor.icon(id, col), Rect2(at - Vector2.ONE * r, Vector2.ONE * r * 2), false)
 	if ch.rune_ks_cd > 0.0:
 		var frac := clampf(ch.rune_ks_cd / maxf(ch.rune_ks_cd_total, 0.01), 0.0, 1.0)
 		var pts := PackedVector2Array([at])
@@ -2019,7 +2184,8 @@ func _draw_keystone(c: Control, at: Vector2, r: float, ch: Champion) -> void:
 
 
 const CAMP_COLORS := {"blue": Color(0.3, 0.55, 1.0), "red": Color(1.0, 0.4, 0.25), "scuttle": Color(0.45, 0.85, 0.9),
-	"baron": Color(0.7, 0.4, 1.0)}
+	"baron": Color(0.7, 0.4, 1.0), "vilemaw": Color("b09be3"), "treeline_wolves": Color("a0acc4"),
+	"treeline_wraiths": Color("70b4c8"), "treeline_golems": Color("86a69e")}
 
 
 ## Jungle camp icons: coloured while up, grey with the respawn countdown while down.
@@ -2069,9 +2235,19 @@ func _minimap_to_world(point: Vector2) -> Vector2:
 
 func _draw_scores(c: Scoreboard) -> void:
 	c.item_cells.clear()
-	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.05, 0.06, 0.08, 0.92))
+	c.rune_cells.clear()
+	c.tooltip_text = "Hover runes or items for details. Mouse wheel scrolls the roster. M mutes pings/emotes; X unmutes."
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.05, 0.06, 0.08, 0.98))
+	c.draw_set_transform(Vector2(0, -c.scroll_offset))
 	_score_boxes = []
 	var y := 44.0
+	if world.economy.objective_team >= 0:
+		c.draw_string(font, Vector2(24, 20), "%s objective bounties active (+%d%%)" % [
+			Game.TEAM_NAMES[world.economy.objective_team], roundi((world.economy.objective_multiplier - 1.0) * 100.0)],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f0c45d"))
+	elif world.economy.pending_team >= 0:
+		c.draw_string(font, Vector2(24, 20), "%s objective bounties activating" % Game.TEAM_NAMES[world.economy.pending_team],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f0c45d"))
 	for t in 2:
 		c.draw_string(font, Vector2(24, y), "%s team  -  %d kills" % [Game.TEAM_NAMES[t], world.kills[t]], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Game.TEAM_COLORS[t])
 		y += 34.0
@@ -2089,6 +2265,17 @@ func _draw_scores(c: Scoreboard) -> void:
 				c.draw_string(font, Vector2(40, y + 20), ch.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ch.color.lightened(0.3))
 				long_name = 18.0
 			c.draw_string(font, Vector2(40, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
+			if ch != world.local_champion:
+				var mute_rect := Rect2(434, y - 22, 28, 26)
+				var muted := world.muted_peers.has(ch.peer)
+				c.draw_rect(mute_rect, Color("3c2530") if muted else Color("233643"))
+				c.draw_string(font, mute_rect.position + Vector2(0, 18), "X" if muted else "M",
+					HORIZONTAL_ALIGNMENT_CENTER, mute_rect.size.x, 14, Color("fff1ad"))
+				_score_boxes.append([mute_rect, "mute", [ch.peer]])
+			if ch.shutdown_gold > 0.0:
+				c.draw_string(font, Vector2(40, y + long_name + 16), "+%dg shutdown" % roundi(ch.shutdown_gold),
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("f0c45d"))
+				long_name += 14.0
 			for i in 6:
 				var it = ch.item_def(i)
 				var r := Rect2(470 + i * 36, y - 22, 32, 32)
@@ -2112,10 +2299,29 @@ func _draw_scores(c: Scoreboard) -> void:
 					c.draw_rect(sr, Color(0, 0, 0, 0.6))
 					c.draw_string(font, Vector2(sr.position.x, sr.position.y + 16), str(ceili(ch.sum_cd[i])), HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, 10, Color(1, 0.9, 0.6))
 				c.draw_rect(sr, Color(sp.color), false, 1.0)
-			y += 40.0 + long_name
+			if Runes.valid(ch.rune_page):
+				var entries := Runes.page_entries(ch.rune_page)
+				for i in entries.size():
+					var entry: Dictionary = entries[i]
+					var rect := Rect2(40 + i * 26, y + long_name + 8, 24, 24)
+					c.draw_rect(rect, Color("08121d"))
+					c.draw_texture_rect(RunePageEditor.icon(entry.id, entry.color), rect.grow(-2), false)
+					c.draw_rect(rect, entry.color, false, 2.0 if i == 0 else 1.0)
+					c.rune_cells.append({"rect": rect, "tooltip": entry.tooltip, "peer": ch.peer, "id": entry.id})
+			y += 66.0 + long_name
 			y = _draw_kit_rows(c, ch, y)
 		y += 20.0
 	_draw_jungle_timers(c)
+	c.content_height = maxf(y, 100.0 + (world.jungle.camps.size() * 24.0 if world.jungle != null else 0.0))
+	c.scroll_offset = minf(c.scroll_offset, maxf(c.content_height - c.size.y, 0.0))
+	c.draw_set_transform(Vector2.ZERO)
+	if c.content_height > c.size.y:
+		var track := Rect2(c.size.x - 8, 12, 4, c.size.y - 24)
+		var thumb_height := maxf(28.0, track.size.y * c.size.y / c.content_height)
+		var fraction := c.scroll_offset / (c.content_height - c.size.y)
+		c.draw_rect(track, Color("263746"))
+		c.draw_rect(Rect2(track.position + Vector2(0, fraction * (track.size.y - thumb_height)),
+			Vector2(track.size.x, thumb_height)), Color("cfb373"))
 
 
 ## Jungle timers on the scoreboard (hold Tab): every camp's respawn; click one to ping its timer to your team.
@@ -2143,8 +2349,6 @@ func _draw_jungle_timers(c: Scoreboard) -> void:
 		var ping_text := "%s is up" % name if up else ("%s has no scheduled spawn" % name if unscheduled else "%s spawns at %s" % [name, spawn_clock])
 		_score_boxes.append([r, "ping", ["timer", cp.pos, ping_text]])
 		y += 24.0
-		if y > c.size.y - 20.0:
-			break
 
 
 func camp_name(i: int) -> String:
@@ -2159,15 +2363,77 @@ static func clock_text(t: float) -> String:
 	return "%d:%02d" % [int(t) / 60, int(t) % 60]
 func _update_inspection() -> void:
 	var u := inspected_unit
-	var panel := inspect_label.get_parent() as Control
 	if not is_instance_valid(u) or u.dead or not world.can_see(u, world.local_team):
 		inspected_unit = null
-		panel.hide()
+		inspect_panel.hide()
+		inspect_statuses.hide()
 		return
+	inspect_statuses.update_unit(u)
 	var name_line := u.display_name
 	if u is Champion:
 		name_line += "  Lv %d" % u.level
-	inspect_label.text = "%s\nHP %.0f / %.0f\nAD %.0f   Armor %.0f   MR %.0f\nMove %.0f   Range %.0f   Radius %.0f" % [
-		name_line, u.hp, u.stats.max_hp, u.stats.attack_damage, u.stats.armor, u.stats.magic_resist,
-		u.stats.move_speed, u.stats.attack_range, u.radius]
-	panel.show()
+	inspect_label.text = "%s\nAD %.0f   Armor %.0f   MR %.0f\nMove %.0f   Range %.0f" % [
+		name_line, u.stats.attack_damage, u.stats.armor, u.stats.magic_resist, u.stats.move_speed, u.stats.attack_range]
+	inspect_portrait.texture = UiKit.placeholder(u.def) if u is Champion else UiKit.symbol_icon(
+		"tower" if u.is_structure else ("skull" if u is Monster else "shield"), u.color, true)
+	inspect_hp.max_value = maxf(u.stats.max_hp, 1.0)
+	inspect_hp.value = u.hp
+	inspect_hp_text.text = "%.0f / %.0f HP" % [u.hp, u.stats.max_hp]
+	inspect_mana.visible = u.stats.max_mana > 0.0
+	inspect_mana.max_value = maxf(u.stats.max_mana, 1.0)
+	inspect_mana.value = u.mana
+	inspect_mana_text.text = "%.0f / %.0f" % [u.mana, u.stats.max_mana]
+	inspect_panel.show()
+
+
+func _inspect_bar(parent: Control, color: Color) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size.y = 20
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background", UiKit.panel_style(Color("020811"), Color("526571")))
+	bar.add_theme_stylebox_override("fill", UiKit.panel_style(color, color.lightened(0.2)))
+	parent.add_child(bar)
+	return bar
+
+
+func _update_purchase_hint(ch: Champion) -> void:
+	if world.time < _purchase_at:
+		return
+	_purchase_at = world.time + 0.5
+	_purchase_text = "Build complete"
+	var plan: Array = ch.build if not ch.build.is_empty() else ch.bot_plan
+	if plan.is_empty():
+		var pages := Champion.curated_builds(ch.def)
+		var selected: String = str(Game.prefs.preferred_builds.get(ch.char_id, ""))
+		plan = pages[selected] if pages.has(selected) else Champion.recommended_build(ch.def)
+	if not ch._dyn_goal.is_empty():
+		plan = [ch._dyn_goal]
+	for id in plan:
+		if not Game.items.has(id) or ch.has_item(id) or ch.built_into(id) or ch._built.has(id):
+			continue
+		var remaining := maxi(ceili(float(ch.price_for(id).cost) - ch.gold), 0)
+		_purchase_text = "Next +%dg" % remaining if remaining > 0 else "Next: funded"
+		return
+
+
+func _update_world_status_hover() -> void:
+	status_tooltip.hide()
+	if shop_open():
+		return
+	var mouse := world.get_global_mouse_position()
+	for u in world.entities.values():
+		if not u is Unit or u.dead or not world.can_see(u, world.local_team) or not is_instance_valid(u.overlay):
+			continue
+		var local: Vector2 = u.overlay.to_local(mouse)
+		if local.x < -u.bar_width() * 0.5 or local.x > u.bar_width() * 0.5 + 20.0 or local.y > u.icon_y(u.bar_top()):
+			continue
+		var rows: Array = u.status_rows()
+		for i in rows.size():
+			if u.status_rect(i).has_point(local):
+				status_tooltip_label.text = StatusIcons.tooltip(rows[i], world.time)
+				status_tooltip.show()
+				var screen := get_viewport().get_visible_rect().size
+				var size := status_tooltip.get_combined_minimum_size()
+				status_tooltip.position = (get_viewport().get_mouse_position() + Vector2(16, 18)).clamp(Vector2.ZERO, (screen - size).max(Vector2.ZERO))
+				return

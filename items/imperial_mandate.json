@@ -1,7 +1,7 @@
 {
   "name": "Imperial Mandate",
   "cost": 2300,
-  "rarity": "legendary",
+  "rarity": "mythic",
   "from": [
     "fiendish_codex",
     "bandleglass_mirror"
@@ -17,6 +17,7 @@
     "ability_haste": 20.0,
     "mana_regen_percent": 1.0
   },
+  "mythic_stats": {"ability_power": 15},
   "description": "",
   "passives": [
     {

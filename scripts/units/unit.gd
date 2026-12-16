@@ -113,6 +113,8 @@ var shield_guard := 0.0   # shields that show the "guard" clip and the shield ci
 var bond := 0.0             # Bond of Life: healing pays this off first instead of restoring HP
 var flags := 0
 var dead := false
+var death_time := -100.0
+var supporters := {}
 var statuses: Array = []
 var stats_dirty := true
 var base_radius := 20.0
@@ -135,6 +137,7 @@ var forced = null
 var path := PackedVector2Array()
 var path_goal := Vector2.INF
 var path_timer := 0.0
+var _path_revision := -1
 var facing := 1.0
 var face_angle := 0.0       # where the unit looks (radians); picks the row of directional sprites
 var anim := ANIM_IDLE
@@ -209,6 +212,7 @@ var _oneshot := ""          # spawn / hurt / fidget / enter@<set> / exit@<set>
 var _shown_set := ""
 var _idle_t := 0.0
 var _fidget_at := 9.0
+static var _visual_rng := RandomNumberGenerator.new()
 var _move_phase := 0.0
 var _was_dead := false
 var _vis_pos := Vector2.INF
@@ -222,6 +226,8 @@ var kick := Vector2.ZERO
 var pose_hold := 0.0        # cosmetic hit-stop: the sprite's animation clock stands still this many seconds
 var hp_ghost := 0.0
 var stat_conversions: Array = []   # [{from, to, ratio}]: part of one stat added to another (Null's passive)
+var size_from_stats: Dictionary = {}
+var size_scales_range := false
 var _ghost_hold := 0.0
 var _prev_hp := 0.0
 var _last_pos := Vector2.INF
@@ -230,6 +236,10 @@ var _was_shielded := false
 var _fx_rules = null        # cached character rules read by the engine visuals (fx_rule); {} for units without any
 var _fx_tints = null        # cached rules.tints {status: Color}
 var status_fx: CPUParticles2D = null
+var _status_fx_color := Color.TRANSPARENT
+var _status_fx_falling := false
+var _status_fx_strong := false
+var _status_fx_radius := -1.0
 
 
 func setup(_d: Dictionary) -> void:
@@ -268,7 +278,7 @@ func _ready() -> void:
 			_fade.texture_filter = sprite.texture_filter
 			_fade.visible = false
 			add_child(_fade)
-		_fidget_at = randf_range(7.0, 12.0)
+		_fidget_at = _visual_rng.randf_range(7.0, 12.0)
 		if sprite_info.clips.has("spawn"):
 			_oneshot = "spawn"
 	overlay = DrawNode.new()
@@ -313,7 +323,10 @@ func _simulate(delta: float) -> void:
 		recompute_stats()
 	hp = minf(hp + stats.hp_regen * (1.0 + stats.hp_regen_percent) * delta, stats.max_hp)
 	if stats.max_mana > 0.0:
-		mana = minf(mana + stats.mana_regen * (1.0 + stats.mana_regen_percent) * delta, stats.max_mana)
+		var regen: float = 1.0 + stats.mana_regen_percent
+		if self is Champion and world.treeline != null:
+			regen *= 1.0 + 0.67 * (1.0 - mana / stats.max_mana)
+		mana = minf(mana + stats.mana_regen * regen * delta, stats.max_mana)
 	attack_cd = maxf(attack_cd - delta, 0.0)
 	recovery_lock = maxf(recovery_lock - delta, 0.0)
 	anim_lock = maxf(anim_lock - delta, 0.0)
@@ -351,6 +364,12 @@ func _dead_process(_delta: float) -> void:
 
 func _act(delta: float) -> void:
 	velocity = Vector2.ZERO
+	for s in statuses:
+		if s.get("id", "") == "puppeteer_berserk" and s.get("flee", false) and is_instance_valid(s.source):
+			if can_move():
+				velocity = s.source.global_position.direction_to(global_position) * stats.move_speed
+				face(global_position + velocity)
+			return
 	var taunter := taunted_by()
 	if taunter != null:
 		# Taunted: attack the taunter, nothing else.
@@ -412,6 +431,11 @@ func _act(delta: float) -> void:
 ## Moves along a path toward goal. Returns true when arrived.
 func _move_toward(goal: Vector2, delta: float, chasing: bool) -> bool:
 	path_timer -= delta
+	if _path_revision != world.map.path_revision:
+		_path_revision = world.map.path_revision
+		if stats.get("phase_walls", 0.0) <= 0.0 and not path.is_empty() and (not world.map.has_los(global_position, path[0])
+				or not path[-1].is_equal_approx(world.map.nearest_open(goal))):
+			path.clear()
 	if path.is_empty() or path_goal.distance_to(goal) > (50.0 if chasing else 4.0) or (chasing and path_timer <= 0.0):
 		# Stat "phase_walls" above 0: walk straight through terrain (Sniff's Black 9 out of combat).
 		path = PackedVector2Array([world.map.clamp_inside(goal)]) if stats.get("phase_walls", 0.0) > 0.0 else world.map.find_path(global_position, goal)
@@ -512,7 +536,14 @@ func attack_windup_ratio() -> float:
 
 
 func valid_target(t) -> bool:
-	return is_instance_valid(t) and not t.dead and t.team != team and t.targetable() and t.visible_to(team)
+	return is_instance_valid(t) and not t.dead and (t.team != team or berserk_target() == t) and t.targetable() and t.visible_to(team)
+
+
+func berserk_target() -> Unit:
+	for s in statuses:
+		if s.get("id", "") == "puppeteer_berserk" and is_instance_valid(s.get("forced_target")):
+			return s.forced_target
+	return null
 
 
 func targetable() -> bool:
@@ -553,6 +584,13 @@ func crowd_control_immune() -> bool:
 	return false
 
 
+func cc_immune_to(kind: String) -> bool:
+	for s in statuses:
+		if s.type == "cc_immunity" and kind in s.get("types", []):
+			return true
+	return false
+
+
 ## A status applied by an effect with this "id" (optionally only from `src`).
 func find_status(id: String, src = null) -> Dictionary:
 	for s in statuses:
@@ -571,6 +609,8 @@ func remove_status_id(id: String, src = null) -> void:
 ## The unit taunting this one (a "taunt" status), or null.
 func taunted_by() -> Unit:
 	for s in statuses:
+		if s.type == "taunt" and s.get("id", "") == "puppeteer_berserk":
+			return berserk_target()
 		if s.type == "taunt" and is_instance_valid(s.source) and not s.source.dead:
 			return s.source
 	return null
@@ -837,6 +877,8 @@ func perform_attack(t: Unit, _elapsed_windup: float) -> void:
 		# "leap" (an attack key): a melee attack from further away jumps to the target and lands on arrival.
 		var to: Vector2 = t.global_position - global_position
 		var length: float = maxf(to.length() - radius - t.radius, 0.0)
+		if self is Champion and t is Minion:
+			t.note_leap(self)
 		start_dash(to.normalized(), length, Effects.num(a.get("leap_speed"), attack_ctx(t, a), 1800.0),
 			{"phase_terrain": true, "leap_attack": [t, dmg, crit, a, pierce]}, attack_ctx(t, a))
 	else:
@@ -884,6 +926,11 @@ func land_attack(t, dmg: float, crit := false, a = null, pierce := false, shot_d
 	var ad: Dictionary = a if a is Dictionary else attack_def
 	var dir: Vector2 = t.global_position - global_position
 	var dtype := attack_damage_type(t, ad)
+	if self is Champion and world.treeline != null:
+		var execute := TreelineItems.execute_damage(self, t)
+		if execute > 0.0:
+			dmg = execute
+			dtype = "true"
 	var hit := {"vfx": attack_hit_style(ad), "col": ad.color, "dir": dir.angle(), "attack": true, "crit": crit}
 	if float(ad.get("knock", 0.0)) > 0.0:
 		hit.kn = float(ad.knock)
@@ -952,6 +999,11 @@ func on_kill(_victim) -> void:
 
 # ------------------------------------------------------------ health/CC ---
 
+## Pure target-specific adjustment, shared with read-only attack estimates.
+func damage_before_mitigation(amount: float, _source, _hit: Dictionary, _statuses: Array) -> float:
+	return amount
+
+
 ## Deals damage after resistances, shields and item/passive hooks. `hit` describes the hit:
 ## vfx/col/dir (visuals) and flags attack, crit, ability (slot), item, dot, aoe, proc, onhit, raw.
 func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -> float:
@@ -962,6 +1014,7 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			trigger("blocked", source, null, _hit_vars(hit, amount, dtype))
 		return 0.0
 	var src = source if is_instance_valid(source) and source != self else null
+	amount = damage_before_mitigation(amount, src, hit, statuses)
 	# Hitting a stealthed enemy briefly reveals it (as a flashing outline) to the attacker's team.
 	if src != null and flags & F_STEALTH and not is_ward and src.team != team and src.team <= 1:
 		add_status({"type": "reveal", "time": 1.0, "team": src.team}, src, "hit_reveal_%d" % src.team)
@@ -1008,6 +1061,8 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 			self.rune_state.defend(src, info, hit, dtype)
 		elif self is Champion and self.rune_state != null:
 			self.rune_state.check_orb(float(info.amount), dtype)
+		if self is Champion and src is Unit:
+			RuneState.bond_of_stone(self, src, info, hit)
 		var vars := _hit_vars(hit, amount, dtype, before_mit)
 		vars["dmg_info"] = info
 		vars["_victim"] = self
@@ -1071,6 +1126,8 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 				credit.enter_combat()
 				enter_combat()
 	world.on_damage(self, dealt, src, dtype, hit)
+	if src is Champion and dealt > 0.0 and not str(hit.get("item", "")).is_empty():
+		ItemFx.emit(src, str(hit.item), "hit", self)
 	if not damage_watchers.is_empty():
 		for k in damage_watchers.keys():
 			var f = damage_watchers.get(k)
@@ -1081,6 +1138,8 @@ func take_damage(amount: float, source = null, dtype := "physical", hit := {}) -
 	var raw_dealt := before_mit
 	if src is Champion and src.rune_state != null:
 		src.rune_state.dealt(self, dealt, hit)
+	if is_champion and src is Champion and src.team != team and hit.get("attack", false) and not statuses.is_empty():
+		RuneState.stoneborn_heal(src, self)
 	if self is Champion and self.rune_state != null and src is Unit and src.team != team:
 		self.rune_state.grasp_combat()
 	if self is Champion and self.rune_state != null and src is Champion and src.team != team and hp > 0.0:
@@ -1119,6 +1178,7 @@ func _hit_vars(hit: Dictionary, amount: float, dtype: String, before_mit := -1.0
 		"is_ability": bool(hit.get("spell", ab in ["q", "w", "e", "r"])), "is_dot": bool(hit.get("dot", false)), "is_aoe": bool(hit.get("aoe", false)),
 		"is_proc": bool(hit.get("proc", false)), "hit_item": str(hit.get("item", "")), "onhit": bool(hit.get("onhit", false)),
 		"exclude_unique": str(hit.get("exclude_unique", "")),
+		"hit_ability": ab, "hit_cast": int(hit.get("cast", 0)),
 		"dmg_raw": before_mit if before_mit >= 0.0 else amount}
 
 
@@ -1148,6 +1208,10 @@ func heal(amount: float, _source = null, show := true, convert := true) -> float
 	if dead or puppet or amount <= 0.0:
 		return 0.0
 	amount *= 1.0 + stats.get("heal_received", 0.0)
+	if self is Champion and world.treeline != null and (self as Champion).has_item("spirit_visage"):
+		amount *= 1.3
+	if _source is Champion and _source.rune_state != null and _source.rune_state.has(6363):
+		amount *= 1.1
 	if self is Champion and self.rune_state != null and self.rune_state.has(8453):
 		amount *= 1.05
 	if hp < stats.max_hp * 0.4 and ((self is Champion and self.rune_state != null and self.rune_state.has(8453)) or (_source is Champion and _source.rune_state != null and _source.rune_state.has(8453))):
@@ -1171,8 +1235,12 @@ func heal(amount: float, _source = null, show := true, convert := true) -> float
 		set_bond(bond - paid)
 	var before := hp
 	hp = minf(hp + amount, stats.max_hp)
+	if is_champion and hp > before:
+		note_support(_source)
 	if self is Champion and self.rune_state != null:
 		self.rune_state.sustain(hp - before)
+	if _source is Champion and _source.rune_state != null and hp > before:
+		_source.rune_state.windspeaker(self)
 	if self is Champion and self.rune_state != null and self.rune_state.has(9102) and is_instance_valid(_source):
 		var excess := maxf(before + amount - float(stats.max_hp), 0.0) * lerpf(0.40, 1.0, self.rune_state.progress())
 		if excess > 0.0:
@@ -1242,6 +1310,7 @@ func die(killer = null) -> void:
 	if dead:
 		return
 	dead = true
+	death_time = world.time
 	cancel_attack_windup(true)
 	recovery_lock = 0.0
 	clear_windup()
@@ -1278,6 +1347,8 @@ func add_status(s: Dictionary, source = null, key := "") -> void:
 		if is_instance_valid(source) and source.team != team:
 			trigger("blocked", source, null, {"cc": s.type})
 		return
+	if s.type in CC_TYPES and is_instance_valid(source) and source.team != team and cc_immune_to(s.type):
+		return
 	# Unstoppable (e.g. G.'s R): enemy stuns, roots, silences and taunts don't land (slows still do).
 	if s.type in CC_TYPES and s.type != "slow" and has_status("unstoppable") and is_instance_valid(source) and source.team != team:
 		return
@@ -1286,7 +1357,27 @@ func add_status(s: Dictionary, source = null, key := "") -> void:
 			and not bool(hooks.incoming_status.call(self, s, source)):
 		return
 	s["source"] = source if is_instance_valid(source) else null
+	if is_instance_valid(source) and source is Champion:
+		s["_source_team"] = source.team
+		s["_source_character"] = source.char_id
+	if s.get("id", "") == "puppeteer_berserk":
+		cancel_attack_windup(true)
+		attack_target = null
+		move_goal = null
+	if s.type in ["stun", "root", "taunt", "sleep", "pin"]:
+		s.time = PrismaticItems.cc_duration(source, self, float(s.time))
 	s["key"] = key
+	if is_champion and is_instance_valid(source):
+		var credit := _credit_of(source)
+		if credit is Champion and credit.team != team and s.type in CC_TYPES:
+			last_champion_hit = credit
+			last_champion_hit_time = world.time
+			damagers[credit.net_id] = world.time
+			credit.last_champion_damage_at = world.time
+			credit.enter_combat()
+			enter_combat()
+		elif s.type in ["buff", "shield", "hot"]:
+			note_support(source)
 	if source is Champion and source.rune_state != null and s.type in ["slow", "root", "stun"]:
 		source.rune_state.crowd_control(self, s.type in ["root", "stun"], float(s.time))
 	if self is Champion and self.rune_state != null and s.type == "shield":
@@ -1316,6 +1407,14 @@ func add_status(s: Dictionary, source = null, key := "") -> void:
 	statuses.append(s)
 	if s.type == "stun" or s.type == "stasis":
 		_interrupted()
+
+
+func note_support(source) -> void:
+	if not is_instance_valid(source) or not (source is Unit):
+		return
+	var credit := _credit_of(source)
+	if credit is Champion and credit != self and credit.team == team:
+		supporters[credit.net_id] = world.time
 
 
 func _apply_stacks(s: Dictionary) -> void:
@@ -1452,9 +1551,13 @@ func recompute_stats() -> void:
 		pre_mult = {}
 	for k in mult:
 		st[k] = float(st.get(k, 0.0)) * mult[k]
+	if mult.has("attack_speed") and st.has("attack_speed_ratio"):
+		st.attack_speed_ratio *= float(mult.attack_speed)
 	for cv in stat_conversions:   # "final": true converts the stat after multipliers (Rabadon's AP counts)
 		if bool(cv.get("final", false)):
 			st[cv.to] = float(st.get(cv.to, 0.0)) + float(st.get(cv.from, 0.0)) * float(cv.ratio)
+	for k in size_from_stats:
+		st.size = float(st.get("size", 1.0)) + float(st.get(k, 0.0)) * float(size_from_stats[k])
 	_finish_attack_speed(st)
 	slow = minf(slow + slow_add, 0.99)
 	slow *= 1.0 - clampf(st.slow_resist, 0.0, 1.0)
@@ -1476,6 +1579,8 @@ func recompute_stats() -> void:
 	st.move_speed = maxf(ms, 0.0)
 	st.max_hp = maxf(st.max_hp, 1.0)
 	st.size = clampf(st.size, 0.2, 6.0)
+	if size_scales_range:
+		st.attack_range = float(st.attack_range) * st.size
 	stats = st
 	if st.max_hp > old_max and not dead:
 		hp += st.max_hp - old_max
@@ -1491,7 +1596,10 @@ func recompute_stats() -> void:
 
 
 func _finish_attack_speed(st: Dictionary) -> void:
-	st.attack_speed = minf(st.attack_speed * maxf(1.0 + st.bonus_attack_speed, 0.1), st.attack_speed_cap)
+	var ratio := float(st.get("attack_speed_ratio", st.attack_speed))
+	if self is Champion:
+		st.attack_speed_cap += ratio * float(self.handicaps.get("stats", {}).get("bonus_attack_speed", 0.0))
+	st.attack_speed = minf(maxf(st.attack_speed + ratio * st.bonus_attack_speed, st.attack_speed * 0.1), st.attack_speed_cap)
 
 
 ## Buffs with an "attack" override replace the basic attack while they last (the newest wins),
@@ -1569,13 +1677,14 @@ func _compute_flags() -> int:
 ## `src`: who pushes it (a kit's "incoming_status" hook may refuse enemy knockbacks, e.g. Link's parry);
 ## `slot`: the ability slot it comes from ("r" for an ultimate), passed on to that hook.
 func knockback(vec: Vector2, dur: float, force := false, src = null, slot := "") -> void:
-	if dead or puppet or is_structure or has_status("unstoppable") or crowd_control_immune():
+	if dead or puppet or is_structure or has_status("unstoppable") or crowd_control_immune() or cc_immune_to("displacement"):
 		return
 	if has_status("pin") and not force:
 		return
 	if src is Unit and src.team != team and hooks.has("incoming_status") \
 			and not bool(hooks.incoming_status.call(self, {"type": "knockback", "vec": vec, "time": dur, "src_slot": slot}, src)):
 		return
+	dur = PrismaticItems.cc_duration(src, self, dur)
 	forced = {"vel": vec / dur, "time": dur, "dash": false}
 	path = PackedVector2Array()
 	_interrupted()
@@ -1620,7 +1729,7 @@ func _forced_process(delta: float) -> void:
 		var hr: float = radius + 10.0
 		if e.has("hit_radius"):
 			hr = Effects.num(e.hit_radius, f.ctx, hr)
-		for u in world.query(global_position, hr, team, str(e.get("affects", "enemies")), false):
+		for u in world.query(global_position, hr, team, str(e.get("affects", "enemies")), bool(e.get("hits_structures", false))):
 			if u == self or f.hit.has(u.net_id):
 				continue
 			f.hit[u.net_id] = true
@@ -2173,12 +2282,15 @@ func _process(delta: float) -> void:
 			_arc_dur = 0.0
 	elif lift != base_lift:
 		lift = move_toward(lift, base_lift, delta * 700.0 * time_warp)
-	overlay.position.y = -lift
+	var zoom := world.camera.zoom.x if world != null and world.camera != null else 1.0
+	overlay.scale = Vector2.ONE / maxf(zoom, 0.05)
+	overlay.position.y = -lift + bar_top() * (1.0 - overlay.scale.y)
 	_update_ghost_hp(delta)
 	var shown := world == null or world.on_screen(global_position, (900.0 if is_structure else 260.0) + radius * 3.0)
+	var spells := summoner_visuals()
 	if shown:
-		_afterimages(delta)
-	_update_status_fx()
+		_afterimages(delta, "ghost" in spells)
+	_update_status_fx(spells)
 	_update_stealth_look()
 	# Off-screen units pause their sprite animation (it resumes when they come into view).
 	if sprite != null and (shown or _anim_idle_t <= 0.0):
@@ -2263,10 +2375,10 @@ func _update_ghost_hp(delta: float) -> void:
 	_was_shielded = shielded
 
 
-func _afterimages(delta: float) -> void:
+func _afterimages(delta: float, ghosted := false) -> void:
 	var moved := 0.0 if _last_pos == Vector2.INF else global_position.distance_to(_last_pos)
 	_last_pos = global_position
-	if dead or is_structure or delta <= 0.0 or moved > 150.0 or moved / delta < 820.0 or not visible or modulate.a < 0.5:
+	if dead or is_structure or delta <= 0.0 or moved > 150.0 or moved / delta < (180.0 if ghosted else 820.0) or not visible or modulate.a < 0.5:
 		return
 	# rules "afterimages": false (the kit draws its own motion trail), or a kit FX layer muting them on this unit
 	# for a moment (meta "no_afterimage_until" = World.time, e.g. a unit flung by a kit that draws its smoke trail).
@@ -2276,15 +2388,16 @@ func _afterimages(delta: float) -> void:
 	_afterimage_t -= delta
 	if _afterimage_t > 0.0:
 		return
-	_afterimage_t = 0.03
+	_afterimage_t = 0.10 if ghosted else 0.03
+	var trail_color := Color("65e4ff80") if ghosted else Color(color.lightened(0.35), 0.5)
 	if sprite != null:
-		_ghost(global_position + sprite.position, Color(color.lightened(0.35), 0.5), 0.28)
+		_ghost(global_position + sprite.position, trail_color, 0.28)
 		return
 	var dn := DrawNode.new()
 	var r := radius
 	dn.draw_func = func(n): n.draw_circle(Vector2.ZERO, r, Color.WHITE)
 	dn.position = global_position + _body_offset()
-	dn.modulate = Color(color.lightened(0.35), 0.5)
+	dn.modulate = trail_color
 	world.under_layer.add_child(dn)
 	var tw := dn.create_tween()
 	tw.tween_property(dn, "modulate:a", 0.0, 0.28)
@@ -2331,11 +2444,20 @@ func _ghost(at: Vector2, col: Color, life: float) -> void:
 
 
 ## Ambient particles that make ongoing statuses readable at a glance.
-func _update_status_fx() -> void:
+func _update_status_fx(spells: Array[String]) -> void:
 	var col := Color.TRANSPARENT
 	var falling := false
 	if not dead:
-		if flags & F_DOT:
+		if "ignite" in spells:
+			col = Color("ff762b")
+		elif "ghost" in spells:
+			col = Color("65e4ff")
+		elif "exhaust" in spells:
+			col = Color("edc26e")
+			falling = true
+		elif "heal_speed" in spells:
+			col = Color("92ffb3")
+		elif flags & F_DOT:
 			col = Color(1.0, 0.45, 0.15)
 		elif flags & F_HOT:
 			col = Color(0.4, 1.0, 0.45)
@@ -2348,7 +2470,7 @@ func _update_status_fx() -> void:
 			col = Color(0.85, 0.3, 0.55)
 			falling = true
 	if col.a == 0.0:
-		if status_fx != null:
+		if status_fx != null and status_fx.emitting:
 			status_fx.emitting = false
 		return
 	if status_fx == null:
@@ -2368,11 +2490,24 @@ func _update_status_fx() -> void:
 		status_fx.color_ramp = ramp
 		status_fx.material = Vfx.add_material()
 		add_child(status_fx)
-	status_fx.emission_sphere_radius = radius * 0.8
-	status_fx.direction = Vector2.DOWN if falling else Vector2.UP
-	status_fx.gravity = Vector2(0, 60) if falling else Vector2(0, -60)
-	status_fx.color = col
-	status_fx.emitting = true
+	var strong := "ignite" in spells or "ghost" in spells
+	if radius != _status_fx_radius:
+		_status_fx_radius = radius
+		status_fx.emission_sphere_radius = radius * 0.8
+	if strong != _status_fx_strong:
+		_status_fx_strong = strong
+		status_fx.amount = 18 if strong else 10
+		status_fx.scale_amount_min = 4.0 if strong else 2.5
+		status_fx.scale_amount_max = 7.0 if strong else 4.0
+	if falling != _status_fx_falling or _status_fx_color.a == 0.0:
+		_status_fx_falling = falling
+		status_fx.direction = Vector2.DOWN if falling else Vector2.UP
+		status_fx.gravity = Vector2(0, 60) if falling else Vector2(0, -60)
+	if col != _status_fx_color:
+		_status_fx_color = col
+		status_fx.color = col
+	if not status_fx.emitting:
+		status_fx.emitting = true
 
 
 ## The clips named `k` in the current animation set: "k@set" when the sheet has it, else "k" (null if neither).
@@ -2458,8 +2593,8 @@ func _update_sprite(delta: float) -> void:
 		_idle_t += ad
 		if _idle_t >= _fidget_at and _clips("fidget") != null:
 			_oneshot = "fidget"
-			_fidget_i = randi()
-			_fidget_at = randf_range(7.0, 12.0)
+			_fidget_i = _visual_rng.randi()
+			_fidget_at = _visual_rng.randf_range(7.0, 12.0)
 	else:
 		_idle_t = 0.0
 	_present(pick[1], frame, delta)
@@ -2644,6 +2779,8 @@ func _action_frame(c: Dictionary, t: float) -> float:
 	var n := float(c.frames)
 	var fps: float = c.fps
 	if c.hit < 0:
+		if anim_act == ANIM_ATTACK and anim_windup + anim_span > 0.0:
+			fps = maxf(fps, n / (anim_windup + anim_span))
 		var f0 := t * fps
 		return f0 if f0 < n else -1.0
 	var hit := float(c.hit)
@@ -2780,7 +2917,7 @@ func _present(c: Dictionary, frame: int, delta: float) -> void:
 	sprite.rotation = turn
 	sprite.position = ((info.offset + shift * info.scale) * stats.size).rotated(turn) + _body_offset()
 	if _stop > 0.0:
-		sprite.position += Vector2(randf_range(-2.0, 2.0), randf_range(-1.0, 1.0))
+		sprite.position += Vector2(_visual_rng.randf_range(-2.0, 2.0), _visual_rng.randf_range(-1.0, 1.0))
 	sprite.scale = Vector2.ONE * info.scale * stats.size * _squash_scale()
 	sprite.modulate = _flash_col() if flash > 0.0 else _tint()
 	_yaw_shown = 0.0
@@ -2981,6 +3118,8 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	_draw_windup()
 	_draw_extra()
+	if Game.cmdline.has("debug_hitboxes"):
+		_draw_debug_hitboxes(self)
 	if Perf.on:
 		Perf.draw(&"units draw", pt)
 
@@ -3033,9 +3172,13 @@ func _draw_windup() -> void:
 		draw_colored_polygon(PackedVector2Array([tip, tip - windup_dir * 14.0 + wing, tip - windup_dir * 14.0 - wing]), col)
 
 
+func ground_offset() -> Vector2:
+	return Vector2(0, radius * 0.75)
+
+
 ## Shadow, team ring and hover highlight (stays on the ground).
 func _draw_ground() -> void:
-	draw_set_transform(Vector2(0, radius * 0.75), 0.0, Vector2(1.0, 0.45))
+	draw_set_transform(ground_offset(), 0.0, Vector2(1.0, 0.45))
 	if (sprite_info == null or sprite_info.shadow or lift > 2.0) and stealth_look != 2:
 		# A unit high in the air casts a smaller, fainter shadow on the ground (fainter too while stealthed).
 		var high := clampf(lift / 400.0, 0.0, 0.45)
@@ -3043,12 +3186,12 @@ func _draw_ground() -> void:
 		draw_circle(Vector2.ZERO, radius * 1.05 * (1.0 - high), Color(0, 0, 0, alpha))
 	if world != null and not dead:
 		if not is_structure:
-			draw_arc(Vector2.ZERO, radius * 1.22, 0, TAU, 40, Color(ring_color(), 0.85 if is_champion else 0.5), 5.0 if is_champion else 3.0, true)
+			draw_arc(Vector2.ZERO, radius * 1.22, 0, TAU, 40, Color(ring_color(), 0.7 if is_champion else 0.4), 2.5 if is_champion else 2.0, true)
 		if world.hover_unit == self:
 			var pulse := 0.5 + 0.5 * sin(life * 10.0)
-			draw_arc(Vector2.ZERO, radius * 1.5, 0, TAU, 40, Color(1, 0.3, 0.25, 0.55 + 0.45 * pulse), 7.0, true)
+			draw_arc(Vector2.ZERO, radius * 1.4, 0, TAU, 40, Color(ring_color(), 0.6 + 0.3 * pulse), 3.0, true)
 		if world.hud != null and world.hud.inspected_unit == self:
-			draw_arc(Vector2.ZERO, radius * 1.25, 0, TAU, 40, Color(1.0, 0.9, 0.5), 4.0, true)
+			draw_arc(Vector2.ZERO, radius * 1.27, 0, TAU, 40, Color(1.0, 0.9, 0.5, 0.9), 2.0, true)
 	draw_set_transform(Vector2.ZERO)
 
 
@@ -3065,10 +3208,38 @@ func _draw_extra() -> void:
 
 func _draw_statuses() -> void:
 	var t := life
+	var spells := summoner_visuals()
+	if "ghost" in spells:
+		for i in 3:
+			var p := Vector2((i - 1) * 18, radius * 0.5 + sin(t * 8) * 3)
+			var points := PackedVector2Array([p + Vector2(-7, 7), p, p + Vector2(7, 7)])
+			draw_polyline(points, Color("073a50"), 7.0, true)
+			draw_polyline(points, Color("a5f4ff"), 3.5, true)
+	if "ignite" in spells:
+		for i in 5:
+			var p := Vector2((i - 2) * 13, radius * 0.55)
+			var height := 23.0 + sin(t * 12 + i * 1.7) * 8.0
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-8, 3), p + Vector2(-6, -height * 0.45),
+				p + Vector2(3, -height), p + Vector2(8, 3)]), Color("951d14"))
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-5, 1), p + Vector2(2, -height * 0.8),
+				p + Vector2(5, 1)]), Color("ff852b"))
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-3, 0), p + Vector2(0, -height * 0.45),
+				p + Vector2(3, 0)]), Color("fff2a0"))
+	if "exhaust" in spells:
+		var p := Vector2(0, -radius * 0.5)
+		draw_circle(p, 18, Color("251b0ed9"))
+		draw_polyline(PackedVector2Array([p + Vector2(-10, -12), p + Vector2(10, -12),
+			p + Vector2(-10, 12), p + Vector2(10, 12), p + Vector2(-10, -12)]), Color("ffe3a0"), 3.5, true)
+	if "heal_speed" in spells:
+		draw_arc(Vector2.ZERO, radius + 14 + sin(t * 9) * 5, 0, TAU, 36, Color("92ffb3"), 4.0, true)
+		draw_line(Vector2(-12, -radius * 0.6), Vector2(12, -radius * 0.6), Color("efffed"), 5.0, true)
+		draw_line(Vector2(0, -radius * 0.6 - 12), Vector2(0, -radius * 0.6 + 12), Color("efffed"), 5.0, true)
 	# Only "quiet" shields (shield_guard 0, e.g. Wynn's W aura): the kit's VFX layer draws them instead of this circle.
 	if shield > 0.0 and shield_guard > 0.0:
-		draw_circle(Vector2.ZERO, radius + 8.0, Color(0.7, 0.85, 1.0, 0.13))
-		draw_arc(Vector2.ZERO, radius + 8.0, 0, TAU, 40, Color(0.85, 0.93, 1.0, 0.85), 2.5, true)
+		var shield_color := Color("ffe295") if "barrier" in spells else Color(0.85, 0.93, 1.0)
+		draw_circle(Vector2.ZERO, radius + 8.0, Color(shield_color, 0.20))
+		draw_arc(Vector2.ZERO, radius + 8.0, 0, TAU, 40, Color("152b40"), 6.0, true)
+		draw_arc(Vector2.ZERO, radius + 8.0, 0, TAU, 40, Color(shield_color, 0.95), 3.5, true)
 		draw_arc(Vector2.ZERO, radius + 4.0, -2.4 + sin(t * 2.0) * 0.2, -1.6 + sin(t * 2.0) * 0.2, 10, Color(1, 1, 1, 0.8), 2.0)
 	if flags & F_INVULN:
 		draw_arc(Vector2.ZERO, radius + 12.0, t * 2.0, t * 2.0 + TAU, 40, Color(1, 0.85, 0.2, 0.9), 3.0, true)
@@ -3099,11 +3270,11 @@ func _star(c: Vector2, r: float, col: Color) -> void:
 
 
 func bar_width() -> float:
-	return 52.0
+	return 64.0
 
 
 func bar_height() -> float:
-	return 7.0
+	return 9.0
 
 
 func bar_color() -> Color:
@@ -3185,11 +3356,11 @@ func _draw_debug_hitboxes(n: Node2D) -> void:
 func _draw_overlay(n: Node2D) -> void:
 	if dead:
 		return
-	if Game.cmdline.has("debug_hitboxes"):
-		_draw_debug_hitboxes(n)
 	var w := bar_width()
 	var h := bar_height()
 	var top := bar_top()
+	if is_champion:
+		_draw_summoner_statuses(n, top + h + 9)
 	var total := maxf(stats.max_hp, hp + shield)
 	var x := -w * 0.5
 	var colorblind: bool = Game.prefs.colorblind_mode
@@ -3207,14 +3378,30 @@ func _draw_overlay(n: Node2D) -> void:
 	if bond > 0.0:
 		_draw_bond(n, Rect2(x, top, w, h))
 	if is_champion:
-		var v := 100.0
+		var step := maxf(100.0, ceilf(total / 20000.0) * 100.0)
+		var v := step
 		while v < total:
 			var tx := x + w * v / total
-			n.draw_line(Vector2(tx, top), Vector2(tx, top + (h if int(v) % 1000 == 0 else h * 0.55)), Color(0, 0, 0, 0.55), 1.0)
-			v += 100.0
+			if int(v) % 1000 == 0:
+				n.draw_line(Vector2(tx, top), Vector2(tx, top + h), Color("06090d"), 3.0)
+				n.draw_line(Vector2(tx, top), Vector2(tx, top + h), Color("e5ead3"), 1.25)
+			elif w * step / total >= 2.5:
+				n.draw_line(Vector2(tx, top), Vector2(tx, top + h * 0.55), Color(0, 0, 0, 0.65), 1.0)
+			v += step
 	# The local champion's kit can mark an HP value on other units' bars ("bar_mark" hook: Sniff's
 	# Assassinate kill line). Only that player sees it.
 	var lc = world.local_champion if world != null else null
+	if self is Minion and is_instance_valid(lc) and lc.team != team:
+		var damage := (self as Minion).last_hit_damage(lc)
+		if damage > 0.0:
+			var after := clampf((hp - damage) / total, 0.0, 1.0)
+			var mark := x + w * after
+			var lethal := damage >= hp
+			var preview_color := Color("fff2a0") if lethal else Color("f0b866")
+			n.draw_rect(Rect2(mark, top, maxf(hw - w * after, 0.0), h), preview_color)
+			if world.hud != null and world.hud.inspected_unit == self:
+				n.draw_string(ThemeDB.fallback_font, Vector2(-70, top + h + 14), "-%d HP / attack" % roundi(damage),
+					HORIZONTAL_ALIGNMENT_CENTER, 140, 11, preview_color)
 	if is_instance_valid(lc) and lc != self and lc.hooks.has("bar_mark"):
 		var mv := float(lc.hooks.bar_mark.call(lc, self))
 		if mv > 0.0:
@@ -3247,19 +3434,137 @@ func _draw_bond(n: CanvasItem, r: Rect2) -> void:
 		n.draw_rect(r.grow(1.5), Color(BOND_COLOR.lightened(0.3), pulse), false, 1.5)
 
 
-func _draw_status_icons(n: Node2D, y: float) -> void:
+const SUMMONER_VISUALS := {
+	"ghost": ["GHOST", Color("83eaff")], "ignite": ["IGNITE", Color("ff9854")],
+	"exhaust": ["EXHAUST", Color("ffe3a0")], "barrier": ["BARRIER", Color("ffe295")],
+	"heal_speed": ["HEAL", Color("92ffb3")]}
+
+var remote_status_rows: Array = []
+
+
+func summoner_visuals() -> Array[String]:
+	var ids: Array[String] = []
+	for row: Dictionary in remote_status_rows if puppet else statuses:
+		var id := str(row.get("id", ""))
+		if not SUMMONER_VISUALS.has(id) or id in ids:
+			continue
+		if puppet:
+			var expiry := float(row.expires_at)
+			if expiry >= 0.0 and expiry <= world.time:
+				continue
+		elif float(row.get("time", -1.0)) == 0.0:
+			continue
+		ids.append(id)
+	return ids
+
+
+func _draw_summoner_statuses(n: CanvasItem, y: float) -> void:
+	var spells := summoner_visuals()
+	for i in spells.size():
+		var visual: Array = SUMMONER_VISUALS[spells[i]]
+		var row := i / 2
+		var columns := mini(2, spells.size() - row * 2)
+		var rect := Rect2(-columns * 34 + (i % 2) * 68, y + row * 23, 64, 20)
+		n.draw_rect(rect, Color("08121def"))
+		n.draw_rect(rect, visual[1], false, 1.5)
+		n.draw_string(ThemeDB.fallback_font, rect.position + Vector2(3, 14), visual[0],
+			HORIZONTAL_ALIGNMENT_CENTER, 58, 11, Color.WHITE)
+
+
+func status_rows() -> Array:
+	if puppet:
+		return _flag_status_rows(remote_status_rows.filter(func(row): return float(row.expires_at) < 0.0 or float(row.expires_at) > world.time))
+	var out := []
+	for s: Dictionary in statuses:
+		var remaining := float(s.get("time", -1.0))
+		if remaining == 0.0:
+			continue
+		var id := str(s.get("id", s.get("item", s.get("key", s.type))))
+		if id.is_empty():
+			id = str(s.type)
+		var kind := str(s.type)
+		var source = s.get("source")
+		var source_team := int(s.get("_source_team", team))
+		var source_character := str(s.get("_source_character", ""))
+		if is_instance_valid(source) and source is Champion:
+			source_team = source.team
+			source_character = source.char_id
+		if kind == "buff" and source_team != team:
+			kind = "debuff"
+		var name := str(s.get("name", s.get("label", id.replace("_", " ").capitalize())))
+		if Game.items.has(id):
+			name = Game.items[id].name
+		var details := []
+		for key in s.get("add", {}):
+			details.append(ItemUI.stat_line(key, s.add[key]))
+		for key in s.get("mult", {}):
+			var stat: Array = ItemUI.STAT_NAMES.get(key, [str(key).capitalize(), false])
+			details.append("%s x%s" % [stat[0], ItemUI._fmt(float(s.mult[key]))])
+		if s.has("amount"):
+			details.append("Amount: " + ItemUI._fmt(float(s.amount)))
+		var desc := str(s.get("description", StatusIcons.DESCRIPTIONS.get(kind, "Active combat effect.")))
+		if not details.is_empty():
+			desc += "\n" + "\n".join(details)
+		out.append({"id": id, "name": name, "kind": kind, "description": desc,
+			"expires_at": -1.0 if s.get("persistent", false) or remaining < 0.0 else world.time + remaining,
+			"stacks": int(s.get("stacks", 0)), "icon_character": source_character,
+			"icon_key": s.get("icon", "") if s.get("icon") is String else ""})
+		if id == "kinkou_weakpoint":
+			out[-1].weakpoint_angle = float(s.angle)
+			out[-1].weakpoint_expose = float(s.expose)
+			out[-1].source_id = source.net_id if is_instance_valid(source) else 0
+	if self is Champion and world.jungle != null:
+		for objective: Dictionary in world.jungle.objective_statuses(self):
+			out = out.filter(func(row): return row.id != objective.id)
+			out.append({"id": objective.id, "name": objective.get("name", str(objective.id).replace("_", " ").capitalize()),
+				"kind": objective.icon, "description": objective.get("description", "Active jungle objective benefit."),
+				"stacks": objective.stacks, "expires_at": -1.0 if float(objective.remaining) < 0.0 else world.time + float(objective.remaining)})
+	return _flag_status_rows(out)
+
+
+func _flag_status_rows(rows: Array) -> Array:
+	var out := rows.filter(func(row):
+		if not row.has("flag"):
+			return true
+		if int(row.flag) > 0:
+			return bool(flags & int(row.flag))
+		return shield > 0.0 if row.kind == "shield" else bond > 0.0)
 	var icons := []
 	for pair in [[F_SLEEP, "sleep"], [F_DROWSY, "drowsy"], [F_STUN, "stun"], [F_ROOT, "root"], [F_SILENCE, "silence"], [F_SLOW, "slow"], [F_DOT, "dot"],
 			[F_HOT, "hot"], [F_BUFF, "buff"], [F_DEBUFF, "debuff"], [F_INVULN, "invuln"]]:
 		if flags & pair[0]:
-			icons.append(pair[1])
+			icons.append(pair)
 	if shield > 0.0:
-		icons.append("shield")
+		icons.append([0, "shield"])
 	if bond > 0.0:
-		icons.append("bond")
-	var x := -(icons.size() - 1) * 8.0
-	for ic in icons:
-		StatusIcons.draw(n, Vector2(x, y), ic)
-		x += 16.0
+		icons.append([0, "bond"])
+	if flags & F_AIR:
+		icons.append([F_AIR, "airborne"])
+	for pair in icons:
+		var ic: String = pair[1]
+		if ic in ["buff", "debuff"] and not out.is_empty():
+			continue
+		if not out.any(func(row): return row.kind == ic):
+			out.append({"id": ic, "name": str(ic).capitalize(), "kind": ic,
+				"description": StatusIcons.DESCRIPTIONS.get(ic, "Active combat effect."), "expires_at": -1.0, "stacks": 0, "flag": pair[0]})
+	return out
+
+
+func status_rect(index: int) -> Rect2:
+	var columns := maxi(1, int(bar_width() / 19.0))
+	return Rect2(Vector2(-bar_width() * 0.5 + (index % columns) * 19.0,
+		icon_y(bar_top()) - 18.0 - int(index / columns) * 19.0), Vector2(17, 17))
+
+
+func _draw_status_icons(n: Node2D, _y: float) -> void:
+	var rows := status_rows()
+	if is_instance_valid(world.local_champion):
+		for row in rows:
+			if row.id == "kinkou_weakpoint" and row.get("source_id", 0) == world.local_champion.net_id:
+				var angle: float = row.weakpoint_angle
+				var color := Color("#f7d76a") if world.time >= row.weakpoint_expose else Color("#80758f")
+				n.draw_arc(Vector2.ZERO, radius + 14.0, angle - PI / 4.0, angle + PI / 4.0, 16, color, 4.0, true)
+	for i in rows.size():
+		StatusIcons.draw_entry(n, status_rect(i), rows[i], world.time)
 
 

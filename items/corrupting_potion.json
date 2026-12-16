@@ -18,7 +18,7 @@
   "passives": [],
   "active": {
     "name": "Drink",
-    "description": "Use a charge to restore 150 health and 50 mana over 12s. Meanwhile your attacks and abilities that damage an enemy champion burn it for 15-35 (by level) magic damage over 3s (half from area or periodic damage). Holds 3 charges, refilled at your fountain. (Its launch version, the strongest one.)",
+    "description": "Patch 5.22 launch version, available in every mode: restore 150 health and 50 mana over 12s. Meanwhile attacks and abilities burn enemy champions for 15-30 (by level) magic damage over 3s, halved for area or periodic damage. Holds 3 charges, refilled at your fountain.",
     "cooldown": 0.5,
     "targeting": "self",
     "consume": true,
@@ -36,7 +36,7 @@
               {
                 "type": "dot",
                 "id": "corrupting_potion_burn",
-                "amount": "(15.0 + 20.0 * (min(level, 18.0) - 1.0) / 17.0) / 3.0 * (1 - 0.5 * int(is_aoe or is_dot))",
+                "amount": "(15.0 + 15.0 * (min(level, 18.0) - 1.0) / 17.0) / 3.0 * (1 - 0.5 * int(is_aoe or is_dot))",
                 "duration": 3,
                 "interval": 0.5,
                 "damage_type": "magic",

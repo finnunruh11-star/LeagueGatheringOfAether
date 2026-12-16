@@ -56,6 +56,7 @@ static func install(ch: Champion) -> void:
 		ch.hooks["cast_slot"] = func(c: Champion, slot: String, aim: Vector2, tid: int) -> int: return cast_slot(c, slot, aim, tid)
 		ch.hooks["command"] = func(c: Champion, cmd: String, args: Array) -> bool: return command(c, cmd, args)
 		ch.hooks["attack_override"] = func(c: Champion, t) -> Dictionary: return attack_override(c, t)
+		ch.hooks["attack_preview"] = func(c: Champion, _t) -> Dictionary: return attack_preview(c)
 		ch.hooks["ability_cost"] = func(c: Champion, ab: Dictionary, cost: float) -> float: return ability_cost(c, ab, cost)
 		ch.hooks["tip_extra"] = func(c: Champion, slot: String, expanded: bool) -> String: return tip_extra(c, slot, expanded)
 
@@ -362,6 +363,15 @@ static func _lose_card(ch: Champion, why: String) -> void:
 
 
 ## The "attack_override" hook: a loaded card turns this attack into the thrown card (and is used up).
+static func attack_preview(ch: Champion) -> Dictionary:
+	var s: Dictionary = _st.get(ch.net_id, {})
+	if s.get("phase", "") != "loaded":
+		return {}
+	var on_hit: Array = ch.attack_def.get("on_hit", []).duplicate()
+	on_hit.append({"type": "lilly_card", "card": str(s.card)})
+	return {"on_hit": on_hit}
+
+
 static func attack_override(ch: Champion, _t) -> Dictionary:
 	var s := _state(ch)
 	# Unit asks twice when an attack lands (_begin_attack_recovery, then perform_attack, same frame): the

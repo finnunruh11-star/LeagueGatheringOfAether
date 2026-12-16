@@ -1,7 +1,7 @@
 {
   "name": "Infinity Edge",
   "cost": 3400,
-  "rarity": "mythic",
+  "rarity": "legendary",
   "from": [
     "b_f_sword",
     "pickaxe",
@@ -15,9 +15,6 @@
     "attack_damage": 65.0,
     "crit_chance": 0.2,
     "crit_damage": 0.45
-  },
-  "mythic_stats": {
-    "attack_damage": 5
   },
   "description": "",
   "passives": []

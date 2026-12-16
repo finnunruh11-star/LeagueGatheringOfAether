@@ -39,8 +39,9 @@ func _ready() -> void:
 	Content.wait_for_sprites = true
 	Game.cmdline = {"auto": "practice", "map": "arena", "char": "yareli", "compact": "0", "fog": "0"}
 	add_child(load("res://scenes/main.tscn").instantiate())
-	await frames(50)
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null:
+		return
 	y = world.local_champion
 	y.rune_state = null
 	y.level = 18

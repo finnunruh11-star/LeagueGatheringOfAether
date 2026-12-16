@@ -28,10 +28,10 @@ func _ready() -> void:
 	add_child(center)
 	var panel := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.07, 0.08, 0.11, 0.98)
-	sb.border_color = Color(0.35, 0.37, 0.45)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(8)
+	sb.bg_color = Color("07131cfa")
+	sb.border_color = UiKit.GOLD.darkened(0.2)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(2)
 	sb.set_content_margin_all(18)
 	panel.add_theme_stylebox_override("panel", sb)
 	center.add_child(panel)
@@ -41,25 +41,32 @@ func _ready() -> void:
 	var title := UiKit.label(v, "Settings")
 	title.add_theme_font_size_override("font_size", 30)
 
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(800, mini(560, int(get_viewport_rect().size.y) - 190))
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	v.add_child(scroll)
-	var body := VBoxContainer.new()
-	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 8)
-	scroll.add_child(body)
+	var tabs := TabContainer.new()
+	tabs.custom_minimum_size = Vector2(800, mini(560, int(get_viewport_rect().size.y) - 190))
+	v.add_child(tabs)
+	var body := _tab(tabs, "Display")
 
 	_section(body, "Display")
-	_check(body, "Fullscreen (F11 or Alt+Enter toggles it anywhere)", "fullscreen", func(_on): Game.apply_window_mode())
+	_option(body, "Window mode", "window_mode", [
+		["windowed", "Windowed"], ["borderless", "Borderless fullscreen"],
+		["exclusive", "Exclusive fullscreen"]], func(mode): Game.set_window_mode(mode))
+	Game.display_settings_changed.connect(_refresh_window_mode)
+	var display_hint := UiKit.label(body, "F11 or Alt+Enter toggles windowed / the last fullscreen mode.")
+	display_hint.modulate = Color(1, 1, 1, 0.6)
+	_check(body, "VSync", "vsync", func(_on): Game.apply_display_settings())
+	_option(body, "FPS limit", "fps_limit", [
+		[0, "Unlimited"], [30, "30 FPS"], [60, "60 FPS"], [120, "120 FPS"],
+		[144, "144 FPS"], [240, "240 FPS"]], func(_limit): Game.apply_display_settings())
 	_check(body, "Compact character textures - a quarter of the video memory and quicker to load, a touch softer (from the next match)",
 		"compact_textures")
 
+	body = _tab(tabs, "Accessibility")
 	_section(body, "Accessibility")
 	_check(body, "Colorblind mode", "colorblind_mode")
 	var palette_hint := UiKit.label(body, "When on: gold = you, blue = allies, orange + diamond = enemies, gray = neutral.")
 	palette_hint.modulate = Color(1, 1, 1, 0.6)
 
+	body = _tab(tabs, "Gameplay")
 	_section(body, "Gameplay")
 	_option(body, "Controls", "move_mode", [
 		["click", "Classic MOBA: right-click to move"],
@@ -80,6 +87,7 @@ func _ready() -> void:
 	champs_hint.modulate = Color(1, 1, 1, 0.6)
 	_check(body, "Autobuy - buy your build in your base or while dead (edit the build in the shop)", "autobuy", _on_autobuy)
 
+	body = _tab(tabs, "Camera")
 	_section(body, "Camera")
 	_check(body, "Camera follows your champion when a match starts (%s toggles it)" % Controls.label("camera_lock"), "camera_locked")
 	_check(body, "Edge panning - an unlocked camera moves when the mouse touches the screen edge", "edge_pan")
@@ -100,6 +108,14 @@ func _ready() -> void:
 		Game.save_settings())
 	_speed_label.text = "%.2fx" % slider.value
 
+	body = _tab(tabs, "Audio")
+	_section(body, "Audio")
+	_check(body, "Mute all audio", "audio_muted", func(_on): Game.apply_audio_settings())
+	for entry in [["Master", "master_volume"], ["Sound effects / champions", "sfx_volume"],
+			["Team pings", "ping_volume"], ["Announcements", "announcement_volume"]]:
+		_audio_slider(body, entry[0], entry[1])
+
+	body = _tab(tabs, "Keys")
 	_section(body, "Keys")
 	var hint := UiKit.label(body, "Click a key, then press the new key or mouse button (Esc cancels, Backspace clears it). Ctrl + an ability key levels it up.")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -128,6 +144,35 @@ func _ready() -> void:
 	var close := UiKit.button(v, "Close", _close)
 	close.focus_mode = Control.FOCUS_NONE
 	_refresh_keys()
+
+
+func _tab(tabs: TabContainer, title: String) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = title
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tabs.add_child(scroll)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 8)
+	scroll.add_child(body)
+	return body
+
+
+func _audio_slider(parent: Node, title: String, pref: String) -> void:
+	var row := UiKit.row(parent)
+	UiKit.label(row, title, 210)
+	var slider := HSlider.new()
+	slider.max_value = 1.0
+	slider.step = 0.01
+	slider.value = float(Game.prefs[pref])
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(slider)
+	var value := UiKit.label(row, "%d%%" % roundi(slider.value * 100.0), 60)
+	slider.value_changed.connect(func(x: float):
+		Game.prefs[pref] = x
+		value.text = "%d%%" % roundi(x * 100.0)
+		Game.apply_audio_settings()
+		Game.save_settings())
 
 
 func _section(parent: Node, text: String) -> void:
@@ -160,15 +205,21 @@ func _option(parent: Node, text: String, pref: String, options: Array, cb := Cal
 	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for i in options.size():
 		o.add_item(options[i][1])
-		if str(Game.prefs[pref]) == options[i][0]:
+		if Game.prefs[pref] == options[i][0]:
 			o.select(i)
 	o.item_selected.connect(func(i):
 		Game.prefs[pref] = options[i][0]
-		Game.save_settings()
 		if cb.is_valid():
-			cb.call(options[i][0]))
+			cb.call(options[i][0])
+		Game.save_settings())
 	row.add_child(o)
 	_controls[pref] = o
+
+
+func _refresh_window_mode() -> void:
+	var option: OptionButton = _controls.get("window_mode")
+	if option != null:
+		option.select(Game.WINDOW_MODES.find(str(Game.prefs.window_mode)))
 
 
 func _on_move_mode(mode: String) -> void:

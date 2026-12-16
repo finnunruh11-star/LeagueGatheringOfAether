@@ -77,15 +77,15 @@ func finish_strike() -> void:
 func _ready() -> void:
 	Game.cmdline = {"auto": "practice", "map": "arena", "char": "shadowsniper"}
 	add_child(load("res://scenes/main.tscn").instantiate())
-	await frames(36)
-	world = Game.world
+	world = await TestMatch.ready(self)
+	if world == null: return
 	ch = world.local_champion
 	ch.rune_state = null
 	ch.max_ranks()
 	ch.recompute_stats()
 	ch.teleport(center)
 	target = world.spawn("dummy", {"pos": center + Vector2(100, 0), "hp": 1000000.0})
-	enemy = world.spawn("champion", {"peer": 9101, "team": 1, "character": "sir_bonk", "name": "Hunt target", "pos": center + Vector2(400, 0)})
+	enemy = world.spawn("champion", {"peer": 9101, "team": 1, "character": "honk_lord", "name": "Hunt target", "pos": center + Vector2(400, 0)})
 	enemy.set_physics_process(false)
 	enemy.base_stats.max_hp = 1000000.0
 	enemy.recompute_stats()
@@ -275,7 +275,7 @@ func test_committed_strikes() -> void:
 
 	ready_cast()
 	ch.teleport(center)
-	var victim: Champion = world.spawn("champion", {"peer": 9102, "team": 1, "character": "sir_bonk", "pos": center + Vector2(100, 0)})
+	var victim: Champion = world.spawn("champion", {"peer": 9102, "team": 1, "character": "honk_lord", "pos": center + Vector2(100, 0)})
 	victim.set_physics_process(false)
 	victim.hp = 1.0
 	Effects.run([{"type": "ssk_charge"}], {"caster": ch})

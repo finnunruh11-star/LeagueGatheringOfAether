@@ -1712,7 +1712,10 @@ class HkLayer extends Node2D:
 				n.draw_rect(Rect2(rv - Vector2(1, 1), Vector2(2, 2)), Color(EDGE, ea))
 				var nk := int(float(pl.notch) * (seg - 1)) + 1
 				var nm := bot[nk].lerp(top[nk], 0.3)
-				n.draw_colored_polygon(PackedVector2Array([bot[nk - 1].lerp(bot[nk], 0.6), nm, bot[nk].lerp(bot[nk + 1], 0.4)]), Color(0.03, 0.03, 0.04, alpha))
+				var a0 := bot[nk - 1].lerp(bot[nk], 0.6)
+				var a1 := bot[nk].lerp(bot[nk + 1], 0.4)
+				if absf((nm - a0).cross(a1 - a0)) > 0.001:
+					n.draw_colored_polygon(PackedVector2Array([a0, nm, a1]), Color(0.03, 0.03, 0.04, alpha))
 				if frac < 0.7:
 					var k2 := float(pl.crack)
 					var m := int(k2 * (seg - 1))

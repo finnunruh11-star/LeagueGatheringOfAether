@@ -17,7 +17,6 @@ extends PanelContainer
 ##             --shop_build=<id>,<id> (sets this character's build, empty = recommended)
 
 const PANEL_SIZE := Vector2(1100, 660)
-const RAISE := 80.0   # keeps the panel above the HUD's ability bar
 const REFRESH_EVERY := 0.2
 const ICON := 44.0
 const CELL := Vector2(52, 66)
@@ -25,11 +24,11 @@ const HEAD_H := 30.0
 const BUILD_MAX := 12          # the host keeps at most 12 build items
 const ROW_LABEL_W := 86.0      # "BUILD" / "YOUR ITEMS", so both bottom rows line up
 
-const BG := Color(0.05, 0.06, 0.08, 0.95)
-const BG_INNER := Color(0.075, 0.085, 0.11, 0.9)
-const BORDER := Color(0.3, 0.32, 0.38)
-const BORDER_DIM := Color(0.19, 0.21, 0.26)
-const GOLD := Color(1, 0.85, 0.4)
+const BG := Color("07131cfa")
+const BG_INNER := Color("0d202bec")
+const BORDER := Color("8b7751")
+const BORDER_DIM := Color("344851")
+const GOLD := Color("fff1ad")
 const TEXT := Color(0.9, 0.91, 0.94)
 const MUTED := Color(0.58, 0.61, 0.68)
 const RED := Color(1, 0.42, 0.38)
@@ -42,6 +41,7 @@ const SECTIONS := [
 	["starter", "Starter", ""], ["consumable", "Consumables", ""], ["boots", "Boots", "one pair"],
 	["basic", "Basic", ""], ["epic", "Epic", ""], ["legendary", "Legendary", ""],
 	["mythic", "Mythic", "you can own one"], ["jungle", "Jungle", ""], ["other", "Other", ""],
+	["prismatic", "Prismatic", "4000g anvil only"],
 ]
 ## [label, item tags, stat keys]: an item is in a category if it has any of those tags or stats.
 const CATEGORIES := [
@@ -106,11 +106,18 @@ var _rec_choice: OptionButton
 
 var _gold_label: Label
 var _close_btn: Button
+var _resume_anvil: Button
 var _search: LineEdit
 var _clear_btn: Button
 var _cat_box: VBoxContainer
 var _scroll: ScrollContainer
 var _sections: Array = []
+var _recommended_sections: Array = []
+var _recommended_groups: Array = []
+var _recommended_reasons := {}
+var _recommended_mode := true
+var _recommended_tab: Button
+var _all_tab: Button
 var _no_match: Label
 var _details: VBoxContainer
 var _placeholder: Label
@@ -135,14 +142,24 @@ var _autobuy_box: CheckBox
 var _inv: InvRow
 var _sell_btn: Button
 var _msg: Label
+var _anvil_dialog: Window
+var _anvil_key := ""
+
+
+class PrismaticIcon extends Control:
+	var item: String
+	func _draw() -> void:
+		ItemUI.draw_icon(self, Rect2(Vector2.ONE, size - Vector2(2, 2)), Game.items[item])
 
 
 func _ready() -> void:
 	visible = false
 	_font = ThemeDB.fallback_font
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	z_index = 20
 	mouse_force_pass_scroll_events = false
 	custom_minimum_size = PANEL_SIZE
+	get_viewport().size_changed.connect(_place)
 	theme = _make_theme()
 	add_theme_stylebox_override("panel", _box(BG, BORDER, 2, 6, 12))
 	_build_ui()
@@ -173,11 +190,15 @@ func is_open() -> bool:
 
 
 func _place() -> void:
+	var screen := get_viewport_rect().size
+	var factor := minf(1.0, minf((screen.x - 32.0) / PANEL_SIZE.x, (screen.y - 180.0) / PANEL_SIZE.y))
+	factor = maxf(factor, 0.5)
+	scale = Vector2.ONE * factor
 	set_anchors_preset(Control.PRESET_CENTER)
-	offset_left = -PANEL_SIZE.x * 0.5
-	offset_right = PANEL_SIZE.x * 0.5
-	offset_top = -PANEL_SIZE.y * 0.5 - RAISE
-	offset_bottom = PANEL_SIZE.y * 0.5 - RAISE
+	offset_left = -PANEL_SIZE.x * factor * 0.5
+	offset_right = offset_left + PANEL_SIZE.x
+	offset_top = -screen.y * 0.5 + maxf(12.0, (screen.y - 168.0 - PANEL_SIZE.y * factor) * 0.5)
+	offset_bottom = offset_top + PANEL_SIZE.y
 
 
 func _champ() -> Champion:
@@ -252,7 +273,7 @@ func _buy(id: String) -> void:
 	if ch == null or not Game.items.has(id):
 		return
 	var err := ch.check_buy(id)
-	if err.begins_with("Not enough gold"):
+	if err.begins_with("Not enough gold") or err == "Your inventory is full":
 		# Quick buy: get the parts you can afford now, spending as much gold as possible.
 		var parts := ch.quick_buy_plan(id)
 		if not parts.is_empty():
@@ -268,9 +289,87 @@ func _buy(id: String) -> void:
 		_flash(err, RED)
 		return
 	world.send_command("buy", [id])
-	_flash("Bought %s" % Game.items[id].name, GREEN)
+	_flash("Choose your Prismatic item." if id == PrismaticAnvil.ID else "Bought %s" % Game.items[id].name, GREEN)
 	_sig = ""
 	_poll()
+
+
+func _poll_anvil(c: Champion) -> void:
+	var key := str([c.anvil_serial, c.anvil_offers, c.anvil_rerolled, c.can_shop()])
+	if key == _anvil_key:
+		return
+	_anvil_key = key
+	if is_instance_valid(_anvil_dialog):
+		_anvil_dialog.queue_free()
+		_anvil_dialog = null
+	if c.anvil_offers.is_empty():
+		return
+	_anvil_dialog = Window.new()
+	_anvil_dialog.title = "PRISMATIC ITEM ANVIL - choose one"
+	_anvil_dialog.size = Vector2i(900, 500)
+	UiKit.skin_window(_anvil_dialog)
+	_anvil_dialog.transient = true
+	_anvil_dialog.close_requested.connect(_anvil_dialog.hide)
+	world.hud.add_child(_anvil_dialog)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "top", "right", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 14)
+	_anvil_dialog.add_child(margin)
+	var root := VBoxContainer.new()
+	margin.add_child(root)
+	var info := Label.new()
+	info.text = "Each offer has one refresh. Your 4000g is already paid; choosing costs no extra gold."
+	info.add_theme_font_size_override("font_size", 13)
+	root.add_child(info)
+	var cards := HBoxContainer.new()
+	cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cards.add_theme_constant_override("separation", 12)
+	root.add_child(cards)
+	var serial := c.anvil_serial
+	for i in c.anvil_offers.size():
+		var id: String = c.anvil_offers[i]
+		var it: Dictionary = Game.items[id]
+		var panel := PanelContainer.new()
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cards.add_child(panel)
+		var card := VBoxContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.add_child(card)
+		var icon := PrismaticIcon.new()
+		icon.item = id
+		icon.custom_minimum_size = Vector2(56, 56)
+		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(icon)
+		var name_label := Label.new()
+		name_label.text = it.name
+		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_label.add_theme_color_override("font_color", PURPLE)
+		card.add_child(name_label)
+		var text := RichTextLabel.new()
+		text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		text.add_theme_font_size_override("normal_font_size", 14)
+		var stats := PackedStringArray()
+		for stat in it.stats:
+			stats.append(ItemUI.stat_line(stat, it.stats[stat]))
+		text.text = "\n".join(stats) + "\n\n" + it.description
+		card.add_child(text)
+		var choose := Button.new()
+		choose.text = "CHOOSE"
+		choose.disabled = not c.can_shop()
+		choose.pressed.connect(func(): world.send_command("prismatic_pick", [serial, i, id]))
+		card.add_child(choose)
+		var refresh := Button.new()
+		refresh.text = "Refreshed" if c.anvil_rerolled[i] else "Refresh this offer"
+		refresh.disabled = c.anvil_rerolled[i] or not c.can_shop() or PrismaticAnvil.pool(c, c.anvil_seen).is_empty()
+		refresh.pressed.connect(func(): world.send_command("prismatic_reroll", [serial, i, id]))
+		card.add_child(refresh)
+	var hide_button := Button.new()
+	hide_button.text = "Hide selection - reopen it from the shop"
+	hide_button.pressed.connect(_anvil_dialog.hide)
+	root.add_child(hide_button)
+	_anvil_dialog.popup_centered()
 
 
 func _undo() -> void:
@@ -411,19 +510,49 @@ func _update_rec_choice(ch: Champion) -> void:
 	if key == _rec_names_for:
 		return
 	_rec_names_for = key
-	_rec_pick = 0
+	_rec_pick = maxi(0, names.find(Game.prefs.preferred_builds.get(ch.char_id, ""))) if ch != null else 0
 	_rec_for = ""
 	_rec_choice.clear()
 	for n in names:
 		_rec_choice.add_item(str(n))
 	if not names.is_empty():
-		_rec_choice.select(0)
+		_rec_choice.select(_rec_pick)
 
 
 func _on_rec_choice(i: int) -> void:
 	_rec_pick = i
 	_rec_for = ""
-	_update_build()
+	var ch := _champ()
+	if ch != null:
+		Game.prefs.preferred_builds[ch.char_id] = _rec_choice.get_item_text(i)
+		_set_build(_recommended())
+		_flash("Build switched. Your owned items are unchanged.", GOLD)
+
+
+func _save_build_preset() -> void:
+	var ch := _champ()
+	if ch == null:
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Save this champion's item build"
+	var input := LineEdit.new()
+	input.placeholder_text = "My matchup build"
+	dialog.add_child(input)
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		var problem := ChampionPresets.save_custom(ch.char_id, input.text, _plan.duplicate())
+		if not problem.is_empty():
+			_flash(problem, RED)
+		else:
+			Game.prefs.preferred_builds[ch.char_id] = "Custom: " + input.text.strip_edges()
+			Game.save_settings()
+			_rec_names_for = ""
+			_update_build()
+			_flash("Saved champion build preset.", GREEN)
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(430, 100))
+	input.grab_focus()
 
 
 func _clear_build() -> void:
@@ -512,6 +641,8 @@ func _update_add_btn() -> void:
 func _process(delta: float) -> void:
 	var tch := _champ()
 	if tch != null:
+		_poll_anvil(tch)
+	if tch != null:
 		for kind in _trinket_btns:
 			_trinket_btns[kind].set_pressed_no_signal(tch.trinket_kind == kind)
 			_trinket_btns[kind].disabled = kind == "farsight" and tch.level < Champion.FARSIGHT_LEVEL and tch.trinket_kind != kind
@@ -537,6 +668,8 @@ func _process(delta: float) -> void:
 ## Cheap check (gold, level, items, where you are) - only redraws when something changed.
 func _poll() -> void:
 	_tick = 0.0
+	var champion := _champ()
+	_resume_anvil.visible = champion != null and not champion.anvil_offers.is_empty()
 	_sync_autobuy()
 	var s := _signature()
 	if s != _sig:
@@ -553,9 +686,16 @@ func _signature() -> String:
 	var ch := _champ()
 	if ch == null:
 		return "none"
-	var s := "%d|%d|%d|%d|%d" % [ch.get_instance_id(), int(ch.gold), ch.level, int(ch.can_shop()), int(ch.dead)]
+	var s := "%d|%d|%d|%d|%d|%d|%d|%s" % [ch.get_instance_id(), int(ch.gold), ch.level, int(ch.can_shop()), int(ch.dead), ch.kills, ch.deaths, str(ch.summoners)]
 	for inst in ch.items:
 		s += "|-" if inst == null else "|%s:%d" % [inst.id, int(inst.n)]
+	for enemy in world.champions.values():
+		if enemy.team != ch.team and enemy.team <= 1:
+			s += "|%d:%d:%d:%d:%d:%d:%s:%s:%s" % [enemy.net_id, int(enemy.stats.max_hp), int(enemy.stats.armor),
+				int(enemy.stats.magic_resist), int(enemy.stats.attack_damage), int(enemy.stats.ability_power),
+				str(enemy.ranks), str(enemy.stats.lifesteal), str(enemy.stats.omnivamp)]
+			for inst in enemy.items:
+				s += "|-" if inst == null else "|%s" % inst.id
 	return s
 
 
@@ -582,7 +722,16 @@ func _refresh() -> void:
 	_update_build()
 	_update_details()
 	_update_sell()
-	_sugg.set_list(ItemAdvisor.suggest(ch, 3) if ch != null else [])
+	_recommended_groups = ItemAdvisor.shop_groups(ch)
+	_recommended_reasons.clear()
+	var top: Array = []
+	for group in _recommended_groups:
+		if group.title == "Top choices":
+			top = group.items
+		for entry in group.items:
+			_recommended_reasons[entry.id] = entry.why
+	_apply_filters(false)
+	_sugg.set_list(top)
 
 
 ## Marks the components of `id` (recursively) as having gone into the owned item `top`.
@@ -726,7 +875,7 @@ func _build_catalog() -> void:
 		keys[s[0]] = true
 	for id in Game.items:
 		var it: Dictionary = Game.items[id]
-		if not it.buyable or it.rarity == "transform":
+		if (not it.buyable and it.rarity != "prismatic") or it.rarity == "transform":
 			continue
 		_catalog.append(id)
 		var n := str(it.name).to_lower()
@@ -820,15 +969,28 @@ func _matches(id: String) -> bool:
 	return true
 
 
-func _apply_filters() -> void:
+func _apply_filters(reset_scroll := true) -> void:
 	var any := false
 	for s in _sections:
-		var list: Array = _by_rarity.get(s.key, []).filter(_matches)
+		var list: Array = _by_rarity.get(s.key, []).filter(_matches) if not _recommended_mode else []
+		s.set_ids(list)
+		any = any or not list.is_empty()
+	for i in _recommended_sections.size():
+		var s: Section = _recommended_sections[i]
+		var list: Array = []
+		if _recommended_mode and i < _recommended_groups.size():
+			var group: Dictionary = _recommended_groups[i]
+			s.title = str(group.title).to_upper()
+			for entry in group.items:
+				if _matches(str(entry.id)):
+					list.append(entry.id)
 		s.set_ids(list)
 		any = any or not list.is_empty()
 	_no_match.visible = not any
+	_no_match.text = "No recommendations match. Try All items." if _recommended_mode else "No items match your search."
 	_clear_btn.visible = _query != "" or not _active.is_empty()
-	_scroll.scroll_vertical = 0
+	if reset_scroll:
+		_scroll.scroll_vertical = 0
 
 
 func _on_search(text: String) -> void:
@@ -838,7 +1000,7 @@ func _on_search(text: String) -> void:
 
 
 func _on_search_submit(_text: String) -> void:
-	for s in _sections:
+	for s in (_recommended_sections if _recommended_mode else _sections):
 		if not s.ids.is_empty():
 			_select(s.ids[0])
 			break
@@ -905,6 +1067,8 @@ func _tooltip(id: String) -> Control:
 		notes.append(["You pay %d with the components you own" % int(st[0]), GOLD])
 	if _owned.has(id):
 		notes.append(["Owned", GREEN])
+	if _recommended_reasons.has(id):
+		notes.append(["Recommended: " + str(_recommended_reasons[id]), GOLD])
 	var pos := _plan.find(id)
 	if pos >= 0:
 		notes.append([("#%d in the recommended build" if _plan_rec else "#%d in your build") % (pos + 1), Color(0.85, 0.78, 0.55)])
@@ -1157,13 +1321,36 @@ func _build_grid() -> Control:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.add_theme_stylebox_override("panel", _box(BG_INNER, BORDER_DIM, 1, 6, 4))
+	var content := VBoxContainer.new()
+	panel.add_child(content)
+	var tabs := HBoxContainer.new()
+	content.add_child(tabs)
+	_recommended_tab = Button.new()
+	_recommended_tab.text = "Recommended"
+	_recommended_tab.toggle_mode = true
+	_recommended_tab.button_pressed = true
+	_recommended_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_recommended_tab.pressed.connect(func() -> void: _set_recommended_mode(true))
+	tabs.add_child(_recommended_tab)
+	_all_tab = Button.new()
+	_all_tab.text = "All items"
+	_all_tab.toggle_mode = true
+	_all_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_all_tab.pressed.connect(func() -> void: _set_recommended_mode(false))
+	tabs.add_child(_all_tab)
 	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(_scroll)
+	content.add_child(_scroll)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 6)
 	_scroll.add_child(v)
+	for i in 4:
+		var sec := Section.new(self, "recommended", "", "ranked for your match")
+		sec.visible = false
+		v.add_child(sec)
+		_recommended_sections.append(sec)
 	for s in SECTIONS:
 		var sec := Section.new(self, s[0], s[1], s[2])
 		sec.visible = false
@@ -1174,6 +1361,13 @@ func _build_grid() -> Control:
 	_no_match.custom_minimum_size.y = 80
 	_no_match.visible = false
 	return panel
+
+
+func _set_recommended_mode(on: bool) -> void:
+	_recommended_mode = on
+	_recommended_tab.set_pressed_no_signal(on)
+	_all_tab.set_pressed_no_signal(not on)
+	_apply_filters()
 
 
 func _build_details() -> Control:
@@ -1253,6 +1447,17 @@ func _build_inventory() -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	panel.add_child(v)
+	var resume := Button.new()
+	_resume_anvil = resume
+	resume.text = "Show Prismatic selection"
+	resume.pressed.connect(func():
+		var c := _champ()
+		if c != null and not c.anvil_offers.is_empty():
+			_anvil_key = ""
+			_poll_anvil(c)
+		else:
+			_flash("Buy the 4000g Prismatic Item Anvil first.", GOLD))
+	v.add_child(resume)
 
 	var sg := HBoxContainer.new()
 	sg.add_theme_constant_override("separation", 10)
@@ -1290,14 +1495,21 @@ func _build_inventory() -> Control:
 	_build_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_build_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_note.max_lines_visible = 2
-	_use_rec_btn = _small_button(b, "Use recommended", _use_recommended)
+	var preset_row := HBoxContainer.new()
+	preset_row.add_theme_constant_override("separation", 10)
+	v.add_child(preset_row)
+	_label(preset_row, "PRESET", 13, MUTED).custom_minimum_size.x = ROW_LABEL_W
+	_use_rec_btn = _small_button(preset_row, "Apply preset", _use_recommended)
 	_rec_choice = OptionButton.new()
 	_rec_choice.focus_mode = Control.FOCUS_NONE
 	_rec_choice.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_rec_choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rec_choice.clip_text = true
 	_rec_choice.tooltip_text = "Which of this character's recommended builds to show"
 	_rec_choice.visible = false
 	_rec_choice.item_selected.connect(_on_rec_choice)
-	b.add_child(_rec_choice)
+	preset_row.add_child(_rec_choice)
+	_small_button(preset_row, "Save own preset", _save_build_preset)
 	_clear_build_btn = _small_button(b, "Clear", _clear_build)
 	_autobuy_box = CheckBox.new()
 	_autobuy_box.text = "Autobuy"
@@ -1341,7 +1553,9 @@ func _build_inventory() -> Control:
 	var tl := _label(tr, "TRINKET", 13, MUTED)
 	tl.custom_minimum_size.x = ROW_LABEL_W
 	for kind in Champion.TRINKET_KINDS:
-		var tdef: Dictionary = {"oracle": Champion.ORACLE, "farsight": Champion.FARSIGHT}.get(kind, Champion.TRINKET)
+		if (world != null and world.treeline != null) != (kind == "sweeper"):
+			continue
+		var tdef: Dictionary = {"oracle": Champion.ORACLE, "farsight": Champion.FARSIGHT, "sweeper": Treeline.SWEEPER}.get(kind, Champion.TRINKET)
 		var tb := Button.new()
 		tb.text = tdef.name
 		tb.toggle_mode = true
@@ -1392,13 +1606,13 @@ static func _box(bg: Color, border := Color(0, 0, 0, 0), width := 0, radius := 4
 
 
 func _make_theme() -> Theme:
-	var t := Theme.new()
+	var t: Theme = UiKit.theme().duplicate()
 	t.default_font_size = 15
 	t.set_color("font_color", "Label", TEXT)
 
-	t.set_stylebox("normal", "Button", _box(Color(0.12, 0.13, 0.17), BORDER, 1, 4, 10, 4))
-	t.set_stylebox("hover", "Button", _box(Color(0.17, 0.18, 0.23), BORDER.lightened(0.25), 1, 4, 10, 4))
-	t.set_stylebox("pressed", "Button", _box(Color(0.09, 0.1, 0.13), GOLD.darkened(0.3), 1, 4, 10, 4))
+	t.set_stylebox("normal", "Button", _box(Color("10232e"), BORDER, 1, 2, 10, 4))
+	t.set_stylebox("hover", "Button", _box(Color("1c3945"), BORDER.lightened(0.25), 1, 2, 10, 4))
+	t.set_stylebox("pressed", "Button", _box(Color("0b1b25"), GOLD.darkened(0.3), 1, 2, 10, 4))
 	t.set_stylebox("disabled", "Button", _box(Color(0.085, 0.09, 0.115), Color(0.2, 0.21, 0.25), 1, 4, 10, 4))
 	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	t.set_color("font_color", "Button", TEXT)

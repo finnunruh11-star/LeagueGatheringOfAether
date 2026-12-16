@@ -124,7 +124,15 @@ static func vfx(e: Dictionary, ctx: Dictionary) -> void:
 
 ## The committed attack snapshots its own damage while preserving ordinary crit/on-hit handling.
 static func attack_override(ch: Champion, _t) -> Dictionary:
-	var strike: Dictionary = _state(ch).get("strike", {})
+	return _attack_override(ch, _state(ch))
+
+
+static func attack_preview(ch: Champion, _t) -> Dictionary:
+	return _attack_override(ch, _st.get(ch.net_id, {}))
+
+
+static func _attack_override(ch: Champion, state: Dictionary) -> Dictionary:
+	var strike: Dictionary = state.get("strike", {})
 	if not strike.is_empty():
 		return {"damage": "1.5 * ad", "leap": false} if strike.r else {"leap": false}
 	var v = rules(ch).get("visuals")
@@ -155,6 +163,7 @@ static func install(ch: Champion) -> void:
 		ch.hooks["kill"] = func(c: Champion, victim) -> void: on_kill(c, victim)
 	if r.has("visuals"):
 		ch.hooks["attack_override"] = func(c: Champion, t) -> Dictionary: return attack_override(c, t)
+		ch.hooks["attack_preview"] = func(c: Champion, t) -> Dictionary: return attack_preview(c, t)
 	if r.has("hunt"):
 		ch.hooks["attack_start"] = func(c: Champion, t: Unit) -> bool: return _start_strike(c, t)
 		ch.hooks["attack_delivery"] = func(c: Champion, t: Unit, damage: float, crit: bool, attack: Dictionary, pierce: bool) -> bool:

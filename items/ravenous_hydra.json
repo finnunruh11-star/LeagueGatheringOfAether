@@ -34,7 +34,8 @@
           "at": "target",
           "radius": 350,
           "exclude_target": true,
-          "show": false,
+          "show": true,
+          "color": "#d8343a",
           "effects": [
             {
               "type": "damage",
@@ -57,7 +58,8 @@
           "at": "target",
           "radius": 350,
           "exclude_target": true,
-          "show": false,
+          "show": true,
+          "color": "#d8343a",
           "effects": [
             {
               "type": "damage",

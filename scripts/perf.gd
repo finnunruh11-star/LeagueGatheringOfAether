@@ -179,6 +179,19 @@ static func report() -> void:
 	_print_group("draw", "frames", _draw)
 
 
+static func match_started() -> void:
+	if not on:
+		return
+	print("[load] preparation timing follows (includes loading)")
+	report()
+	_sim.cur.clear()
+	_draw.cur.clear()
+	var now := Time.get_ticks_usec()
+	_sim.t0 = now
+	_draw.t0 = now
+	note("match: gameplay timing begins (loading excluded)")
+
+
 static func _print_group(label: String, unit: String, g: Dictionary) -> void:
 	var n: int = g.n
 	if n > 0:

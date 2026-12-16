@@ -1,7 +1,7 @@
 {
   "name": "Sunfire Aegis",
   "cost": 2700,
-  "rarity": "legendary",
+  "rarity": "mythic",
   "from": [
     "bamis_cinder",
     "chain_vest"
@@ -16,6 +16,7 @@
     "max_hp": 500.0,
     "armor": 50.0
   },
+  "mythic_stats": {"max_hp": 50, "tenacity": 0.05, "slow_resist": 0.05},
   "description": "",
   "passives": [
     {

@@ -1,7 +1,7 @@
 {
   "name": "Guinsoo's Rageblade",
   "cost": 3200,
-  "rarity": "mythic",
+  "rarity": "legendary",
   "from": [
     "amplifying_tome",
     "rageknife",
@@ -21,10 +21,6 @@
   },
   "stats_mult": {
     "crit_chance": 0
-  },
-  "mythic_stats": {
-    "armor_pen": 0.05,
-    "magic_pen_percent": 0.06
   },
   "description": "",
   "passives": [

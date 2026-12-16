@@ -4,7 +4,7 @@ extends RefCounted
 
 const DIRECTIONAL := ["burst", "claw", "streaks", "fire", "claw_red", "streaks_red", "wave", "magic"]
 const COL_PHYSICAL := Color(1.0, 0.74, 0.32)
-const COL_MAGIC := Color(0.66, 0.62, 1.0)
+const COL_MAGIC := Color("69baff")
 const COL_HURT := Color(1.0, 0.32, 0.26)
 const COL_HEAL := Color(0.45, 1.0, 0.45)
 
@@ -12,6 +12,7 @@ const COL_HEAL := Color(0.45, 1.0, 0.45)
 ## Returns true if the event kind was handled here.
 static func play(w: World, kind: String, d: Dictionary) -> bool:
 	match kind:
+		"item_proc": ItemFx.play(w, d)
 		"hit": hit(w, d)
 		"heal": heal(w, d)
 		"death": death(w, d)
@@ -152,7 +153,7 @@ static func hit(w: World, d: Dictionary) -> void:
 	var parts := str(d.get("x", "spark")).split("+")
 	var style := parts[0]
 	var lay := w.fx_layer
-	var sc := clampf(rad / 24.0, 0.7, 2.2) * 1.5
+	var sc := clampf(rad / 24.0, 0.7, 2.2) * 1.1
 	var at := pos + Vector2(randf_range(-0.3, 0.3), randf_range(-0.6, 0.0)) * rad
 	for i in range(1, parts.size()):
 		extra(lay, parts[i], at, ang, sc / 1.5, col)

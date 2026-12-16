@@ -31,9 +31,10 @@ func _ready() -> void:
 	Content.wait_for_sprites = true
 	Game.cmdline = {"auto": "practice", "map": "arena", "char": "fih", "compact": "0", "fog": "0"}
 	add_child(load("res://scenes/main.tscn").instantiate())
-	await frames(36)
-	world = Game.world
-	if world == null or world.local_champion == null or world.local_champion.char_id != "fih":
+	world = await TestMatch.ready(self)
+	if world == null:
+		return
+	if world.local_champion == null or world.local_champion.char_id != "fih":
 		check(false, "Fih must be selectable")
 		get_tree().quit(1)
 		return
